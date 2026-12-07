@@ -1,15 +1,28 @@
 package com.ssafy.myrealssafy;
 
+import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -24,11 +37,76 @@ class MyrealssafyApplicationTests {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @MockitoBean
+    private SignupMapper signupMapper;
+
+    @MockitoBean
+    private PlatformTransactionManager transactionManager;
+
+    private static final String SIGNUP_REQUEST = """
+            {
+              "loginId": "traveluser",
+              "password": "Example1234!",
+              "passwordConfirm": "Example1234!",
+              "email": "traveluser@example.com",
+              "nickname": "여행자",
+              "termsAgreed": true
+            }
+            """;
+
+    @Test
+    void signsUpWithHashedPasswordAndPrivateDefaultIsland() throws Exception {
+        when(signupMapper.insertMember(anyMap())).thenAnswer(call -> {
+            Map<String, Object> row = call.getArgument(0);
+            assertTrue(passwordEncoder.matches("Example1234!", (String) row.get("passwordHash")));
+            row.put("memberId", 101L);
+            return 1;
+        });
+        when(signupMapper.insertDefaultIsland(anyMap())).thenAnswer(call -> {
+            Map<String, Object> row = call.getArgument(0);
+            assertEquals(101L, row.get("memberId"));
+            assertEquals(10, row.get("width"));
+            assertEquals(10, row.get("height"));
+            row.put("islandId", 201L);
+            return 1;
+        });
+
+        mvc.perform(post("/api/v1/auth/signup").contentType("application/json").content(SIGNUP_REQUEST))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.memberId").value(101))
+                .andExpect(jsonPath("$.data.island.islandId").value(201))
+                .andExpect(jsonPath("$.data.island.visibility").value("PRIVATE"))
+                .andExpect(jsonPath("$.data.island.version").value(0));
+    }
+
+    @Test
+    void rejectsSignupWithoutTermsConsent() throws Exception {
+        mvc.perform(post("/api/v1/auth/signup").contentType("application/json")
+                        .content(SIGNUP_REQUEST.replace("\"termsAgreed\": true", "\"termsAgreed\": false")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TERMS_NOT_AGREED"));
+        verifyNoInteractions(signupMapper);
+    }
+
+    @Test
+    void returnsConflictForDuplicateLoginId() throws Exception {
+        when(signupMapper.insertMember(anyMap())).thenThrow(new DuplicateKeyException("duplicate",
+                new SQLIntegrityConstraintViolationException("Duplicate entry 'traveluser' for key 'members.login_id'")));
+
+        mvc.perform(post("/api/v1/auth/signup").contentType("application/json").content(SIGNUP_REQUEST))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_LOGIN_ID"));
+    }
+
     @Test
     void servesOpenApiContract() throws Exception {
         mvc.perform(get("/openapi.yaml"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.openapi").value("3.0.3"));
+                .andExpect(jsonPath("$.openapi").value("3.0.3"))
+                .andExpect(jsonPath("$.servers[0].url").value("/api/v1"));
     }
 
     @Test
