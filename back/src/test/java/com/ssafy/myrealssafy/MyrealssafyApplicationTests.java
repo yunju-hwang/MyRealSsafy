@@ -4,6 +4,9 @@ import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper.LoginMember;
 import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
 import java.sql.SQLIntegrityConstraintViolationException;
+import jakarta.servlet.http.Cookie;
+import java.util.Base64;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -109,6 +112,61 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(header().doesNotExist("Set-Cookie"))
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
+
+    @Test
+    void rotatesRefreshCookieWithoutExtendingSessionExpiry() throws Exception {
+        String oldToken = obtainRefreshToken();
+        when(loginMapper.findActiveRole(101L)).thenReturn("USER");
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString()))
+                .thenReturn(1L, 0L);
+
+        var renewed = mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refreshToken", oldToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.member").doesNotExist())
+                .andReturn();
+        String newToken = refreshCookieToken(renewed.getResponse().getHeader("Set-Cookie"));
+        assertTrue(!oldToken.equals(newToken));
+        assertEquals(jwtPayload(oldToken).get("exp"), jwtPayload(newToken).get("exp"));
+
+        mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refreshToken", oldToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REVOKED"));
+    }
+
+    @Test
+    void rejectsMissingRefreshCookie() throws Exception {
+        mvc.perform(post("/api/v1/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+        verifyNoInteractions(redis);
+    }
+
+    @Test
+    void rejectsRefreshFromUntrustedOrigin() throws Exception {
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "https://untrusted.example"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(redis);
+    }
+
+    private String obtainRefreshToken() throws Exception {
+        stubActiveLoginMember();
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), eq("604800"), anyString()))
+                .thenReturn(1L);
+        var response = mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(LOGIN_REQUEST))
+                .andExpect(status().isOk())
+                .andReturn();
+        return refreshCookieToken(response.getResponse().getHeader("Set-Cookie"));
+    }
+
+    private static String refreshCookieToken(String setCookie) {
+        return setCookie.substring("refreshToken=".length(), setCookie.indexOf(';'));
+    }
+
+    private static tools.jackson.databind.JsonNode jwtPayload(String token) {
+        return JsonMapper.builder().build().readTree(Base64.getUrlDecoder().decode(token.split("\\.")[1]));
     }
 
     private void stubActiveLoginMember() {

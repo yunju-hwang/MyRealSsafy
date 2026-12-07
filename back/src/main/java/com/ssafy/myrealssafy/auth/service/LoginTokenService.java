@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.auth.service;
 
+import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -35,16 +36,28 @@ public class LoginTokenService {
             return redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) and 1
             """, Long.class);
 
+    private static final RedisScript<Long> ROTATE_SESSION = RedisScript.of("""
+            local stored = redis.call('GET', KEYS[1])
+            if not stored or redis.call('PTTL', KEYS[1]) <= 0 then return 0 end
+            local session = cjson.decode(stored)
+            if session.tokenHash ~= ARGV[1] then return 0 end
+            session.tokenHash = ARGV[2]
+            redis.call('SET', KEYS[1], cjson.encode(session), 'KEEPTTL')
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final JsonMapper json;
+    private final LoginMapper mapper;
     private final byte[] secret;
     private final String prefix;
 
-    public LoginTokenService(StringRedisTemplate redis, JsonMapper json,
+    public LoginTokenService(StringRedisTemplate redis, JsonMapper json, LoginMapper mapper,
                              @Value("${app.auth.jwt-secret}") String secret,
                              @Value("${app.auth.redis-key-prefix}") String prefix) {
         this.redis = redis;
         this.json = json;
+        this.mapper = mapper;
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
         this.prefix = prefix;
     }
@@ -65,7 +78,7 @@ public class LoginTokenService {
         // 한 스크립트에서 세션과 회원별 목록을 등록하고, 저장 성공 후에만 토큰을 반환한다.
         try {
             Long saved = redis.execute(SAVE_SESSION, List.of(
-                    prefix + ":auth:refresh:" + memberId + ":" + sessionId,
+                    sessionKey(memberId, sessionId),
                     prefix + ":auth:sessions:" + memberId),
                     storedSession, String.valueOf(REFRESH_TTL.toSeconds()), sessionId);
             if (!Long.valueOf(1).equals(saved)) {
@@ -77,16 +90,97 @@ public class LoginTokenService {
         return new Tokens(access, refresh);
     }
 
+    public RefreshedTokens refresh(String presentedToken) {
+        if (secret.length < 32) {
+            throw unavailable();
+        }
+        Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
+        RefreshClaims claims = verifyRefreshToken(presentedToken, now);
+        String role = mapper.findActiveRole(claims.memberId());
+        if (role == null) {
+            throw revoked();
+        }
+
+        // 기존 세션의 만료 시각을 유지하고, 세션 종료 직전이면 Access Token도 함께 만료시킨다.
+        Duration remaining = Duration.between(now, claims.expiresAt());
+        Duration accessTtl = remaining.compareTo(ACCESS_TTL) < 0 ? remaining : ACCESS_TTL;
+        String access = sign(claims.memberId(), role, claims.sessionId(), "access", now, accessTtl);
+        String refresh = sign(claims.memberId(), role, claims.sessionId(), "refresh", now, remaining);
+
+        // 같은 쿠키로 동시에 요청해도 해시 비교와 교체를 통과하는 요청은 하나뿐이다.
+        try {
+            Long updated = redis.execute(ROTATE_SESSION, List.of(sessionKey(claims.memberId(), claims.sessionId())),
+                    sha256(presentedToken), sha256(refresh));
+            if (!Long.valueOf(1).equals(updated)) {
+                throw revoked();
+            }
+        } catch (DataAccessException exception) {
+            throw unavailable();
+        }
+        return new RefreshedTokens(access, refresh, accessTtl, remaining);
+    }
+
+    private RefreshClaims verifyRefreshToken(String token, Instant now) {
+        if (token == null || token.length() > 4096) {
+            throw invalidToken();
+        }
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3 || !HEADER.equals(parts[0])) {
+            throw invalidToken();
+        }
+
+        try {
+            var decoder = Base64.getUrlDecoder();
+            if (!MessageDigest.isEqual(signature(parts[0] + "." + parts[1]), decoder.decode(parts[2]))) {
+                throw invalidToken();
+            }
+            var claims = json.readTree(decoder.decode(parts[1]));
+            if (!"myrealssafy".equals(claims.path("iss").asString())
+                    || !"refresh".equals(claims.path("tokenType").asString())
+                    || !claims.path("exp").isIntegralNumber()) {
+                throw invalidToken();
+            }
+            long memberId = Long.parseLong(claims.path("sub").asString());
+            String sessionId = UUID.fromString(claims.path("sid").asString()).toString();
+            Instant expiresAt = Instant.ofEpochSecond(claims.path("exp").asLong());
+            if (memberId <= 0) {
+                throw invalidToken();
+            }
+            if (!expiresAt.isAfter(now)) {
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "TOKEN_EXPIRED", "토큰이 만료되었습니다.");
+            }
+            return new RefreshClaims(memberId, sessionId, expiresAt);
+        } catch (IllegalArgumentException | java.time.DateTimeException | tools.jackson.core.JacksonException exception) {
+            throw invalidToken();
+        }
+    }
+
+    private String sessionKey(long memberId, String sessionId) {
+        return prefix + ":auth:refresh:" + memberId + ":" + sessionId;
+    }
+
+    private static ApiException invalidToken() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "유효하지 않은 Refresh Token입니다.");
+    }
+
+    private static ApiException revoked() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REVOKED", "로그인 세션이 종료되었습니다.");
+    }
+
     private String sign(long memberId, String role, String sessionId, String purpose, Instant issuedAt, Duration ttl) {
         String payload = encode(json.writeValueAsString(Map.of(
                 "iss", "myrealssafy", "sub", Long.toString(memberId), "sid", sessionId,
-                "role", role, "tokenType", purpose, "iat", issuedAt.getEpochSecond(),
+                "role", role, "tokenType", purpose, "jti", UUID.randomUUID().toString(), "iat", issuedAt.getEpochSecond(),
                 "exp", issuedAt.plus(ttl).getEpochSecond())));
         String unsigned = HEADER + "." + payload;
+        return unsigned + "." + BASE64_URL.encodeToString(signature(unsigned));
+    }
+
+    private byte[] signature(String unsigned) {
         try {
             Mac signer = Mac.getInstance("HmacSHA256");
             signer.init(new SecretKeySpec(secret, "HmacSHA256"));
-            return unsigned + "." + BASE64_URL.encodeToString(signer.doFinal(unsigned.getBytes(StandardCharsets.UTF_8)));
+            return signer.doFinal(unsigned.getBytes(StandardCharsets.UTF_8));
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException("JWT 서명을 생성할 수 없습니다.", exception);
         }
@@ -107,8 +201,12 @@ public class LoginTokenService {
 
     private static ApiException unavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
-                "지금은 로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+                "인증 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     }
+
+    private record RefreshClaims(long memberId, String sessionId, Instant expiresAt) {}
+
+    public record RefreshedTokens(String accessToken, String refreshToken, Duration accessTtl, Duration refreshTtl) {}
 
     public record Tokens(String accessToken, String refreshToken) {}
 }
