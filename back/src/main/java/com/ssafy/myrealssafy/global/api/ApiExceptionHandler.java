@@ -12,6 +12,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ErrorResponse> handleApiException(ApiException exception, HttpServletRequest request) {
+        return ResponseEntity.status(exception.status())
+                .body(ErrorResponse.of(exception.code(), exception.getMessage(), request.getRequestURI()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(HttpServletRequest request) {
         return badRequest("VALIDATION_FAILED", "입력값을 확인해 주세요.", request);
