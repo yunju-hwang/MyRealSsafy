@@ -75,4 +75,34 @@ class RefreshRedisIntegrationTests {
             redis.delete(List.of(sessionKey, memberKey));
         }
     }
+    @Test
+    void logoutRevokesOnlyTheCurrentSession() {
+        String loginId = "logout-" + UUID.randomUUID().toString().substring(0, 12);
+        String password = "Example1234!";
+        var member = signup.signup(new SignupRequest(
+                loginId, password, password, loginId + "@example.com", loginId, true));
+
+        var first = login.login(new LoginRequest(loginId, password));
+        var second = login.login(new LoginRequest(loginId, password));
+        String firstAccess = first.response().accessToken();
+        String secondAccess = second.response().accessToken();
+        var firstSession = tokens.authenticateAccessToken(firstAccess);
+        var secondSession = tokens.authenticateAccessToken(secondAccess);
+        String prefix = "myrealssafy:test:refresh:auth:";
+        String memberKey = prefix + "sessions:" + member.memberId();
+        String firstKey = prefix + "refresh:" + member.memberId() + ":" + firstSession.sessionId();
+        String secondKey = prefix + "refresh:" + member.memberId() + ":" + secondSession.sessionId();
+        try {
+            tokens.revoke(firstSession);
+            assertEquals(false, redis.hasKey(firstKey));
+            assertEquals(false, redis.opsForSet().isMember(memberKey, firstSession.sessionId()));
+            assertEquals("SESSION_REVOKED",
+                    assertThrows(ApiException.class, () -> tokens.authenticateAccessToken(firstAccess)).code());
+            assertEquals("REFRESH_TOKEN_REVOKED",
+                    assertThrows(ApiException.class, () -> tokens.refresh(first.refreshToken())).code());
+            assertEquals(secondSession, tokens.authenticateAccessToken(secondAccess));
+        } finally {
+            redis.delete(List.of(firstKey, secondKey, memberKey));
+        }
+    }
 }

@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,18 +46,31 @@ public class LoginController {
         return tokenResponse("토큰이 재발급되었습니다.", response, result.refreshToken(), result.refreshTtl());
     }
 
+    @PostMapping("/api/v1/auth/logout")
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal LoginTokenService.AccessSession session) {
+        tokens.revoke(session);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString())
+                .build();
+    }
+
     private <T> ResponseEntity<ApiResponse<T>> tokenResponse(String message, T data, String refreshToken, Duration ttl) {
-        var cookie = ResponseCookie.from("refreshToken", refreshToken)
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshToken, ttl).toString())
+                .body(ApiResponse.success(message, data));
+    }
+
+    private ResponseCookie refreshCookie(String refreshToken, Duration ttl) {
+        return ResponseCookie.from("refreshToken", refreshToken)
                 .httpOnly(true)
                 .secure(secureCookie)
                 .sameSite("Lax")
                 .path("/api/v1/auth")
                 .maxAge(ttl)
                 .build();
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(ApiResponse.success(message, data));
     }
+
     public record RefreshResponse(String accessToken, String tokenType, long expiresIn) {}
 }

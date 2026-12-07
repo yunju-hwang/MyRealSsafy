@@ -44,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "app.auth.jwt-secret=synthetic-test-secret-0123456789abcdef",
-        "app.auth.cookie-secure=true"
+        "app.auth.cookie-secure=true",
+        "app.auth.redis-key-prefix=myrealssafy:local"
 })
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
@@ -167,6 +168,47 @@ class MyrealssafyApplicationTests {
 
     private static tools.jackson.databind.JsonNode jwtPayload(String token) {
         return JsonMapper.builder().build().readTree(Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+    }
+
+    @Test
+    void logsOutCurrentSessionAndExpiresRefreshCookie() throws Exception {
+        stubActiveLoginMember();
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), eq("604800"), anyString()))
+                .thenReturn(1L);
+        String token = mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(LOGIN_REQUEST))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonMapper.builder().build().readTree(token).path("data").path("accessToken").asString();
+        String sessionId = jwtPayload(accessToken).path("sid").asString();
+        String sessionKey = "myrealssafy:local:auth:refresh:101:" + sessionId;
+        when(loginMapper.findActiveRole(101L)).thenReturn("USER");
+        when(redis.hasKey(sessionKey)).thenReturn(true, false);
+
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", allOf(containsString("Max-Age=0"),
+                        containsString("Path=/api/v1/auth"))));
+        org.mockito.Mockito.verify(redis).execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of(sessionKey, "myrealssafy:local:auth:sessions:101")), eq(sessionId));
+
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+    }
+
+    @Test
+    void rejectsRefreshTokenAsLogoutBearer() throws Exception {
+        String refreshToken = obtainRefreshToken();
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+    }
+
+    @Test
+    void rejectsLogoutWithoutBearer() throws Exception {
+        mvc.perform(post("/api/v1/auth/logout"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(redis);
     }
 
     private void stubActiveLoginMember() {

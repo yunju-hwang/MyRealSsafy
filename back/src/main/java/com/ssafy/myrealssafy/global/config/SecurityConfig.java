@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.global.config;
 
+import com.ssafy.myrealssafy.auth.service.LoginTokenService;
 import com.ssafy.myrealssafy.global.api.ErrorResponse;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,6 +13,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,14 +24,17 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, UrlBasedCorsConfigurationSource corsSource,
-                                            JsonMapper jsonMapper) throws Exception {
+                                            JsonMapper jsonMapper, LoginTokenService tokens) throws Exception {
         // 회원가입과 로그인은 인증 쿠키를 요구하지 않는 공개 JSON API다.
         var signup = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/signup");
         var login = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
         // 재발급의 쿠키와 허용 Origin은 컨트롤러 및 CORS 설정에서 검증한다.
         var refresh = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
+        var logout = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout");
         return http
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh))
+                .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, new OrRequestMatcher(signup, login, refresh)),
+                        AuthorizationFilter.class)
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
