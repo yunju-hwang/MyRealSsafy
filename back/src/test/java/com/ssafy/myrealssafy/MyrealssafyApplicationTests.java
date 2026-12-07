@@ -1,10 +1,16 @@
 package com.ssafy.myrealssafy;
 
+import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
+import com.ssafy.myrealssafy.auth.mapper.LoginMapper.LoginMember;
 import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,10 +20,14 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,7 +39,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.auth.jwt-secret=synthetic-test-secret-0123456789abcdef",
+        "app.auth.cookie-secure=true"
+})
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 class MyrealssafyApplicationTests {
@@ -45,6 +58,63 @@ class MyrealssafyApplicationTests {
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;
+
+    @MockitoBean
+    private LoginMapper loginMapper;
+
+    @MockitoBean
+    private StringRedisTemplate redis;
+
+    private static final String LOGIN_REQUEST = """
+            {"loginId":"traveluser","password":"Example1234!"}
+            """;
+
+    @Test
+    void returnsAccessTokenAndSetsRefreshCookieAfterRedisSave() throws Exception {
+        stubActiveLoginMember();
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), eq("604800"), anyString()))
+                .thenAnswer(call -> {
+                    String session = call.getArgument(2);
+                    assertTrue(session.matches("(?s).*\"tokenHash\":\"[a-f0-9]{64}\".*"));
+                    return 1L;
+                });
+
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(LOGIN_REQUEST))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.data.expiresIn").value(1800))
+                .andExpect(jsonPath("$.data.member.memberId").value(101))
+                .andExpect(header().string("Set-Cookie", allOf(containsString("refreshToken="),
+                        containsString("HttpOnly"), containsString("Secure"), containsString("SameSite=Lax"))));
+    }
+
+    @Test
+    void rejectsInvalidLoginWithoutStoringSession() throws Exception {
+        stubActiveLoginMember();
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+                        .content(LOGIN_REQUEST.replace("Example1234!", "Incorrect!")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        verifyNoInteractions(redis);
+    }
+
+    @Test
+    void returnsNoTokensWhenRedisCannotSaveSession() throws Exception {
+        stubActiveLoginMember();
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString(), anyString()))
+                .thenThrow(new RedisConnectionFailureException("test"));
+
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(LOGIN_REQUEST))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
+
+    private void stubActiveLoginMember() {
+        when(loginMapper.findByLoginId("traveluser")).thenReturn(
+                new LoginMember(101, "여행자", "USER", "ACTIVE", passwordEncoder.encode("Example1234!")));
+    }
 
     private static final String SIGNUP_REQUEST = """
             {

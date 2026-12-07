@@ -1,0 +1,45 @@
+package com.ssafy.myrealssafy.auth.controller;
+
+import com.ssafy.myrealssafy.auth.dto.LoginRequest;
+import com.ssafy.myrealssafy.auth.dto.LoginResponse;
+import com.ssafy.myrealssafy.auth.service.LoginService;
+import com.ssafy.myrealssafy.auth.service.LoginTokenService;
+import com.ssafy.myrealssafy.global.api.ApiResponse;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class LoginController {
+
+    private final LoginService service;
+    private final boolean secureCookie;
+
+    public LoginController(LoginService service, @Value("${app.auth.cookie-secure}") boolean secureCookie) {
+        this.service = service;
+        this.secureCookie = secureCookie;
+    }
+
+    @PostMapping(path = "/api/v1/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+        var result = service.login(request);
+        var cookie = ResponseCookie.from("refreshToken", result.refreshToken())
+                .httpOnly(true)
+                .secure(secureCookie)
+                .sameSite("Lax")
+                .path("/api/v1/auth")
+                .maxAge(LoginTokenService.REFRESH_TTL)
+                .build();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(ApiResponse.success("로그인 성공", result.response()));
+    }
+}

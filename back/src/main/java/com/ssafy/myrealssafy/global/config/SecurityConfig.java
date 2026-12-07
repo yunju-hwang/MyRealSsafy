@@ -22,10 +22,11 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, UrlBasedCorsConfigurationSource corsSource,
                                             JsonMapper jsonMapper) throws Exception {
-        // 회원가입은 쿠키 인증 없이 JSON으로 요청하는 공개 API다.
+        // 회원가입과 로그인은 인증 쿠키를 요구하지 않는 공개 JSON API다.
         var signup = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/signup");
+        var login = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
         return http
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
@@ -35,7 +36,7 @@ public class SecurityConfig {
                             ErrorResponse.of("UNAUTHORIZED", "인증이 필요합니다.", request.getRequestURI()));
                 }))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(signup).permitAll()
+                        .requestMatchers(signup, login).permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

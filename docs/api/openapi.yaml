@@ -184,7 +184,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/LoginResponse"
                 }
               }
             },
@@ -193,7 +193,7 @@
                 "description": "HttpOnly, Secure(운영), SameSite=Lax Refresh Token 쿠키",
                 "schema": {
                   "type": "string",
-                  "example": "refreshToken=...; Path=/api/v1/auth; HttpOnly; Secure; SameSite=Lax"
+                  "example": "refreshToken=...; Path=/api/v1/auth; Max-Age=604800; HttpOnly; Secure; SameSite=Lax"
                 }
               }
             }
@@ -207,17 +207,18 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "인증 설정 또는 Redis 이용 불가",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -7325,11 +7326,77 @@
         "properties": {
           "loginId": {
             "type": "string",
-            "description": "로그인 ID"
+            "description": "로그인 ID",
+            "maxLength": 50
           },
           "password": {
             "type": "string",
-            "description": "비밀번호"
+            "description": "비밀번호. UTF-8 기준 최대 72바이트.",
+            "maxLength": 72
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "로그인 성공"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "accessToken",
+              "tokenType",
+              "expiresIn",
+              "member"
+            ],
+            "properties": {
+              "accessToken": {
+                "type": "string"
+              },
+              "tokenType": {
+                "type": "string",
+                "enum": [
+                  "Bearer"
+                ]
+              },
+              "expiresIn": {
+                "type": "integer",
+                "example": 1800
+              },
+              "member": {
+                "type": "object",
+                "required": [
+                  "memberId",
+                  "nickname",
+                  "role"
+                ],
+                "properties": {
+                  "memberId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "nickname": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       },
