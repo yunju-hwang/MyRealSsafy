@@ -25,8 +25,10 @@ public class SecurityConfig {
         // 회원가입과 로그인은 인증 쿠키를 요구하지 않는 공개 JSON API다.
         var signup = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/signup");
         var login = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
+        // 재발급의 쿠키와 허용 Origin은 컨트롤러 및 CORS 설정에서 검증한다.
+        var refresh = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
         return http
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
@@ -36,7 +38,7 @@ public class SecurityConfig {
                             ErrorResponse.of("UNAUTHORIZED", "인증이 필요합니다.", request.getRequestURI()));
                 }))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(signup, login).permitAll()
+                        .requestMatchers(signup, login, refresh).permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

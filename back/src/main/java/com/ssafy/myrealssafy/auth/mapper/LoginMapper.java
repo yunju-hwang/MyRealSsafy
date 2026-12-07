@@ -8,5 +8,7 @@ public interface LoginMapper {
 
     LoginMember findByLoginId(@Param("loginId") String loginId);
 
+    String findActiveRole(@Param("memberId") long memberId);
+
     record LoginMember(long memberId, String nickname, String role, String status, String passwordHash) {}
 }

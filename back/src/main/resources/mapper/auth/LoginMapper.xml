@@ -16,4 +16,8 @@
         FROM members
         WHERE login_id = #{loginId} AND deleted_at IS NULL
     </select>
+    <select id="findActiveRole" resultType="string">
+        SELECT role FROM members
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+    </select>
 </mapper>

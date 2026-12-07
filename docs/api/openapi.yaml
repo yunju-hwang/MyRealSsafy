@@ -230,7 +230,7 @@
         ],
         "summary": "Access Token 재발급",
         "operationId": "auth_003",
-        "description": "권한: REFRESH · 우선순위: P0 · 관련 저장소: Redis",
+        "description": "HttpOnly 쿠키로 Refresh Token을 검증하고 교체합니다. 세션은 최초 로그인부터 최대 7일입니다.",
         "security": [
           {
             "refreshCookie": []
@@ -240,6 +240,7 @@
         "x-api-id": "AUTH-003",
         "x-priority": "P0",
         "x-related-tables": [
+          "members",
           "Redis"
         ],
         "responses": {
@@ -248,13 +249,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/RefreshResponse"
                 }
               }
             },
             "headers": {
               "Set-Cookie": {
-                "description": "HttpOnly, Secure(운영), SameSite=Lax Refresh Token 쿠키",
+                "description": "교체된 HttpOnly Refresh Token. Max-Age는 최초 세션의 남은 시간입니다.",
                 "schema": {
                   "type": "string",
                   "example": "refreshToken=...; Path=/api/v1/auth; HttpOnly; Secure; SameSite=Lax"
@@ -262,26 +263,31 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "description": "INVALID_TOKEN, TOKEN_EXPIRED 또는 REFRESH_TOKEN_REVOKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "인증 설정 또는 Redis 이용 불가",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -7395,6 +7401,48 @@
                     "type": "string"
                   }
                 }
+              }
+            }
+          }
+        }
+      },
+      "RefreshResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "accessToken",
+              "tokenType",
+              "expiresIn"
+            ],
+            "properties": {
+              "accessToken": {
+                "type": "string"
+              },
+              "tokenType": {
+                "type": "string",
+                "enum": [
+                  "Bearer"
+                ]
+              },
+              "expiresIn": {
+                "type": "integer",
+                "example": 1800
               }
             }
           }
