@@ -46,6 +46,11 @@ public class LoginTokenService {
             return 1
             """, Long.class);
 
+    private static final RedisScript<Long> REVOKE_SESSION = RedisScript.of("""
+            redis.call('DEL', KEYS[1])
+            return redis.call('SREM', KEYS[2], ARGV[1])
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final LoginMapper mapper;
@@ -79,7 +84,7 @@ public class LoginTokenService {
         try {
             Long saved = redis.execute(SAVE_SESSION, List.of(
                     sessionKey(memberId, sessionId),
-                    prefix + ":auth:sessions:" + memberId),
+                    memberSessionsKey(memberId)),
                     storedSession, String.valueOf(REFRESH_TTL.toSeconds()), sessionId);
             if (!Long.valueOf(1).equals(saved)) {
                 throw unavailable();
@@ -95,7 +100,7 @@ public class LoginTokenService {
             throw unavailable();
         }
         Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
-        RefreshClaims claims = verifyRefreshToken(presentedToken, now);
+        VerifiedClaims claims = verifyToken(presentedToken, "refresh", now);
         String role = mapper.findActiveRole(claims.memberId());
         if (role == null) {
             throw revoked();
@@ -120,7 +125,36 @@ public class LoginTokenService {
         return new RefreshedTokens(access, refresh, accessTtl, remaining);
     }
 
-    private RefreshClaims verifyRefreshToken(String token, Instant now) {
+    public AccessSession authenticateAccessToken(String token) {
+        if (secret.length < 32) {
+            throw unavailable();
+        }
+        VerifiedClaims claims = verifyToken(token, "access", Instant.now());
+        try {
+            if (!Boolean.TRUE.equals(redis.hasKey(sessionKey(claims.memberId(), claims.sessionId())))) {
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED", "로그인 세션이 종료되었습니다.");
+            }
+        } catch (DataAccessException exception) {
+            throw unavailable();
+        }
+        String role = mapper.findActiveRole(claims.memberId());
+        if (role == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED", "로그인 세션이 종료되었습니다.");
+        }
+        return new AccessSession(claims.memberId(), claims.sessionId(), role);
+    }
+
+    public void revoke(AccessSession session) {
+        // 현재 Access Token에 묶인 세션만 삭제하고 회원별 목록에서도 제거한다.
+        try {
+            redis.execute(REVOKE_SESSION, List.of(sessionKey(session.memberId(), session.sessionId()),
+                    memberSessionsKey(session.memberId())), session.sessionId());
+        } catch (DataAccessException exception) {
+            throw unavailable();
+        }
+    }
+
+    private VerifiedClaims verifyToken(String token, String purpose, Instant now) {
         if (token == null || token.length() > 4096) {
             throw invalidToken();
         }
@@ -136,7 +170,7 @@ public class LoginTokenService {
             }
             var claims = json.readTree(decoder.decode(parts[1]));
             if (!"myrealssafy".equals(claims.path("iss").asString())
-                    || !"refresh".equals(claims.path("tokenType").asString())
+                    || !purpose.equals(claims.path("tokenType").asString())
                     || !claims.path("exp").isIntegralNumber()) {
                 throw invalidToken();
             }
@@ -149,7 +183,7 @@ public class LoginTokenService {
             if (!expiresAt.isAfter(now)) {
                 throw new ApiException(HttpStatus.UNAUTHORIZED, "TOKEN_EXPIRED", "토큰이 만료되었습니다.");
             }
-            return new RefreshClaims(memberId, sessionId, expiresAt);
+            return new VerifiedClaims(memberId, sessionId, expiresAt);
         } catch (IllegalArgumentException | java.time.DateTimeException | tools.jackson.core.JacksonException exception) {
             throw invalidToken();
         }
@@ -159,8 +193,12 @@ public class LoginTokenService {
         return prefix + ":auth:refresh:" + memberId + ":" + sessionId;
     }
 
+    private String memberSessionsKey(long memberId) {
+        return prefix + ":auth:sessions:" + memberId;
+    }
+
     private static ApiException invalidToken() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "유효하지 않은 Refresh Token입니다.");
+        return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "유효하지 않은 인증 토큰입니다.");
     }
 
     private static ApiException revoked() {
@@ -204,7 +242,9 @@ public class LoginTokenService {
                 "인증 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     }
 
-    private record RefreshClaims(long memberId, String sessionId, Instant expiresAt) {}
+    private record VerifiedClaims(long memberId, String sessionId, Instant expiresAt) {}
+
+    public record AccessSession(long memberId, String sessionId, String role) {}
 
     public record RefreshedTokens(String accessToken, String refreshToken, Duration accessTtl, Duration refreshTtl) {}
 
