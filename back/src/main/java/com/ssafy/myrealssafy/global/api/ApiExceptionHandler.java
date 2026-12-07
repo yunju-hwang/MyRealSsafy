@@ -1,0 +1,29 @@
+package com.ssafy.myrealssafy.global.api;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+@RestControllerAdvice
+public class ApiExceptionHandler {
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(HttpServletRequest request) {
+        return badRequest("VALIDATION_FAILED", "입력값을 확인해 주세요.", request);
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(HttpServletRequest request) {
+        return badRequest("COMMON_INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", request);
+    }
+
+    private ResponseEntity<ErrorResponse> badRequest(String code, String message, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(code, message, request.getRequestURI()));
+    }
+}
