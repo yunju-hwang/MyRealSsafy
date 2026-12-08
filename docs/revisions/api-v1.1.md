@@ -992,16 +992,19 @@ PATCH /api/v1/plans/{planId}/status
 }
 ```
 
-#### 상태값 기본안
+#### 상태값
 
 | 상태 | 설명 |
 |---|---|
-| PLANNED | 여행 예정 |
+| DRAFT | 초안 |
+| CONFIRMED | 확정된 여행 예정 |
 | IN_PROGRESS | 여행 진행 중 |
 | COMPLETED | 여행 완료 |
 | CANCELLED | 여행 취소 |
 
-실제 상태값은 기존 MySQL CHECK 제약조건과 일치시킨다.
+소유자는 DRAFT → CONFIRMED → IN_PROGRESS → COMPLETED 순서로 직접 변경한다. 한국 시간으로 시작일 당일부터 IN_PROGRESS로 변경할 수 있다. 완료 전에는 취소할 수 있으며, COMPLETED와 CANCELLED 상태에서 다른 상태로 바꿀 수 없다. 미방문 일정이 있어도 완료할 수 있고 일정 상태와 방문 기록은 보존한다.
+
+성공 시 `planId`, 현재 `status`, `version`을 반환한다. 현재와 같은 상태를 요청하면 버전은 유지된다. 다른 상태로 변경할 때만 버전이 증가하며, 버전이나 상태 전환 조건이 맞지 않으면 409를 반환한다.
 
 ### 여행 경로 조회
 

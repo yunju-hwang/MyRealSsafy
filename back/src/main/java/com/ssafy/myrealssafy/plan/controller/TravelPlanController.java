@@ -8,6 +8,7 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Detail;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Page;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.dto.RouteOptimizationRequest;
@@ -16,6 +17,7 @@ import com.ssafy.myrealssafy.plan.service.TravelRouteService.Route;
 import com.ssafy.myrealssafy.plan.service.TravelRouteService.Optimization;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVersion;
+import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanStatusChanged;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.ItemCreated;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -118,5 +120,11 @@ public class TravelPlanController {
             @PathVariable("planId") @Positive long planId, @Valid @RequestBody RouteOptimizationRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success("여행 동선 추천 완료", routes.optimize(session.memberId(), planId, request)));
+    }
+
+    @PatchMapping("/api/v1/plans/{planId}/status")
+    public ApiResponse<PlanStatusChanged> changeStatus(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @Valid @RequestBody PlanStatusRequest request) {
+        return ApiResponse.success("여행 상태 변경 완료", plans.changeStatus(session.memberId(), planId, request));
     }
 }

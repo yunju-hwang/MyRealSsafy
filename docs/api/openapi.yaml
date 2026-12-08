@@ -7487,6 +7487,111 @@
         }
       }
     },
+    "/plans/{planId}/status": {
+      "patch": {
+        "tags": [
+          "Travel Plan"
+        ],
+        "summary": "여행 계획 상태 변경",
+        "operationId": "pln_017",
+        "description": "소유자가 직접 상태를 바꾼다. 여행 시작은 한국 시간으로 시작일 이후 가능하다. 완료 시 미방문 일정과 방문 기록을 보존한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-api-id": "PLN-017",
+        "x-priority": "P0",
+        "x-related-tables": [
+          "travel_plans"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "DRAFT",
+                      "CONFIRMED",
+                      "IN_PROGRESS",
+                      "COMPLETED",
+                      "CANCELLED"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "example": {
+                "status": "CONFIRMED",
+                "expectedVersion": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "여행 상태 변경 완료",
+                  "data": {
+                    "planId": 201,
+                    "status": "CONFIRMED",
+                    "version": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/plans/{planId}/route": {
       "get": {
         "tags": [

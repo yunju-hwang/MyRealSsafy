@@ -2,6 +2,8 @@ package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
@@ -119,6 +121,11 @@ class TravelPlanMySqlIntegrationTests {
         assertEquals(retainedDayId, revised.days().get(0).dayId());
         assertEquals(1, revised.days().get(0).dayNumber());
         assertEquals(start.plusDays(3), revised.days().get(2).travelDate());
+
+        var confirmed = plans.changeStatus(memberId, created.planId(),
+                new PlanStatusRequest(Status.CONFIRMED, updated.version()));
+        assertEquals(updated.version() + 1, confirmed.version());
+        assertEquals(Status.CONFIRMED, plans.detail(memberId, created.planId()).status());
 
         plans.remove(memberId, created.planId());
         assertEquals(0, plans.list(memberId, null, 0, 20, "startDate,desc").totalElements());
