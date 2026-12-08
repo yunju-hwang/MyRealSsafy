@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.attraction.mapper.TourImportMapper">
+    <insert id="upsertRegion">
+        INSERT INTO regions (region_code, region_name, parent_region_id, region_level)
+        VALUES (#{code}, #{name}, #{parentId}, IF(#{parentId} IS NULL, 1, 2)) AS incoming
+        ON DUPLICATE KEY UPDATE region_name = incoming.region_name
+    </insert>
+
+    <select id="findRegionId" resultType="long">
+        SELECT region_id FROM regions WHERE region_code = #{code}
+    </select>
+
+    <insert id="upsertType">
+        INSERT INTO attraction_types (type_id, type_name) VALUES (#{id}, #{name}) AS incoming
+        ON DUPLICATE KEY UPDATE type_name = incoming.type_name
+    </insert>
+
+    <select id="lockAttractionId" resultType="long">
+        SELECT attraction_id FROM attractions WHERE content_id = #{contentId} FOR UPDATE
+    </select>
+
+    <insert id="insert">
+        INSERT INTO attractions (content_id, region_id, type_id, title, address, detail_address,
+            latitude, longitude, telephone, source_updated_at)
+        VALUES (#{row.contentId}, #{regionId}, #{row.typeId}, #{row.title}, #{row.address},
+            #{row.detailAddress}, #{row.latitude}, #{row.longitude}, #{row.telephone}, #{row.modifiedAt})
+    </insert>
+
+    <update id="update">
+        UPDATE attractions SET region_id = #{regionId}, type_id = #{row.typeId},
+            title = #{row.title}, address = #{row.address}, detail_address = #{row.detailAddress},
+            latitude = #{row.latitude}, longitude = #{row.longitude}, telephone = #{row.telephone},
+            source_updated_at = #{row.modifiedAt}
+        WHERE content_id = #{row.contentId}
+    </update>
+
+    <insert id="addImageIfMissing">
+        INSERT INTO attraction_images (attraction_id, image_url, is_thumbnail, display_order)
+        SELECT a.attraction_id, #{url}, NOT EXISTS (
+            SELECT 1 FROM attraction_images i WHERE i.attraction_id = a.attraction_id
+        ), 0
+        FROM attractions a
+        WHERE a.content_id = #{contentId}
+          AND NOT EXISTS (
+            SELECT 1 FROM attraction_images i WHERE i.attraction_id = a.attraction_id AND i.image_url = #{url}
+          )
+    </insert>
+</mapper>
