@@ -131,4 +131,60 @@
         FROM travel_expenses
         WHERE plan_id = #{planId}
     </select>
+    <resultMap id="planWriteState" type="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper$PlanWriteState">
+        <constructor>
+            <arg column="member_id" javaType="_long"/>
+            <arg column="start_date" javaType="java.time.LocalDate"/>
+            <arg column="end_date" javaType="java.time.LocalDate"/>
+            <arg column="version" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockPlan" resultMap="planWriteState">
+        SELECT member_id, start_date, end_date, version
+        FROM travel_plans WHERE plan_id = #{planId} AND deleted_at IS NULL
+        FOR UPDATE
+    </select>
+
+    <update id="patchPlan">
+        UPDATE travel_plans
+        <set>
+            <if test="request.title != null">title = TRIM(#{request.title}),</if>
+            <if test="request.description != null">description = #{request.description},</if>
+            <if test="request.budget != null">budget = #{request.budget},</if>
+            <if test="request.status != null">status = #{request.status},</if>
+            <if test="request.isPublic != null">is_public = #{request.isPublic},</if>
+            start_date = #{startDate}, end_date = #{endDate}, version = version + 1
+        </set>
+        WHERE plan_id = #{planId} AND version = #{request.expectedVersion} AND deleted_at IS NULL
+    </update>
+
+    <select id="hasOccupiedDaysOutside" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM travel_days d
+            WHERE d.plan_id = #{planId} AND d.travel_date NOT BETWEEN #{startDate} AND #{endDate}
+              AND (NULLIF(TRIM(d.memo), '') IS NOT NULL
+                   OR EXISTS (SELECT 1 FROM travel_plan_items i WHERE i.day_id = d.day_id))
+        )
+    </select>
+
+    <delete id="deleteDaysOutside">
+        DELETE FROM travel_days
+        WHERE plan_id = #{planId} AND travel_date NOT BETWEEN #{startDate} AND #{endDate}
+    </delete>
+
+    <update id="offsetDayNumbers">
+        UPDATE travel_days SET day_number = day_number + #{offset}
+        WHERE plan_id = #{planId} ORDER BY day_number DESC
+    </update>
+
+    <update id="renumberDays">
+        UPDATE travel_days SET day_number = DATEDIFF(travel_date, #{startDate}) + 1
+        WHERE plan_id = #{planId}
+    </update>
+
+    <update id="hidePlan">
+        UPDATE travel_plans SET deleted_at = CURRENT_TIMESTAMP
+        WHERE plan_id = #{planId} AND deleted_at IS NULL
+    </update>
 </mapper>

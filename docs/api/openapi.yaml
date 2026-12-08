@@ -2098,7 +2098,7 @@
         ],
         "summary": "여행 계획 기본 정보 수정",
         "operationId": "pln_004",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: travel_plans",
+        "description": "현재 버전이 expectedVersion과 일치할 때만 수정한다. 기간에서 일정 또는 메모가 있는 날짜를 제외하면 409를 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -2170,7 +2170,7 @@
         ],
         "summary": "여행 계획 삭제",
         "operationId": "pln_005",
-        "description": "권한: OWNER · 우선순위: P1 · 관련 저장소: travel_plans",
+        "description": "소유자만 삭제할 수 있다. 삭제한 계획은 조회에서 제외하고 날짜별 일정과 방문 기록은 보존한다.",
         "security": [
           {
             "bearerAuth": []
@@ -8459,10 +8459,10 @@
       "PlanPatchRequest": {
         "type": "object",
         "required": [
-          "version"
+          "expectedVersion"
         ],
         "properties": {
-          "version": {
+          "expectedVersion": {
             "type": "integer",
             "minimum": 0
           },
@@ -8474,6 +8474,18 @@
           "description": {
             "type": "string",
             "description": "설명"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "budget": {
+            "type": "number",
+            "minimum": 0
           },
           "status": {
             "type": "string",

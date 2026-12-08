@@ -571,6 +571,53 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void updatesPlanWithVersionAndPreservesRetainedDays() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var start = java.time.LocalDate.of(2026, 12, 20);
+        var end = start.plusDays(2);
+        var adjustedStart = start.plusDays(1);
+        var state = new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, start, end, 2);
+        when(travelPlans.lockPlan(201)).thenReturn(state);
+        when(travelPlans.findDays(201)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(302, 2, adjustedStart, null)));
+        var added = java.util.List.of(new com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay(2, end));
+        when(travelPlans.insertDays(201, added)).thenReturn(1);
+        when(travelPlans.patchPlan(org.mockito.ArgumentMatchers.eq(201L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(adjustedStart), org.mockito.ArgumentMatchers.eq(end))).thenReturn(1);
+
+        mvc.perform(patch("/api/v1/plans/201").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":1,"title":"이전 버전"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLAN_VERSION_CONFLICT"));
+        mvc.perform(patch("/api/v1/plans/201").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":2,"startDate":"2026-12-21"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(3));
+        org.mockito.Mockito.verify(travelPlans).renumberDays(201, adjustedStart);
+        org.mockito.Mockito.verify(travelPlans).insertDays(201, added);
+
+        when(travelPlans.hasOccupiedDaysOutside(201, adjustedStart, end)).thenReturn(true);
+        mvc.perform(patch("/api/v1/plans/201").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":2,"startDate":"2026-12-21"}
+                                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_DATE_CONFLICT"));
+        org.mockito.Mockito.verify(travelPlans).deleteDaysOutside(201, adjustedStart, end);
+
+        mvc.perform(delete("/api/v1/plans/201").header("Authorization", bearer))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(travelPlans).hidePlan(201);
+        when(travelPlans.lockPlan(202)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(999, start, end, 2));
+        mvc.perform(delete("/api/v1/plans/202").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verify(travelPlans, org.mockito.Mockito.never()).hidePlan(202);
+    }
+
+    @Test
     void listsOwnedPlansAndChecksDetailVisibility() throws Exception {
         var status = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
         var date = java.time.LocalDate.of(2026, 12, 20);
