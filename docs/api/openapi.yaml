@@ -877,13 +877,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/MemberProfileResponse"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -893,12 +890,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -7885,6 +7876,68 @@
               "expiresIn": {
                 "type": "integer",
                 "example": 1800
+              }
+            }
+          }
+        }
+      },
+      "MemberProfileResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "memberId",
+              "loginId",
+              "email",
+              "nickname",
+              "profileImageUrl",
+              "role",
+              "emailVerified"
+            ],
+            "properties": {
+              "memberId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "loginId": {
+                "type": "string",
+                "nullable": true
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "profileImageUrl": {
+                "type": "string",
+                "nullable": true
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "USER",
+                  "ADMIN"
+                ]
+              },
+              "emailVerified": {
+                "type": "boolean"
               }
             }
           }

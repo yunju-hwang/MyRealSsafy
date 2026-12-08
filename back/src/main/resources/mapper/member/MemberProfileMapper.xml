@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.member.mapper.MemberProfileMapper">
+    <resultMap id="memberProfile" type="com.ssafy.myrealssafy.member.dto.MemberProfileResponse">
+        <constructor>
+            <idArg column="member_id" javaType="_long"/>
+            <arg column="login_id" javaType="string"/>
+            <arg column="email" javaType="string"/>
+            <arg column="nickname" javaType="string"/>
+            <arg column="profile_image_url" javaType="string"/>
+            <arg column="role" javaType="string"/>
+            <arg column="email_verified" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findActiveProfile" resultMap="memberProfile">
+        SELECT member_id, login_id, email, nickname, profile_image_url, role, email_verified
+        FROM members
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+    </select>
+</mapper>
