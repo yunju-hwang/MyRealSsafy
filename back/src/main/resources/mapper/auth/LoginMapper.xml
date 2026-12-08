@@ -11,6 +11,13 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="resetAccount" type="com.ssafy.myrealssafy.auth.mapper.LoginMapper$ResetAccount">
+        <constructor>
+            <idArg column="member_id" javaType="_long"/>
+            <arg column="email" javaType="string"/>
+            <arg column="password_hash" javaType="string"/>
+        </constructor>
+    </resultMap>
     <select id="findByLoginId" resultMap="loginMember">
         SELECT member_id, nickname, role, status, password_hash
         FROM members
@@ -31,4 +38,8 @@
         WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
           AND CAST(password_hash AS BINARY) = CAST(#{currentHash} AS BINARY)
     </update>
+    <select id="findResetAccount" resultMap="resetAccount">
+        SELECT member_id, email, password_hash FROM members
+        WHERE email = #{email} AND status = 'ACTIVE' AND deleted_at IS NULL AND password_hash IS NOT NULL
+    </select>
 </mapper>
