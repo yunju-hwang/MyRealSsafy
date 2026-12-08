@@ -807,11 +807,17 @@ POST /api/v1/plans
 
 대표 지역과 인원은 필수다. 여행 기간은 시작일·종료일을 포함해 1~366일이며, 계획과 일차를 동일 트랜잭션으로 생성한다.
 
+### PLN-002 내 여행 계획 목록 조회
+
+`GET /api/v1/plans`는 로그인 회원의 삭제되지 않은 계획을 반환한다. `status`로 상태를 필터링하고, `page`와 `size`로 페이지를 조회한다. 시작일 내림차순이 기본이며 `sort=startDate,asc`로 오름차순을 선택할 수 있다.
+
 ### 9.2 PLN-003 여행 계획 상세 조회
 
 ```http
 GET /api/v1/plans/{planId}
 ```
+
+로그인 회원은 자신의 계획과 다른 회원의 공개 계획을 조회할 수 있다. 삭제되었거나 없는 계획은 404, 다른 회원의 비공개 계획은 403이다. 경비는 예상액과 실제 지출의 합계로 제공한다.
 
 #### Response Data
 
@@ -824,6 +830,7 @@ GET /api/v1/plans/{planId}
   "status": "DRAFT",
   "budget": 300000,
   "version": 3,
+  "expenseTotals": { "estimatedTotal": 120000, "actualTotal": 0 },
   "days": [
     {
       "dayId": 301,

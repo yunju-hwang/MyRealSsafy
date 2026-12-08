@@ -571,6 +571,46 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void listsOwnedPlansAndChecksDetailVisibility() throws Exception {
+        var status = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        var owned = new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                201, 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false, status, 0);
+        var shared = new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                202, 26, "부산", "공개 계획", null, date, date, 2, null, "CAR", true, status, 0);
+        when(travelPlans.countOwnedPlans(101, status)).thenReturn(1L);
+        when(travelPlans.findOwnedPlans(101, status, true, 20, 0)).thenReturn(java.util.List.of(owned));
+        when(travelPlans.findPlan(201)).thenReturn(owned);
+        when(travelPlans.findPlan(202)).thenReturn(shared);
+        when(travelPlans.isOwner(201, 101)).thenReturn(true, false);
+        when(travelPlans.findDays(201)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(301, 1, date, null)));
+        when(travelPlans.sumExpenses(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.ExpenseTotals(
+                java.math.BigDecimal.TEN, java.math.BigDecimal.ZERO));
+        String bearer = "Bearer " + activeAccessToken();
+
+        mvc.perform(get("/api/v1/plans")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/plans").header("Authorization", bearer)
+                        .param("memberId", "999").param("status", "DRAFT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].planId").value(201))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get("/api/v1/plans/201").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.days[0].dayId").value(301))
+                .andExpect(jsonPath("$.data.days[0].items").isEmpty())
+                .andExpect(jsonPath("$.data.expenseTotals.estimatedTotal").value(10));
+        mvc.perform(get("/api/v1/plans/201").header("Authorization", bearer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PLAN_FORBIDDEN"));
+        mvc.perform(get("/api/v1/plans/202").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.isPublic").value(true));
+        mvc.perform(get("/api/v1/plans/203").header("Authorization", bearer))
+                .andExpect(status().isNotFound());
+        org.mockito.Mockito.verify(travelPlans).findDays(201);
+    }
+
+    @Test
     void createsDraftAndAllTravelDaysForAuthenticatedMember() throws Exception {
         String request = """
                 {"title":"부산 여행","regionId":26,"startDate":"2026-12-20","endDate":"2026-12-22",

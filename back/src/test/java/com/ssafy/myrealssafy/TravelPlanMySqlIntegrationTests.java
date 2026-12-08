@@ -37,6 +37,13 @@ class TravelPlanMySqlIntegrationTests {
         var created = plans.create(memberId, new PlanCreateRequest(
                 "여행 계획", regionId, start, start.plusDays(2), 2, null, null, null, null));
 
+        var listed = plans.list(memberId, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 0, 20, "startDate,desc");
+        assertEquals(created.planId(), listed.content().get(0).planId());
+        var detail = plans.detail(memberId, created.planId());
+        assertEquals(3, detail.days().size());
+        assertEquals(start, detail.days().get(0).travelDate());
+        assertEquals(0, detail.expenseTotals().actualTotal().signum());
+
         assertEquals(regionId, jdbc.queryForObject("SELECT region_id FROM travel_plans WHERE plan_id = ?",
                 Long.class, created.planId()));
         assertEquals("DRAFT", jdbc.queryForObject("SELECT status FROM travel_plans WHERE plan_id = ?",

@@ -2,6 +2,11 @@ package com.ssafy.myrealssafy.plan.mapper;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.ExpenseTotals;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary;
+import java.time.LocalDate;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -13,6 +18,24 @@ public interface TravelPlanMapper {
     void insertPlan(PlanInsert plan);
 
     int insertDays(@Param("planId") long planId, @Param("days") List<TravelDay> days);
+
+    long countOwnedPlans(@Param("memberId") long memberId, @Param("status") Status status);
+
+    List<Summary> findOwnedPlans(@Param("memberId") long memberId, @Param("status") Status status,
+                                 @Param("descending") boolean descending, @Param("size") int size,
+                                 @Param("offset") long offset);
+
+    Summary findPlan(@Param("planId") long planId);
+
+    boolean isOwner(@Param("planId") long planId, @Param("memberId") long memberId);
+
+    List<DayRow> findDays(@Param("planId") long planId);
+
+    List<Item> findItems(@Param("planId") long planId);
+
+    ExpenseTotals sumExpenses(@Param("planId") long planId);
+
+    record DayRow(long dayId, int dayNumber, LocalDate travelDate, String memo) {}
 
     final class PlanInsert {
         private final long memberId;
