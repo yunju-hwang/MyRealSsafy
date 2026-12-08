@@ -1242,7 +1242,19 @@
         "operationId": "att_001",
         "description": "권한: PUBLIC · 우선순위: P0 · 관련 저장소: regions",
         "security": [],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "parentRegionId",
+            "in": "query",
+            "required": false,
+            "description": "지정한 상위 지역의 바로 아래 지역만 조회한다. 생략하면 전체 계층을 반환한다.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
         "x-api-id": "ATT-001",
         "x-priority": "P0",
         "x-related-tables": [
@@ -1254,28 +1266,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/RegionListResponse"
                 }
               }
             }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -1304,28 +1301,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/AttractionTypeListResponse"
                 }
               }
             }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -1340,8 +1322,13 @@
         ],
         "summary": "관광지 검색",
         "operationId": "att_003",
-        "description": "권한: PUBLIC · 우선순위: P0 · 관련 저장소: attractions, attraction_images, bookmarks",
-        "security": [],
+        "description": "활성 관광지를 지역·유형·검색어·실내외 분류로 조회합니다. 로그인하면 본인 찜 여부를 표시합니다.",
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/PageParam"
@@ -1350,40 +1337,64 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "관광지 이름 정렬",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name,asc",
+                "name,desc"
+              ],
+              "default": "name,asc"
+            }
           },
           {
             "name": "keyword",
             "in": "query",
             "required": false,
+            "description": "관광지명·주소 부분 검색",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 100
             }
           },
           {
             "name": "regionId",
             "in": "query",
             "required": false,
+            "description": "지역과 직속 하위 지역",
             "schema": {
               "type": "integer",
-              "format": "int64"
+              "format": "int64",
+              "minimum": 1
             }
           },
           {
             "name": "typeId",
             "in": "query",
             "required": false,
+            "description": "관광지 유형 ID",
             "schema": {
               "type": "integer",
-              "format": "int64"
+              "format": "int32",
+              "minimum": 1
             }
           },
           {
-            "name": "indoorType",
+            "name": "environmentType",
             "in": "query",
             "required": false,
+            "description": "실내외 분류",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "INDOOR",
+                "OUTDOOR",
+                "MIXED",
+                "UNKNOWN"
+              ]
             }
           }
         ],
@@ -1400,7 +1411,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/AttractionSearchResponse"
                 }
               }
             }
@@ -1410,18 +1421,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8014,6 +8013,198 @@
         },
         "minProperties": 1,
         "additionalProperties": false
+      },
+      "RegionListResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "regionId",
+                "parentRegionId",
+                "regionCode",
+                "regionName",
+                "regionLevel"
+              ],
+              "properties": {
+                "regionId": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "parentRegionId": {
+                  "type": "integer",
+                  "format": "int64",
+                  "nullable": true
+                },
+                "regionCode": {
+                  "type": "string"
+                },
+                "regionName": {
+                  "type": "string"
+                },
+                "regionLevel": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AttractionTypeListResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "typeId",
+                "typeName",
+                "description"
+              ],
+              "properties": {
+                "typeId": {
+                  "type": "integer"
+                },
+                "typeName": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "AttractionSummary": {
+        "type": "object",
+        "required": [
+          "attractionId",
+          "name",
+          "typeId",
+          "address",
+          "latitude",
+          "longitude",
+          "environmentType",
+          "thumbnailUrl",
+          "bookmarked"
+        ],
+        "properties": {
+          "attractionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "typeId": {
+            "type": "integer"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "environmentType": {
+            "type": "string",
+            "enum": [
+              "INDOOR",
+              "OUTDOOR",
+              "MIXED",
+              "UNKNOWN"
+            ]
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "bookmarked": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AttractionSearchResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "content",
+              "page",
+              "size",
+              "totalElements",
+              "totalPages",
+              "hasNext"
+            ],
+            "properties": {
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AttractionSummary"
+                }
+              },
+              "page": {
+                "type": "integer"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "totalElements": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "totalPages": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "hasNext": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
       },
       "Preference": {
         "type": "object",

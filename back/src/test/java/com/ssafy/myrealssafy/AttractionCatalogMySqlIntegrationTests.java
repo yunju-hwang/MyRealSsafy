@@ -1,0 +1,62 @@
+package com.ssafy.myrealssafy;
+
+import com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType;
+import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@EnabledIfEnvironmentVariable(named = "RUN_MYSQL_TESTS", matches = "true")
+@Transactional
+class AttractionCatalogMySqlIntegrationTests {
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private AttractionCatalogService catalog;
+
+    @Test
+    void searchesActiveChildRegionAttractionsAndReturnsThumbnail() {
+        String code = "test-" + UUID.randomUUID().toString().substring(0, 12);
+        jdbc.update("INSERT INTO regions (region_code, region_name, region_level) VALUES (?, '검증시', 1)", code);
+        long parentId = jdbc.queryForObject("SELECT region_id FROM regions WHERE region_code = ?", Long.class, code);
+        jdbc.update("""
+                INSERT INTO regions (parent_region_id, region_code, region_name, region_level)
+                VALUES (?, ?, '검증구', 2)
+                """, parentId, code + "-child");
+        long regionId = catalog.regions(parentId).get(0).regionId();
+        int typeId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
+        jdbc.update("INSERT INTO attraction_types (type_id, type_name) VALUES (?, ?)", typeId, code);
+        long contentId = ThreadLocalRandom.current().nextLong(1_000_000_000L, Long.MAX_VALUE);
+        jdbc.update("""
+                INSERT INTO attractions (content_id, region_id, type_id, title, latitude, longitude, indoor_type)
+                VALUES (?, ?, ?, ?, 35.16, 129.16, 'INDOOR')
+                """, contentId, regionId, typeId, code + " 미술관");
+        long attractionId = jdbc.queryForObject(
+                "SELECT attraction_id FROM attractions WHERE content_id = ?", Long.class, contentId);
+        jdbc.update("INSERT INTO attraction_images (attraction_id, image_url, is_thumbnail) VALUES (?, ?, TRUE)",
+                attractionId, "https://example.com/test-thumbnail.png");
+
+        var page = catalog.search(parentId, typeId, "미술관", EnvironmentType.INDOOR, 0, 20, "name,asc", null);
+        assertEquals(1, page.totalElements());
+        assertEquals(attractionId, page.content().get(0).attractionId());
+        assertEquals("https://example.com/test-thumbnail.png", page.content().get(0).thumbnailUrl());
+        assertFalse(page.content().get(0).bookmarked());
+
+        jdbc.update("UPDATE attractions SET is_active = FALSE WHERE attraction_id = ?", attractionId);
+        assertEquals(0, catalog.search(parentId, typeId, "미술관", EnvironmentType.INDOOR, 0, 20, "name,asc", null)
+                .totalElements());
+    }
+}

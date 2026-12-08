@@ -1,5 +1,9 @@
 package com.ssafy.myrealssafy;
 
+import com.ssafy.myrealssafy.attraction.dto.AttractionSearch;
+import com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType;
+import com.ssafy.myrealssafy.attraction.dto.AttractionSummary;
+import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
 import com.ssafy.myrealssafy.member.dto.MemberProfileResponse;
 import com.ssafy.myrealssafy.member.dto.TravelPreference;
@@ -558,6 +562,52 @@ class MyrealssafyApplicationTests {
         org.mockito.Mockito.verify(preferencesMapper).deleteAll(101L);
         org.mockito.Mockito.verify(preferencesMapper, org.mockito.Mockito.never())
                 .insertAll(eq(101L), anyList());
+    }
+
+    @MockitoBean
+    private AttractionCatalogMapper catalogMapper;
+
+    @Test
+    void searchesPublicAttractionsWithV11EnvironmentFilter() throws Exception {
+        var query = new AttractionSearch(26L, 14, "미술관", EnvironmentType.INDOOR, true, 2, 2L);
+        when(catalogMapper.count(query)).thenReturn(5L);
+        when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(new AttractionSummary(
+                101L, "시립미술관", 14, "부산", new java.math.BigDecimal("35.168"),
+                new java.math.BigDecimal("129.137"), "INDOOR", null, false)));
+
+        mvc.perform(get("/api/v1/attractions").param("regionId", "26").param("typeId", "14")
+                        .param("keyword", " 미술관 ").param("environmentType", "INDOOR")
+                        .param("sort", "name,desc").param("page", "1").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].environmentType").value("INDOOR"))
+                .andExpect(jsonPath("$.data.content[0].bookmarked").value(false))
+                .andExpect(jsonPath("$.data.totalPages").value(3))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
+    }
+
+    @Test
+    void servesRegionAndAttractionTypeOptionsWithoutLogin() throws Exception {
+        when(catalogMapper.findRegions(26L)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.Region(27L, 26L, "TEST-27", "하위 지역", 2)));
+        when(catalogMapper.findTypes()).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.AttractionType(14, "문화시설", null)));
+        mvc.perform(get("/api/v1/regions").param("parentRegionId", "26"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].parentRegionId").value(26));
+        mvc.perform(get("/api/v1/attraction-types"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].typeId").value(14));
+    }
+
+    @Test
+    void rejectsInvalidAttractionSearchParametersBeforeQuerying() throws Exception {
+        mvc.perform(get("/api/v1/attractions").param("size", "101"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/attractions").param("environmentType", "INVALID"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/attractions").param("sort", "unknown,asc"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(catalogMapper);
     }
 
     private void stubActiveLoginMember() {
