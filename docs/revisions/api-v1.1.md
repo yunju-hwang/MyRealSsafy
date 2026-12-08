@@ -1186,6 +1186,12 @@ POST /api/v1/ai/conversations/{conversationId}/messages
 }
 ```
 
+#### 플래너 조건 수집
+
+PLANNER 응답의 `conditions`에는 여러 메시지에서 수집한 지역 ID, 시작일, 종료일, 인원, 예산, 이동수단, 취향이 누적된다. 지역·시작일·종료일·인원이 모두 있으면 `ready=true`를 반환한다. 조건이 부족하면 `missingFields`와 `questions`가 채워진다. 요청에 취향이 없으면 `savedPreferences`에 회원의 저장된 취향을 제공한다.
+
+조건 수집이 완료되어도 이 API에서 여행 일정은 생성하지 않는다. 챗봇 응답은 별도 구현 단계로 다룬다.
+
 #### 처리 정책
 
 - CHATBOT 유형은 관광지, 날씨, 여행 정보 질의응답을 처리한다.

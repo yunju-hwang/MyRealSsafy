@@ -6,11 +6,14 @@ import com.ssafy.myrealssafy.ai.dto.AiConversationView.Page;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.service.AiConversationService;
+import com.ssafy.myrealssafy.ai.service.AiPlannerMessageService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -29,8 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiConversationController {
     private final AiConversationService conversations;
 
-    public AiConversationController(AiConversationService conversations) {
+    private final AiPlannerMessageService messages;
+
+    public AiConversationController(AiConversationService conversations, AiPlannerMessageService messages) {
         this.conversations = conversations;
+        this.messages = messages;
     }
 
     @PostMapping
@@ -56,4 +62,14 @@ public class AiConversationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success("AI 대화 상세 조회 완료", conversations.detail(session.memberId(), conversationId)));
     }
+
+    @PostMapping("/{conversationId}/messages")
+    public ResponseEntity<ApiResponse<AiPlannerMessageService.Reply>> send(
+            @AuthenticationPrincipal AccessSession session, @PathVariable("conversationId") @Positive long conversationId,
+            @Valid @RequestBody MessageRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료",
+                messages.send(session.memberId(), conversationId, request.message())));
+    }
+
+    public record MessageRequest(@NotBlank @Size(max = 10000) String message) {}
 }

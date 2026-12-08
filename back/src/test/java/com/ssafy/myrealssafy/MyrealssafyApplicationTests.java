@@ -573,6 +573,52 @@ class MyrealssafyApplicationTests {
     @MockitoBean
     private com.ssafy.myrealssafy.ai.mapper.AiConversationMapper aiConversations;
 
+    @MockitoBean
+    private org.springframework.ai.chat.model.ChatModel plannerModel;
+
+    @Test
+    void accumulatesPlannerConditionsAndAsksForMissingFields() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.parse("2026-12-08T00:00:00Z");
+        var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.PLANNER;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, "부산 여행", now, now));
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
+        var saved = new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.SavedConditions(602, """
+                {"regionId":26,"startDate":"2026-12-20","endDate":"2026-12-22"}
+                """);
+        when(aiConversations.findLatestConditions(501)).thenReturn(null, null, saved, saved);
+        when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.Region(26, null, "26", "부산광역시", 1)));
+        when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
+                .thenReturn(saved.conditionsJson(), """
+                        {"travelerCount":2}
+                        """);
+        var ids = new java.util.concurrent.atomic.AtomicLong(600);
+        when(aiConversations.insertMessage(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage insert = invocation.getArgument(0);
+            insert.setMessageId(ids.incrementAndGet());
+            return 1;
+        });
+
+        mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"message":"12월 20일부터 22일까지 부산으로 가"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.ready").value(false))
+                .andExpect(jsonPath("$.data.missingFields[0]").value("travelerCount"));
+        mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"message":"두 명이야"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.ready").value(true))
+                .andExpect(jsonPath("$.data.conditions.regionId").value(26))
+                .andExpect(jsonPath("$.data.conditions.travelerCount").value(2));
+        org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.times(4))
+                .insertMessage(org.mockito.ArgumentMatchers.any());
+    }
+
     @Test
     void createsTypedConversationsAndLimitsReadsToOwner() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
