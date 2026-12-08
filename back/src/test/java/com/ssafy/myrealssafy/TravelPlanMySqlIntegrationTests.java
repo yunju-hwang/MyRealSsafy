@@ -6,6 +6,8 @@ import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelRouteService;
+import com.ssafy.myrealssafy.plan.service.TravelExpenseService;
+import com.ssafy.myrealssafy.plan.dto.ExpenseWriteRequest;
 import com.ssafy.myrealssafy.plan.dto.RouteOptimizationRequest;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -32,6 +34,12 @@ class TravelPlanMySqlIntegrationTests {
 
     @Autowired
     private TravelRouteService routes;
+
+    @Autowired
+    private TravelExpenseService expenses;
+
+    @Autowired
+    private tools.jackson.databind.json.JsonMapper json;
 
     @Test
     void persistsDraftWithRepresentativeRegionAndInclusiveDates() {
@@ -87,6 +95,19 @@ class TravelPlanMySqlIntegrationTests {
                 new RouteOptimizationRequest(retainedDayId, "WALK", reordered.version()));
         assertEquals(java.util.List.of(firstItem.itemId(), insertedFirst.itemId()), preview.optimizedOrder());
         assertEquals(reordered.version(), plans.detail(memberId, created.planId()).version());
+
+        var expense = expenses.create(memberId, created.planId(), new ExpenseWriteRequest(firstItem.itemId(),
+                "FOOD", "점심", new java.math.BigDecimal("30.00"), new java.math.BigDecimal("20.00"), start, "메모"));
+        assertEquals(firstItem.itemId(), expense.itemId());
+        assertEquals(new java.math.BigDecimal("20.00"), expenses.list(memberId, created.planId()).actualTotal());
+        var changedExpense = expenses.patch(memberId, created.planId(), expense.expenseId(),
+                json.readTree("""
+                        {"actualAmount":25,"itemId":null}
+                        """));
+        org.junit.jupiter.api.Assertions.assertNull(changedExpense.itemId());
+        assertEquals(new java.math.BigDecimal("25.00"), plans.detail(memberId, created.planId()).expenseTotals().actualTotal());
+        expenses.remove(memberId, created.planId(), expense.expenseId());
+        assertEquals(0, expenses.list(memberId, created.planId()).actualTotal().signum());
 
         var removed = plans.removeItem(memberId, created.planId(), insertedFirst.itemId(), reordered.version());
         assertEquals(1, plans.detail(memberId, created.planId()).days().get(1).items().get(0).visitOrder());
