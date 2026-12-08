@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.attraction.dto.AttractionSearch;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSummary;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -35,6 +36,12 @@ public interface AttractionCatalogMapper {
 
     List<AttractionSummary> findBookmarks(@Param("memberId") long memberId, @Param("size") int size,
             @Param("offset") long offset, @Param("descending") boolean descending);
+
+    List<RecommendationRow> findRecommendations(@Param("regionId") Long regionId, @Param("typeId") Integer typeId,
+            @Param("scores") Map<Integer, Integer> scores, @Param("size") int size);
+
+    record RecommendationRow(long attractionId, String name, int typeId, String address,
+                             BigDecimal latitude, BigDecimal longitude, int score, long popularity) {}
 
     record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
