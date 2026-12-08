@@ -22,6 +22,38 @@ public interface AiConversationMapper {
     List<Message> findVisibleMessages(@Param("memberId") long memberId,
                                       @Param("conversationId") long conversationId);
 
+    Long lockOwned(@Param("memberId") long memberId, @Param("conversationId") long conversationId);
+
+    SavedConditions findLatestConditions(@Param("conversationId") long conversationId);
+
+    int insertMessage(InsertMessage message);
+
+    void touch(@Param("conversationId") long conversationId);
+
+    record SavedConditions(long messageId, String conditionsJson) {}
+
+    final class InsertMessage {
+        private final long conversationId;
+        private final String role;
+        private final String content;
+        private final String metadata;
+        private Long messageId;
+
+        public InsertMessage(long conversationId, String role, String content, String metadata) {
+            this.conversationId = conversationId;
+            this.role = role;
+            this.content = content;
+            this.metadata = metadata;
+        }
+
+        public long getConversationId() { return conversationId; }
+        public String getRole() { return role; }
+        public String getContent() { return content; }
+        public String getMetadata() { return metadata; }
+        public Long getMessageId() { return messageId; }
+        public void setMessageId(Long messageId) { this.messageId = messageId; }
+    }
+
     final class InsertConversation {
         private final long memberId;
         private final Create request;

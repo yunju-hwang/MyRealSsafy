@@ -3,6 +3,9 @@ package com.ssafy.myrealssafy;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Create;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.service.AiConversationService;
+import com.ssafy.myrealssafy.ai.service.AiPlannerMessageService;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +32,12 @@ class AiConversationMySqlIntegrationTests {
     @Autowired
     private AiConversationService conversations;
 
+    @Autowired
+    private AiPlannerMessageService plannerMessages;
+
+    @MockitoBean
+    private ChatModel model;
+
     @Test
     void persistsConversationTypeAndFiltersInternalMessages() {
         String code = "ai-test-" + UUID.randomUUID().toString().substring(0, 12);
@@ -45,6 +54,17 @@ class AiConversationMySqlIntegrationTests {
                 planner.conversationId());
         assertEquals(1, conversations.detail(memberId, planner.conversationId()).messages().size());
         assertEquals("USER", conversations.detail(memberId, planner.conversationId()).messages().get(0).role());
+        org.mockito.Mockito.when(model.call(
+                org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class))).thenReturn("""
+                {"travelerCount":2}
+                """);
+        var reply = plannerMessages.send(memberId, planner.conversationId(), "두 명이 여행해");
+        assertEquals(2, reply.conditions().travelerCount());
+        assertEquals(3, conversations.detail(memberId, planner.conversationId()).messages().size());
+        assertNotNull(jdbc.queryForObject(
+                "SELECT JSON_EXTRACT(sources, '$.plannerConditions') FROM ai_messages WHERE message_id = ?",
+                String.class, reply.messageId()));
         assertThrows(ApiException.class, () -> conversations.detail(memberId + 1, planner.conversationId()));
     }
 }

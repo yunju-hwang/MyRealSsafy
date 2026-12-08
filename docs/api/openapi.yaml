@@ -3330,7 +3330,7 @@
         ],
         "summary": "AI 메시지 전송 및 동기 응답",
         "operationId": "ai_005",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: ai_messages",
+        "description": "플래너 대화에 자연어 메시지를 전송하고 누적 여행 조건과 추가 질문을 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -3369,6 +3369,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "AI 메시지 처리 완료",
+                  "data": {
+                    "conversationId": 502,
+                    "conversationType": "PLANNER",
+                    "messageId": 601,
+                    "role": "ASSISTANT",
+                    "content": "몇 명이 여행하시나요?",
+                    "conditions": {"regionId": 26, "startDate": "2026-12-20", "endDate": "2026-12-22"},
+                    "savedPreferences": [],
+                    "missingFields": ["travelerCount"],
+                    "questions": ["몇 명이 여행하시나요?"],
+                    "ready": false
+                  }
                 }
               }
             }
@@ -3393,7 +3409,10 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
-          }
+          },
+          "502": { "description": "외부 모델 호출 실패 또는 AI 응답 형식 오류" },
+          "503": { "description": "AI 모델 미설정" },
+          "504": { "description": "외부 모델 응답 시간 초과" }
         }
       }
     },
@@ -9195,10 +9214,10 @@
       "AiMessageRequest": {
         "type": "object",
         "required": [
-          "content"
+          "message"
         ],
         "properties": {
-          "content": {
+          "message": {
             "type": "string",
             "description": "사용자 메시지",
             "minLength": 1,

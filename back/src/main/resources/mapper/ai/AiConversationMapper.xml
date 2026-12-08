@@ -60,4 +60,33 @@
           AND m.role IN ('USER', 'ASSISTANT')
         ORDER BY m.created_at, m.message_id
     </select>
+    <select id="lockOwned" resultType="long">
+        SELECT conversation_id FROM ai_conversations
+        WHERE member_id = #{memberId} AND conversation_id = #{conversationId}
+        FOR UPDATE
+    </select>
+
+    <resultMap id="savedConditions" type="com.ssafy.myrealssafy.ai.mapper.AiConversationMapper$SavedConditions">
+        <constructor>
+            <idArg column="message_id" javaType="_long"/>
+            <arg column="conditions_json" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findLatestConditions" resultMap="savedConditions">
+        SELECT message_id, JSON_EXTRACT(sources, '$.plannerConditions') AS conditions_json
+        FROM ai_messages
+        WHERE conversation_id = #{conversationId} AND role = 'ASSISTANT'
+          AND JSON_CONTAINS_PATH(sources, 'one', '$.plannerConditions')
+        ORDER BY message_id DESC LIMIT 1
+    </select>
+
+    <insert id="insertMessage" useGeneratedKeys="true" keyProperty="messageId" keyColumn="message_id">
+        INSERT INTO ai_messages (conversation_id, role, content, sources)
+        VALUES (#{conversationId}, #{role}, #{content}, #{metadata,jdbcType=VARCHAR})
+    </insert>
+
+    <update id="touch">
+        UPDATE ai_conversations SET updated_at = CURRENT_TIMESTAMP WHERE conversation_id = #{conversationId}
+    </update>
 </mapper>

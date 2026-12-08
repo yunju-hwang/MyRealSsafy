@@ -86,3 +86,8 @@
 ### 기존 DB에 AI 대화 유형 적용
 
 `SHOW COLUMNS FROM ai_conversations LIKE 'conversation_type';`로 확인한다. 컬럼이 없으면 [AI 대화 유형 추가 SQL](database/migrations/002-ai-conversation-type.sql)을 한 번 적용한다. 기존 행이 있다면 모두 플래너 대화라는 v1.1 마이그레이션 전제와 일치하는지 확인한다.
+
+
+### AI 플래너 메시지 검증
+
+`back/.env`에 `AI_CHAT_MODEL=openai`와 SSAFY의 `GMS_API_KEY`를 설정한 뒤 서버를 재시작한다. `openai`는 Spring AI의 호환 클라이언트를 선택하는 값이다. 호출 대상은 GMS OpenAI 호환 경로이며, 기본 `GMS_CHAT_MODEL`은 `gpt-4.1-mini`, 최대 응답은 256토큰이다. Swagger에서 로그인하고 PLANNER 대화를 생성한 후 메시지 요청을 보낸다. 필수 조건을 일부만 보내면 추가 질문이 나타나고, 나머지 조건을 이어서 보내면 `ready=true`인지 확인한다. 자동 테스트는 모델 응답을 대체한다.
