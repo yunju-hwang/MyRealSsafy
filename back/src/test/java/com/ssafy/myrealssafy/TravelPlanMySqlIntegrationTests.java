@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanVisibilityRequest;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
@@ -126,6 +127,18 @@ class TravelPlanMySqlIntegrationTests {
                 new PlanStatusRequest(Status.CONFIRMED, updated.version()));
         assertEquals(updated.version() + 1, confirmed.version());
         assertEquals(Status.CONFIRMED, plans.detail(memberId, created.planId()).status());
+
+        var visibility = plans.changeVisibility(memberId, created.planId(),
+                new PlanVisibilityRequest(true, confirmed.version()));
+        assertEquals(confirmed.version() + 1, visibility.version());
+        var copied = plans.copy(memberId, created.planId());
+        var cloned = plans.detail(memberId, copied.planId());
+        assertEquals(Status.DRAFT, cloned.status());
+        org.junit.jupiter.api.Assertions.assertFalse(cloned.isPublic());
+        assertEquals(3, cloned.days().size());
+        assertEquals(attractionId, cloned.days().get(0).items().get(0).attractionId());
+        org.junit.jupiter.api.Assertions.assertNotEquals(firstItem.itemId(), cloned.days().get(0).items().get(0).itemId());
+        plans.remove(memberId, copied.planId());
 
         plans.remove(memberId, created.planId());
         assertEquals(0, plans.list(memberId, null, 0, 20, "startDate,desc").totalElements());

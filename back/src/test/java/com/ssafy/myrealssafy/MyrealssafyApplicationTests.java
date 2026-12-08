@@ -571,6 +571,51 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void sharesOwnedPlanAndCopiesOnlyAllowedContent() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        var status = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0, status));
+        when(travelPlans.changeVisibility(201, true, 0)).thenReturn(1);
+        when(travelPlans.lockPlan(202)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(999, date, date, 1, status));
+        when(travelPlans.findPlan(202)).thenReturn(
+                new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                        202, 26, "부산", "공개 계획", "비공개 메모", date, date, 2, java.math.BigDecimal.TEN,
+                        "WALK", true, status, 1),
+                new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                        202, 26, "부산", "비공개 계획", null, date, date, 2, null, "WALK", false, status, 1));
+        when(travelPlans.findDays(202)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(301, 1, date, "일차 메모")));
+        when(travelPlans.insertDays(203, java.util.List.of(
+                new com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay(1, date)))).thenReturn(1);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanInsert insert = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(101L, insert.getMemberId());
+            org.junit.jupiter.api.Assertions.assertNull(insert.getRequest().budget());
+            org.junit.jupiter.api.Assertions.assertNull(insert.getRequest().description());
+            org.junit.jupiter.api.Assertions.assertFalse(insert.getRequest().isPublic());
+            insert.setPlanId(203L);
+            return null;
+        }).when(travelPlans).insertPlan(org.mockito.ArgumentMatchers.any());
+
+        mvc.perform(patch("/api/v1/plans/201/visibility").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":0,"isPublic":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.detailPath").value("/api/v1/plans/201"));
+        mvc.perform(post("/api/v1/plans/202/copy").header("Authorization", bearer))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.planId").value(203))
+                .andExpect(jsonPath("$.data.status").value("DRAFT")).andExpect(jsonPath("$.data.isPublic").value(false));
+        mvc.perform(post("/api/v1/plans/202/copy").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verify(travelPlans).copyItems(202, 203);
+    }
+
+    @Test
     void changesPlanStatusAndRejectsEarlyStartOrGenericPatchBypass() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var past = java.time.LocalDate.of(2000, 1, 1);

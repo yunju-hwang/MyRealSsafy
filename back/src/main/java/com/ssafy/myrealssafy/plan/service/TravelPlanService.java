@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanVisibilityRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse;
@@ -139,6 +140,46 @@ public class TravelPlanService {
         }
         return new PlanStatusChanged(planId, request.status(), current.version() + 1);
     }
+
+    @Transactional
+    public PlanVisibility changeVisibility(long memberId, long planId, PlanVisibilityRequest request) {
+        var current = lockPlanVersion(memberId, planId, request.expectedVersion());
+        int updated = mapper.changeVisibility(planId, request.isPublic(), current.version());
+        String detailPath = request.isPublic() ? "/api/v1/plans/" + planId : null;
+        return new PlanVisibility(planId, request.isPublic(), current.version() + updated, detailPath);
+    }
+
+    @Transactional
+    public PlanCopied copy(long memberId, long sourcePlanId) {
+        // 원본 공개 설정과 일정이 복제 도중 바뀌지 않도록 같은 계획 잠금을 사용한다.
+        var sourceOwner = mapper.lockPlan(sourcePlanId);
+        if (sourceOwner == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
+        }
+        var source = mapper.findPlan(sourcePlanId);
+        if (sourceOwner.memberId() != memberId && !source.isPublic()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획을 복제할 권한이 없습니다.");
+        }
+
+        var request = new PlanCreateRequest(source.title(), source.regionId(), source.startDate(), source.endDate(),
+                source.travelerCount(), null, null, source.transportType(), false);
+        var copy = new PlanInsert(memberId, request);
+        mapper.insertPlan(copy);
+        if (copy.getPlanId() == null) {
+            throw new IllegalStateException("여행 계획을 복제하지 못했습니다.");
+        }
+        List<TravelDay> days = mapper.findDays(sourcePlanId).stream()
+                .map(day -> new TravelDay(day.dayNumber(), day.travelDate())).toList();
+        if (!days.isEmpty() && mapper.insertDays(copy.getPlanId(), days) != days.size()) {
+            throw new IllegalStateException("날짜별 일정을 복제하지 못했습니다.");
+        }
+        mapper.copyItems(sourcePlanId, copy.getPlanId());
+        return new PlanCopied(copy.getPlanId(), sourcePlanId, Status.DRAFT, false, 0);
+    }
+
+    public record PlanVisibility(long planId, boolean isPublic, int version, String detailPath) {}
+
+    public record PlanCopied(long planId, long sourcePlanId, Status status, boolean isPublic, int version) {}
 
     private static void validateStatusChange(Status current, Status requested, LocalDate startDate) {
         if (current == requested) {

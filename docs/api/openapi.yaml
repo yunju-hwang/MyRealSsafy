@@ -7487,6 +7487,172 @@
         }
       }
     },
+    "/plans/{planId}/visibility": {
+      "patch": {
+        "tags": [
+          "Travel Plan"
+        ],
+        "summary": "여행 계획 공개 설정",
+        "operationId": "pln_019",
+        "description": "소유자가 공개 여부를 변경한다. 공개 계획은 로그인 회원이 상세 조회할 수 있다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-api-id": "PLN-019",
+        "x-priority": "P1",
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "여행 계획 공개 설정 완료",
+                  "data": {
+                    "planId": 201,
+                    "isPublic": true,
+                    "version": 1,
+                    "detailPath": "/api/v1/plans/201"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "isPublic",
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "isPublic": {
+                    "type": "boolean"
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "example": {
+                "isPublic": true,
+                "expectedVersion": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans/{planId}/copy": {
+      "post": {
+        "tags": [
+          "Travel Plan"
+        ],
+        "summary": "여행 계획 복제",
+        "operationId": "pln_020",
+        "description": "내 계획 또는 공개 계획의 기본 정보와 관광지 일정으로 내 비공개 초안을 생성한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-api-id": "PLN-020",
+        "x-priority": "P1",
+        "responses": {
+          "201": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "여행 계획 복제 완료",
+                  "data": {
+                    "planId": 202,
+                    "sourcePlanId": 201,
+                    "status": "DRAFT",
+                    "isPublic": false,
+                    "version": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/plans/{planId}/status": {
       "patch": {
         "tags": [

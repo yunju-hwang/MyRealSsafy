@@ -9,6 +9,7 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Page;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanVisibilityRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.dto.RouteOptimizationRequest;
@@ -18,6 +19,8 @@ import com.ssafy.myrealssafy.plan.service.TravelRouteService.Optimization;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVersion;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanStatusChanged;
+import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanCopied;
+import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVisibility;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.ItemCreated;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -126,5 +129,18 @@ public class TravelPlanController {
     public ApiResponse<PlanStatusChanged> changeStatus(@AuthenticationPrincipal AccessSession session,
             @PathVariable("planId") @Positive long planId, @Valid @RequestBody PlanStatusRequest request) {
         return ApiResponse.success("여행 상태 변경 완료", plans.changeStatus(session.memberId(), planId, request));
+    }
+
+    @PatchMapping("/api/v1/plans/{planId}/visibility")
+    public ApiResponse<PlanVisibility> changeVisibility(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @Valid @RequestBody PlanVisibilityRequest request) {
+        return ApiResponse.success("여행 계획 공개 설정 완료", plans.changeVisibility(session.memberId(), planId, request));
+    }
+
+    @PostMapping("/api/v1/plans/{planId}/copy")
+    public ResponseEntity<ApiResponse<PlanCopied>> copy(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("여행 계획 복제 완료", plans.copy(session.memberId(), planId)));
     }
 }
