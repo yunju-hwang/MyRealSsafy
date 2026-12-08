@@ -1,6 +1,8 @@
 package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
+import com.ssafy.myrealssafy.member.dto.MemberProfileResponse;
+import com.ssafy.myrealssafy.member.mapper.MemberProfileMapper;
 import com.ssafy.myrealssafy.auth.service.PasswordResetMail;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper.LoginMember;
 import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
@@ -250,7 +252,7 @@ class MyrealssafyApplicationTests {
 
     @Test
     void changesPasswordAndRevokesAllMemberSessions() throws Exception {
-        String accessToken = authorizePasswordChange();
+        String accessToken = activeAccessToken();
         when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
         when(loginMapper.updatePassword(eq(101L), anyString(), anyString())).thenAnswer(call -> {
             assertTrue(passwordEncoder.matches("Replacement1234!", call.getArgument(2)));
@@ -274,7 +276,7 @@ class MyrealssafyApplicationTests {
 
     @Test
     void rejectsWrongCurrentPassword() throws Exception {
-        String accessToken = authorizePasswordChange();
+        String accessToken = activeAccessToken();
         when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
 
         mvc.perform(patch("/api/v1/members/me/password").header("Authorization", "Bearer " + accessToken)
@@ -288,7 +290,7 @@ class MyrealssafyApplicationTests {
                 .updatePassword(eq(101L), anyString(), anyString());
     }
 
-    private String authorizePasswordChange() throws Exception {
+    private String activeAccessToken() throws Exception {
         stubActiveLoginMember();
         when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), eq("604800"), anyString()))
                 .thenReturn(1L);
@@ -376,6 +378,25 @@ class MyrealssafyApplicationTests {
         mvc.perform(post("/api/v1/auth/password/reset").contentType("application/json").content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+    }
+
+    @MockitoBean
+    private MemberProfileMapper profileMapper;
+
+    @Test
+    void readsOnlyTheAuthenticatedMembersProfile() throws Exception {
+        String accessToken = activeAccessToken();
+        when(profileMapper.findActiveProfile(101L)).thenReturn(new MemberProfileResponse(
+                101L, "traveluser", "traveluser@example.com", "여행자", null, "USER", false));
+
+        mvc.perform(get("/api/v1/members/me").param("memberId", "999")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberId").value(101))
+                .andExpect(jsonPath("$.data.email").value("traveluser@example.com"))
+                .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist());
+        org.mockito.Mockito.verify(profileMapper).findActiveProfile(101L);
     }
 
     private void stubActiveLoginMember() {
