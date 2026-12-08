@@ -42,10 +42,12 @@ public class SecurityConfig {
                 .matcher(HttpMethod.PATCH, "/api/v1/members/me/password");
         var withdraw = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/members/me");
         var updateProfile = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/members/me");
+        var replacePreferences = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.PUT, "/api/v1/members/me/preferences");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
