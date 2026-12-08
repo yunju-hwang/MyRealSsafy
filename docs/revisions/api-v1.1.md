@@ -1093,6 +1093,8 @@ POST /api/v1/ai/conversations
 
 #### 대화 유형
 
+`conversationType`은 필수다. 제목은 선택 입력이다.
+
 | 값 | 설명 |
 |---|---|
 | CHATBOT | 일반 여행 정보 질의응답 |

@@ -570,6 +570,47 @@ class MyrealssafyApplicationTests {
     @MockitoBean
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
+    @MockitoBean
+    private com.ssafy.myrealssafy.ai.mapper.AiConversationMapper aiConversations;
+
+    @Test
+    void createsTypedConversationsAndLimitsReadsToOwner() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.parse("2026-12-08T00:00:00Z");
+        var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.PLANNER;
+        var summary = new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, "부산 여행", now, now);
+        when(aiConversations.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertConversation insert = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(101L, insert.getMemberId());
+            org.junit.jupiter.api.Assertions.assertEquals(type, insert.getRequest().conversationType());
+            insert.setConversationId(501L);
+            return 1;
+        });
+        when(aiConversations.findOwned(101, 501)).thenReturn(summary);
+        when(aiConversations.countOwned(101, type)).thenReturn(1L);
+        when(aiConversations.listOwned(101, type, true, 20, 0)).thenReturn(java.util.List.of(summary));
+
+        mvc.perform(get("/api/v1/ai/conversations")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/ai/conversations").header("Authorization", bearer)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/ai/conversations").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"conversationType":"PLANNER","title":"부산 여행","memberId":999}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.conversationId").value(501))
+                .andExpect(jsonPath("$.data.conversationType").value("PLANNER"));
+        mvc.perform(get("/api/v1/ai/conversations").header("Authorization", bearer)
+                        .param("conversationType", "PLANNER"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].conversationId").value(501));
+        mvc.perform(get("/api/v1/ai/conversations/501").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.messages").isEmpty());
+        mvc.perform(get("/api/v1/ai/conversations/502").header("Authorization", bearer))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AI_CONVERSATION_NOT_FOUND"));
+        org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.never()).findVisibleMessages(101, 502);
+    }
+
     @Test
     void sharesOwnedPlanAndCopiesOnlyAllowedContent() throws Exception {
         String bearer = "Bearer " + activeAccessToken();

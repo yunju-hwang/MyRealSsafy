@@ -205,10 +205,13 @@ CREATE TABLE ai_conversations (
     conversation_id BIGINT AUTO_INCREMENT NOT NULL,
     member_id BIGINT NOT NULL,
     title VARCHAR(150),
+    conversation_type VARCHAR(20) NOT NULL DEFAULT 'PLANNER',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (conversation_id),
     CONSTRAINT uq_ai_conversations_1 UNIQUE (conversation_id,member_id),
+    CONSTRAINT ck_ai_conversations_type CHECK (conversation_type IN ('CHATBOT', 'PLANNER')),
+    KEY ix_ai_conversations_member_type (member_id, conversation_type, updated_at),
     KEY ix_ai_conversations_2 (member_id,updated_at),
     CONSTRAINT fk_ai_conversations_3 FOREIGN KEY (member_id) REFERENCES members (member_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

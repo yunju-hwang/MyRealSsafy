@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.ai.mapper.AiConversationMapper">
+    <resultMap id="summary" type="com.ssafy.myrealssafy.ai.dto.AiConversationView$Summary">
+        <constructor>
+            <idArg column="conversation_id" javaType="_long"/>
+            <arg column="conversation_type" javaType="com.ssafy.myrealssafy.ai.dto.AiConversationView$Type"/>
+            <arg column="title" javaType="string"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="message" type="com.ssafy.myrealssafy.ai.dto.AiConversationView$Message">
+        <constructor>
+            <idArg column="message_id" javaType="_long"/>
+            <arg column="role" javaType="string"/>
+            <arg column="content" javaType="string"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="conversationId" keyColumn="conversation_id">
+        INSERT INTO ai_conversations (member_id, title, conversation_type)
+        VALUES (#{memberId}, #{request.title}, #{request.conversationType})
+    </insert>
+
+    <sql id="summaryColumns">
+        conversation_id, conversation_type, title, created_at, updated_at
+    </sql>
+
+    <select id="findOwned" resultMap="summary">
+        SELECT <include refid="summaryColumns"/>
+        FROM ai_conversations
+        WHERE member_id = #{memberId} AND conversation_id = #{conversationId}
+    </select>
+
+    <sql id="ownedFilter">
+        FROM ai_conversations WHERE member_id = #{memberId}
+        <if test="type != null">
+            AND conversation_type = #{type}
+        </if>
+    </sql>
+
+    <select id="countOwned" resultType="long">
+        SELECT COUNT(*) <include refid="ownedFilter"/>
+    </select>
+
+    <select id="listOwned" resultMap="summary">
+        SELECT <include refid="summaryColumns"/> <include refid="ownedFilter"/>
+        ORDER BY updated_at <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>,
+            conversation_id <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findVisibleMessages" resultMap="message">
+        SELECT m.message_id, m.role, m.content, m.created_at
+        FROM ai_messages m JOIN ai_conversations c ON c.conversation_id = m.conversation_id
+        WHERE c.member_id = #{memberId} AND c.conversation_id = #{conversationId}
+          AND m.role IN ('USER', 'ASSISTANT')
+        ORDER BY m.created_at, m.message_id
+    </select>
+</mapper>
