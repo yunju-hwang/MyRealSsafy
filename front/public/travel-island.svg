@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 385" class="island-art" role="img" aria-label="산과 호수, 텐트가 있는 공중 플랫폼">
+<defs><linearGradient id="base" x2="0" y2="1"><stop stop-color="#c0e5ff"/><stop offset="1" stop-color="#427ded"/></linearGradient><linearGradient id="sky"><stop stop-color="#79d5ff"/><stop offset="1" stop-color="#357fee"/></linearGradient><radialGradient id="water"><stop stop-color="#7ffaff"/><stop offset="1" stop-color="#04aee6"/></radialGradient><filter id="blur"><feGaussianBlur stdDeviation="9"/></filter></defs>
+<ellipse cx="320" cy="341" rx="174" ry="19" fill="#397eee" opacity=".28" filter="url(#blur)"/>
+<path d="M100 246a221 73 0 0 1 442 0v24a221 73 0 0 1-442 0z" fill="url(#base)"/><ellipse cx="321" cy="246" rx="221" ry="73" fill="#f6fcff"/><ellipse cx="321" cy="245" rx="207" ry="62" fill="#daf4ef"/>
+<path d="m152 225 78-104q6-8 12 0l75 103z" fill="#63bee9"/><path d="m214 144 16-23q6-8 12 0l22 29-19-7-12 9z" fill="#f7fcff"/>
+<path d="m212 230 92-147q7-10 14 0l104 149z" fill="url(#sky)"/><path d="m311 76 8 7 103 149-89-14z" fill="#2867d7"/><path d="m279 123 25-40q7-10 14 0l30 43-19-5-12 10-15-10z" fill="#f6fcff"/><path d="M311 78V39l34 7-34 14" fill="#194ff2" stroke="#194ff2" stroke-width="3"/>
+<path d="M342 261c-15-12 8-22 39-20s45-12 70-1c32 14 15 34-30 38-32 3-68-5-79-17z" fill="url(#water)"/><path d="m380 259 26-2m17-7 17 1m-27 16 21-2" stroke="#e3faff" stroke-width="2" stroke-linecap="round"/>
+<path d="m171 262 39-38 33 35-34 12z" fill="#ffc044"/><path d="m210 224 33 35 29-9-31-31z" fill="#ff871c"/><path d="m193 267 17-33 15 33-16 4z" fill="#a64817"/>
+<g stroke="#2469c1" stroke-width="4" stroke-linecap="round"><path d="m435 182-13 37m13-37 16 35m-16-35 1 39"/><path d="m419 181 33-21" stroke="#f9fdff" stroke-width="15"/><path d="m444 165 10-6" stroke="#237bed" stroke-width="16"/></g>
+<g fill="#6cd9fa"><path d="m484 114 3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/><path d="m151 77 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></g></svg>
