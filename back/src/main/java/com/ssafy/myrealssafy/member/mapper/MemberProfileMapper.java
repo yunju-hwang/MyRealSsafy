@@ -8,4 +8,7 @@ import org.apache.ibatis.annotations.Param;
 public interface MemberProfileMapper {
 
     MemberProfileResponse findActiveProfile(@Param("memberId") long memberId);
+
+    int updateProfile(@Param("memberId") long memberId, @Param("nickname") String nickname,
+                      @Param("updateImage") boolean updateImage, @Param("profileImageUrl") String profileImageUrl);
 }

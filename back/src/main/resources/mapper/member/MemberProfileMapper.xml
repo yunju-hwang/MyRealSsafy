@@ -18,4 +18,12 @@
         FROM members
         WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
     </select>
+    <update id="updateProfile">
+        UPDATE members
+        <set>
+            <if test="nickname != null">nickname = #{nickname},</if>
+            <if test="updateImage">profile_image_url = #{profileImageUrl,jdbcType=VARCHAR},</if>
+        </set>
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+    </update>
 </mapper>

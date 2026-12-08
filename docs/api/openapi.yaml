@@ -902,7 +902,7 @@
         ],
         "summary": "내 회원 정보 수정",
         "operationId": "mem_002",
-        "description": "권한: USER · 우선순위: P0 · 관련 저장소: members",
+        "description": "닉네임과 프로필 이미지 URL을 부분 수정합니다. 생략한 필드는 유지하며, profileImageUrl을 null로 보내면 기존 이미지 연결을 제거합니다.",
         "security": [
           {
             "bearerAuth": []
@@ -930,7 +930,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/MemberProfileResponse"
                 }
               }
             }
@@ -949,9 +949,6 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -7988,15 +7985,19 @@
           "nickname": {
             "type": "string",
             "description": "닉네임",
-            "maxLength": 30
+            "maxLength": 30,
+            "minLength": 2
           },
           "profileImageUrl": {
             "type": "string",
-            "description": "프로필 이미지 URL",
+            "description": "HTTP 또는 HTTPS 프로필 이미지 URL. null이면 기존 이미지 연결 제거.",
             "format": "uri",
-            "maxLength": 500
+            "maxLength": 500,
+            "nullable": true
           }
-        }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
       },
       "Preference": {
         "type": "object",
