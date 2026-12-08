@@ -126,4 +126,21 @@
         WHERE attraction_id = #{attractionId}
         ORDER BY is_thumbnail DESC, display_order, image_id
     </select>
+    <resultMap id="nearbyCandidate" type="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$NearbyCandidate">
+        <constructor>
+            <idArg column="attraction_id" javaType="_long"/>
+            <arg column="title" javaType="string"/>
+            <arg column="latitude" javaType="java.math.BigDecimal"/>
+            <arg column="longitude" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findNearbyCandidates" resultMap="nearbyCandidate">
+        SELECT attraction_id, title, latitude, longitude
+        FROM attractions
+        WHERE is_active = TRUE AND latitude BETWEEN #{minLatitude} AND #{maxLatitude}
+        <if test="typeId != null">
+            AND type_id = #{typeId}
+        </if>
+    </select>
 </mapper>

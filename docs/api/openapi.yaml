@@ -1496,7 +1496,7 @@
         ],
         "summary": "주변 관광지 조회",
         "operationId": "att_005",
-        "description": "권한: PUBLIC · 우선순위: P1 · 관련 저장소: attractions",
+        "description": "권한: PUBLIC · 우선순위: P0 · 관련 저장소: attractions",
         "security": [],
         "parameters": [
           {
@@ -1518,12 +1518,15 @@
             }
           },
           {
-            "name": "radiusMeters",
+            "name": "radius",
+            "description": "검색 반경(m). 방문 인증 반경과 별도로 적용한다.",
             "in": "query",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int64"
+              "minimum": 1,
+              "maximum": 50000,
+              "default": 1000
             }
           },
           {
@@ -1534,10 +1537,16 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "$ref": "#/components/parameters/PageParam"
+          },
+          {
+            "$ref": "#/components/parameters/SizeParam"
           }
         ],
         "x-api-id": "ATT-005",
-        "x-priority": "P1",
+        "x-priority": "P0",
         "x-related-tables": [
           "attractions"
         ],
@@ -1548,6 +1557,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "주변 관광지 조회 완료",
+                  "data": {
+                    "content": [
+                      {
+                        "attractionId": 101,
+                        "name": "관광지 이름",
+                        "latitude": 35.1605,
+                        "longitude": 129.1604,
+                        "distanceMeters": 66.4,
+                        "withinVisitRadius": true
+                      }
+                    ],
+                    "page": 0,
+                    "size": 20,
+                    "totalElements": 1,
+                    "totalPages": 1,
+                    "hasNext": false
+                  }
                 }
               }
             }

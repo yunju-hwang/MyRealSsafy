@@ -568,6 +568,35 @@ class MyrealssafyApplicationTests {
     private AttractionCatalogMapper catalogMapper;
 
     @Test
+    void returnsNearbyAttractionsInDistanceOrderWithSeparateVisitRadius() throws Exception {
+        when(catalogMapper.findNearbyCandidates(org.mockito.ArgumentMatchers.anyDouble(),
+                org.mockito.ArgumentMatchers.anyDouble(), org.mockito.ArgumentMatchers.eq(14L)))
+                .thenReturn(java.util.List.of(
+                        nearbyCandidate(2, "35.163"), nearbyCandidate(3, "35.180"), nearbyCandidate(1, "35.160")));
+        mvc.perform(get("/api/v1/attractions/nearby").param("latitude", "35.160")
+                        .param("longitude", "129.160").param("typeId", "14").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].attractionId").value(1))
+                .andExpect(jsonPath("$.data.content[0].distanceMeters").value(0.0))
+                .andExpect(jsonPath("$.data.content[0].withinVisitRadius").value(true))
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
+        mvc.perform(get("/api/v1/attractions/nearby").param("latitude", "35.160")
+                        .param("longitude", "129.160").param("typeId", "14").param("page", "1").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].attractionId").value(2))
+                .andExpect(jsonPath("$.data.content[0].withinVisitRadius").value(false));
+        mvc.perform(get("/api/v1/attractions/nearby").param("latitude", "35.160")
+                        .param("longitude", "129.160").param("radius", "50001"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private AttractionCatalogMapper.NearbyCandidate nearbyCandidate(long id, String latitude) {
+        return new AttractionCatalogMapper.NearbyCandidate(id, "테스트 관광지",
+                new java.math.BigDecimal(latitude), new java.math.BigDecimal("129.160"));
+    }
+
+    @Test
     void returnsPublicAttractionDetailAndRejectsMissingAttraction() throws Exception {
         when(catalogMapper.findDetail(42L, null)).thenReturn(new AttractionCatalogMapper.DetailRow(
                 42L, "검증 미술관", 26L, "부산", 14, "문화시설", "부산", null,

@@ -55,6 +55,11 @@ class AttractionCatalogMySqlIntegrationTests {
         assertEquals("https://example.com/test-thumbnail.png", page.content().get(0).thumbnailUrl());
         assertFalse(page.content().get(0).bookmarked());
 
+        var nearby = catalog.nearby(35.16, 129.16, 1000, (long) typeId, 0, 20);
+        assertEquals(1, nearby.totalElements());
+        assertEquals(attractionId, nearby.content().get(0).attractionId());
+        assertEquals(0.0, nearby.content().get(0).distanceMeters());
+
         var detail = catalog.detail(attractionId, null);
         assertEquals("검증구", detail.regionName());
         assertEquals(java.util.List.of("https://example.com/test-thumbnail.png"), detail.imageUrls());

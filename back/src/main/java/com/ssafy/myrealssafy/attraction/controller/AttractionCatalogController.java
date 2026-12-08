@@ -8,10 +8,13 @@ import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService;
 import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService.AttractionPage;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -55,6 +58,18 @@ public class AttractionCatalogController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("관광지 검색 완료",
                 catalog.search(regionId, typeId, keyword, environmentType, page, size, sort, memberId)));
     }
+    @GetMapping("/api/v1/attractions/nearby")
+    public ApiResponse<AttractionCatalogService.NearbyPage> nearby(
+            @RequestParam("latitude") @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
+            @RequestParam("longitude") @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude,
+            @RequestParam(name = "radius", defaultValue = "1000") @Min(1) @Max(50000) int radius,
+            @RequestParam(name = "typeId", required = false) @Positive Long typeId,
+            @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
+            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.success("주변 관광지 조회 완료",
+                catalog.nearby(latitude.doubleValue(), longitude.doubleValue(), radius, typeId, page, size));
+    }
+
     @GetMapping("/api/v1/attractions/{attractionId}")
     public ResponseEntity<ApiResponse<AttractionDetail>> detail(
             @PathVariable("attractionId") @Positive long attractionId,

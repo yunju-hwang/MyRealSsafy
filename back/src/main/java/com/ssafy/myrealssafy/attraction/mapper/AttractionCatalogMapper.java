@@ -22,6 +22,11 @@ public interface AttractionCatalogMapper {
 
     List<String> findImageUrls(@Param("attractionId") long attractionId);
 
+    List<NearbyCandidate> findNearbyCandidates(@Param("minLatitude") double minLatitude,
+            @Param("maxLatitude") double maxLatitude, @Param("typeId") Long typeId);
+
+    record NearbyCandidate(long attractionId, String name, BigDecimal latitude, BigDecimal longitude) {}
+
     record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
                      String description, String telephone, String homepageUrl, String environmentType,

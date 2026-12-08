@@ -718,7 +718,8 @@ GET /api/v1/attractions/nearby?latitude=35.16&longitude=129.16&radius=200
 |---|---|---|---|
 | latitude | Double | Y | 현재 위도 |
 | longitude | Double | Y | 현재 경도 |
-| radius | Integer | N | 검색 반경(m) |
+| radius | Integer | N | 검색 반경(m), 기본 1,000, 범위 1~50,000 |
+| typeId | Long | N | 관광지 유형 필터 |
 | page | Integer | N | 페이지 |
 | size | Integer | N | 조회 개수 |
 
