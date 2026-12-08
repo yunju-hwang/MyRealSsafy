@@ -570,6 +570,47 @@ class MyrealssafyApplicationTests {
     @MockitoBean
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
+    @Test
+    void changesPlanStatusAndRejectsEarlyStartOrGenericPatchBypass() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var past = java.time.LocalDate.of(2000, 1, 1);
+        var future = java.time.LocalDate.of(2099, 1, 1);
+        var draft = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
+        var confirmed = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.CONFIRMED;
+        var inProgress = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.IN_PROGRESS;
+        var completed = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.COMPLETED;
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, past, past, 0, draft),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, future, future, 1, confirmed),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, past, past, 1, confirmed),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, past, past, 2, inProgress));
+        when(travelPlans.changeStatus(201, confirmed, 0)).thenReturn(1);
+        when(travelPlans.changeStatus(201, inProgress, 1)).thenReturn(1);
+        when(travelPlans.changeStatus(201, completed, 2)).thenReturn(1);
+
+        mvc.perform(patch("/api/v1/plans/201/status").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":0,"status":"CONFIRMED"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        mvc.perform(patch("/api/v1/plans/201").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":1,"status":"IN_PROGRESS"}
+                                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_STATUS_CONFLICT"));
+        mvc.perform(patch("/api/v1/plans/201/status").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":1,"status":"IN_PROGRESS"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2));
+        mvc.perform(patch("/api/v1/plans/201/status").header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":2,"status":"COMPLETED"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("COMPLETED"));
+        org.mockito.Mockito.verify(travelPlans, org.mockito.Mockito.never()).findItems(201);
+    }
+
     @MockitoBean
     private com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper travelExpenses;
 
@@ -580,7 +621,7 @@ class MyrealssafyApplicationTests {
         var expense = new com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper.Expense(
                 501, null, "FOOD", "점심", new java.math.BigDecimal("30"), new java.math.BigDecimal("120"), date, "메모");
         when(travelPlans.lockPlan(201)).thenReturn(
-                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0));
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT));
         when(travelPlans.findPlan(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
                 201, 26, "부산", "내 계획", null, date, date, 2, new java.math.BigDecimal("100"),
                 "CAR", true, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 0));
@@ -660,7 +701,7 @@ class MyrealssafyApplicationTests {
         String bearer = "Bearer " + activeAccessToken();
         var date = java.time.LocalDate.of(2026, 12, 20);
         when(travelPlans.lockPlan(201)).thenReturn(
-                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2));
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT));
         when(travelPlans.containsDay(201, 301)).thenReturn(true);
         when(travelPlans.lockOrderedItems(301)).thenReturn(java.util.List.of(
                 new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem(401, 1, false),
@@ -701,8 +742,8 @@ class MyrealssafyApplicationTests {
         String bearer = "Bearer " + activeAccessToken();
         var date = java.time.LocalDate.of(2026, 12, 20);
         when(travelPlans.lockPlan(201)).thenReturn(
-                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2),
-                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 3));
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 3, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT));
         when(travelPlans.containsDay(201, 301)).thenReturn(true);
         when(travelPlans.activeAttractionExists(42)).thenReturn(true);
         when(travelPlans.lastVisitOrder(301)).thenReturn(2);
@@ -744,7 +785,7 @@ class MyrealssafyApplicationTests {
         var start = java.time.LocalDate.of(2026, 12, 20);
         var end = start.plusDays(2);
         var adjustedStart = start.plusDays(1);
-        var state = new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, start, end, 2);
+        var state = new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, start, end, 2, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT);
         when(travelPlans.lockPlan(201)).thenReturn(state);
         when(travelPlans.findDays(201)).thenReturn(java.util.List.of(
                 new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(302, 2, adjustedStart, null)));
@@ -779,7 +820,7 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isNoContent());
         org.mockito.Mockito.verify(travelPlans).hidePlan(201);
         when(travelPlans.lockPlan(202)).thenReturn(
-                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(999, start, end, 2));
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(999, start, end, 2, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT));
         mvc.perform(delete("/api/v1/plans/202").header("Authorization", bearer))
                 .andExpect(status().isForbidden());
         org.mockito.Mockito.verify(travelPlans, org.mockito.Mockito.never()).hidePlan(202);

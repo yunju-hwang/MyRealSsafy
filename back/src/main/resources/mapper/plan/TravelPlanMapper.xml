@@ -137,11 +137,12 @@
             <arg column="start_date" javaType="java.time.LocalDate"/>
             <arg column="end_date" javaType="java.time.LocalDate"/>
             <arg column="version" javaType="_int"/>
+            <arg column="status" javaType="com.ssafy.myrealssafy.plan.dto.TravelPlanView$Status"/>
         </constructor>
     </resultMap>
 
     <select id="lockPlan" resultMap="planWriteState">
-        SELECT member_id, start_date, end_date, version
+        SELECT member_id, start_date, end_date, version, status
         FROM travel_plans WHERE plan_id = #{planId} AND deleted_at IS NULL
         FOR UPDATE
     </select>
@@ -300,4 +301,8 @@
         WHERE i.day_id = #{dayId}
         ORDER BY i.visit_order
     </select>
+    <update id="changeStatus">
+        UPDATE travel_plans SET status = #{status}, version = version + 1
+        WHERE plan_id = #{planId} AND version = #{version} AND deleted_at IS NULL
+    </update>
 </mapper>

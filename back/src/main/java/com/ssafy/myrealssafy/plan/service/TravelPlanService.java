@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy.plan.service;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanStatusRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse;
@@ -19,6 +20,7 @@ import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemInsert;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderChange;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -33,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TravelPlanService {
     private static final int MAX_TRAVEL_DAYS = 366;
+    private static final ZoneId TRAVEL_ZONE = ZoneId.of("Asia/Seoul");
 
     private final TravelPlanMapper mapper;
 
@@ -112,6 +115,9 @@ public class TravelPlanService {
         LocalDate start = request.startDate() == null ? current.startDate() : request.startDate();
         LocalDate end = request.endDate() == null ? current.endDate() : request.endDate();
         int dayCount = validateDateRange(start, end);
+        if (request.status() != null) {
+            validateStatusChange(current.status(), request.status(), start);
+        }
         if (!start.equals(current.startDate()) || !end.equals(current.endDate())) {
             adjustDays(planId, start, end, dayCount);
         }
@@ -120,6 +126,38 @@ public class TravelPlanService {
         }
         return new PlanVersion(planId, current.version() + 1);
     }
+
+    @Transactional
+    public PlanStatusChanged changeStatus(long memberId, long planId, PlanStatusRequest request) {
+        var current = lockPlanVersion(memberId, planId, request.expectedVersion());
+        if (current.status() == request.status()) {
+            return new PlanStatusChanged(planId, current.status(), current.version());
+        }
+        validateStatusChange(current.status(), request.status(), current.startDate());
+        if (mapper.changeStatus(planId, request.status(), current.version()) != 1) {
+            throw versionConflict();
+        }
+        return new PlanStatusChanged(planId, request.status(), current.version() + 1);
+    }
+
+    private static void validateStatusChange(Status current, Status requested, LocalDate startDate) {
+        if (current == requested) {
+            return;
+        }
+        // 일반 수정과 전용 상태 변경 경로가 같은 전환 규칙을 사용한다.
+        boolean allowed = switch (current) {
+            case DRAFT -> requested == Status.CONFIRMED || requested == Status.CANCELLED;
+            case CONFIRMED -> requested == Status.IN_PROGRESS || requested == Status.CANCELLED;
+            case IN_PROGRESS -> requested == Status.COMPLETED || requested == Status.CANCELLED;
+            case COMPLETED, CANCELLED -> false;
+        };
+        if (!allowed || requested == Status.IN_PROGRESS && LocalDate.now(TRAVEL_ZONE).isBefore(startDate)) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLAN_STATUS_CONFLICT",
+                    "현재 상태 또는 여행 시작일에는 요청한 상태로 변경할 수 없습니다.");
+        }
+    }
+
+    public record PlanStatusChanged(long planId, Status status, int version) {}
 
     @Transactional
     public void remove(long memberId, long planId) {

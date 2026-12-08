@@ -46,6 +46,7 @@
 | `EXPENSE_NOT_FOUND` | 404 | 여행 계획 내 경비 없음 |
 | `PLAN_NOT_FOUND` | 404 | 여행 계획 없음 |
 | `PLAN_FORBIDDEN` | 403 | 여행 계획 소유권 없음 |
+| `PLAN_STATUS_CONFLICT` | 409 | 허용하지 않는 여행 상태 전환 또는 시작일 이전 시작 요청 |
 | `PLAN_VERSION_CONFLICT` | 409 | 여행 계획 버전 불일치 |
 | `PLAN_DAY_NOT_FOUND` | 404 | 여행 계획에 해당 일차 없음 |
 | `PLAN_ITEM_NOT_FOUND` | 404 | 여행 계획에 해당 세부 일정 없음 |

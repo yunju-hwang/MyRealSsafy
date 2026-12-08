@@ -109,7 +109,9 @@ public interface TravelPlanMapper {
     record RouteStop(long itemId, long attractionId, String name, BigDecimal latitude, BigDecimal longitude,
                      boolean visited) {}
 
-    record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version) {}
+    int changeStatus(@Param("planId") long planId, @Param("status") Status status, @Param("version") int version);
+
+    record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version, Status status) {}
 
     record DayRow(long dayId, int dayNumber, LocalDate travelDate, String memo) {}
 
