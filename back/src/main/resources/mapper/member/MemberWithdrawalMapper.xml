@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.member.mapper.MemberWithdrawalMapper">
+    <update id="withdraw">
+        UPDATE members
+        SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP,
+            login_id = NULL, password_hash = NULL, email = #{replacementEmail},
+            nickname = #{replacementNickname}, profile_image_url = NULL, email_verified = FALSE
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+          AND CAST(password_hash AS BINARY) = CAST(#{passwordHash} AS BINARY)
+    </update>
+
+    <delete id="removeSocialAccounts">
+        DELETE FROM social_accounts WHERE member_id = #{memberId}
+    </delete>
+
+    <update id="hidePlans">
+        UPDATE travel_plans SET is_public = FALSE WHERE member_id = #{memberId} AND is_public = TRUE
+    </update>
+
+    <update id="hideIsland">
+        UPDATE islands SET is_public = FALSE WHERE member_id = #{memberId} AND is_public = TRUE
+    </update>
+
+    <update id="hideRecords">
+        UPDATE travel_records AS tr
+        JOIN visit_records AS vr ON tr.visit_id = vr.visit_id
+        SET tr.is_public = FALSE
+        WHERE vr.member_id = #{memberId} AND tr.is_public = TRUE
+    </update>
+
+    <update id="hideHotPlaces">
+        UPDATE hot_places SET is_public = FALSE WHERE member_id = #{memberId} AND is_public = TRUE
+    </update>
+</mapper>

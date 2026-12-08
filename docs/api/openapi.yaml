@@ -964,7 +964,7 @@
         ],
         "summary": "회원 탈퇴",
         "operationId": "mem_003",
-        "description": "권한: USER · 우선순위: P1 · 관련 저장소: members, Redis",
+        "description": "현재 비밀번호를 확인한 뒤 본인 계정을 탈퇴 처리하고 모든 인증 세션을 폐기합니다.",
         "security": [
           {
             "bearerAuth": []
@@ -972,14 +972,27 @@
         ],
         "parameters": [],
         "x-api-id": "MEM-003",
-        "x-priority": "P1",
+        "x-priority": "P0",
         "x-related-tables": [
           "members",
+          "social_accounts",
+          "travel_plans",
+          "islands",
+          "travel_records",
+          "hot_places",
           "Redis"
         ],
         "responses": {
           "204": {
-            "description": "성공 - 응답 본문 없음"
+            "description": "성공 - 응답 본문 없음",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Refresh Token 쿠키 만료",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -990,17 +1003,43 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "세션 폐기 실패",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 1,
+                    "maxLength": 72,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
           }
         }
       }

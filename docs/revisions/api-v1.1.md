@@ -2638,7 +2638,7 @@ export const saveIslandPlacements = (payload) =>
 | 오브젝트 회전값 | 0, 90, 180, 270 |
 | 이미지 저장소 | 별도 결정 |
 | 이미지 업로드 방식 | URL 등록 또는 Multipart 중 결정 |
-| 회원 탈퇴 데이터 보존 | 별도 결정 |
+| 회원 탈퇴 데이터 보존 | [개인정보 제거·여행 데이터 비공개 보존·게시글 작성자 표시 정책](../functional-spec.md#func-mem-009-회원-탈퇴) |
 | Access Token 즉시 폐기 | 별도 결정 |
 | 신규 AI 제안의 plan_id NULL 허용 | ERD 확인 |
 | 여행 계획 상태 코드 | 기존 DDL과 통일 |

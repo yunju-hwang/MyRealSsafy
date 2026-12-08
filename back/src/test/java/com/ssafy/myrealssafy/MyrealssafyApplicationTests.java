@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
 import com.ssafy.myrealssafy.member.dto.MemberProfileResponse;
 import com.ssafy.myrealssafy.member.mapper.MemberProfileMapper;
+import com.ssafy.myrealssafy.member.mapper.MemberWithdrawalMapper;
 import com.ssafy.myrealssafy.auth.service.PasswordResetMail;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper.LoginMember;
 import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
@@ -37,6 +38,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -397,6 +399,48 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.data.accessToken").doesNotExist());
         org.mockito.Mockito.verify(profileMapper).findActiveProfile(101L);
+    }
+
+    @MockitoBean
+    private MemberWithdrawalMapper withdrawalMapper;
+
+    @Test
+    void withdrawsAuthenticatedMemberAndExpiresRefreshCookie() throws Exception {
+        String accessToken = activeAccessToken();
+        when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
+        when(withdrawalMapper.withdraw(eq(101L), anyString(), anyString(), anyString())).thenReturn(1);
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:auth:sessions:101")),
+                eq("myrealssafy:local:auth:refresh:101:"))).thenReturn(1L);
+
+        mvc.perform(delete("/api/v1/members/me").header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"Example1234!"}
+                                """))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+        org.mockito.Mockito.verify(withdrawalMapper).removeSocialAccounts(101L);
+        org.mockito.Mockito.verify(withdrawalMapper).hidePlans(101L);
+        org.mockito.Mockito.verify(withdrawalMapper).hideIsland(101L);
+        org.mockito.Mockito.verify(withdrawalMapper).hideRecords(101L);
+        org.mockito.Mockito.verify(withdrawalMapper).hideHotPlaces(101L);
+        org.mockito.Mockito.verify(redis).execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:auth:sessions:101")),
+                eq("myrealssafy:local:auth:refresh:101:"));
+    }
+
+    @Test
+    void refusesWithdrawalWithIncorrectPassword() throws Exception {
+        String accessToken = activeAccessToken();
+        when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
+
+        mvc.perform(delete("/api/v1/members/me").header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"Incorrect!"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+        verifyNoInteractions(withdrawalMapper);
     }
 
     private void stubActiveLoginMember() {

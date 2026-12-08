@@ -7,7 +7,10 @@ import com.ssafy.myrealssafy.auth.service.LoginService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService;
 import com.ssafy.myrealssafy.auth.service.PasswordChangeService;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
+import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
@@ -17,6 +20,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,13 +32,16 @@ public class LoginController {
     private final LoginService service;
     private final LoginTokenService tokens;
     private final PasswordChangeService passwords;
+    private final MemberWithdrawalService withdrawals;
     private final boolean secureCookie;
 
     public LoginController(LoginService service, LoginTokenService tokens, PasswordChangeService passwords,
+                           MemberWithdrawalService withdrawals,
                            @Value("${app.auth.cookie-secure}") boolean secureCookie) {
         this.service = service;
         this.tokens = tokens;
         this.passwords = passwords;
+        this.withdrawals = withdrawals;
         this.secureCookie = secureCookie;
     }
 
@@ -64,6 +71,15 @@ public class LoginController {
         passwords.change(session.memberId(), request);
         return expireRefreshCookie();
     }
+
+    @DeleteMapping(path = "/api/v1/members/me", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> withdraw(@AuthenticationPrincipal LoginTokenService.AccessSession session,
+                                         @Valid @RequestBody WithdrawalRequest request) {
+        withdrawals.withdraw(session.memberId(), request.currentPassword());
+        return expireRefreshCookie();
+    }
+
+    public record WithdrawalRequest(@NotBlank @Size(max = 72) String currentPassword) {}
 
     private ResponseEntity<Void> expireRefreshCookie() {
         return ResponseEntity.noContent()
