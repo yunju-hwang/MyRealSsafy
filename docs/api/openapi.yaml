@@ -2484,7 +2484,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlanItemWriteRequest"
+                "$ref": "#/components/schemas/PlanItemCreateRequest"
               }
             }
           }
@@ -2612,7 +2612,7 @@
         ],
         "summary": "세부 일정 삭제",
         "operationId": "pln_011",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: travel_plan_items",
+        "description": "방문 인증이 연결된 일정은 409를 반환한다. 삭제하면 계획의 새 버전을 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -2636,6 +2636,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "x-api-id": "PLN-011",
@@ -2644,8 +2653,20 @@
           "travel_plan_items"
         ],
         "responses": {
-          "204": {
-            "description": "성공 - 응답 본문 없음"
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "세부 일정 삭제 완료",
+                  "data": { "planId": 201, "version": 7 }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -8524,6 +8545,22 @@
             "description": "메모"
           }
         }
+      },
+      "PlanItemCreateRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/PlanItemWriteRequest" },
+          {
+            "type": "object",
+            "required": ["expectedVersion"],
+            "properties": {
+              "expectedVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "현재 여행 계획 버전"
+              }
+            }
+          }
+        ]
       },
       "PlanItemWriteRequest": {
         "type": "object",

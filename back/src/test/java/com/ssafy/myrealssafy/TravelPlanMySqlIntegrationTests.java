@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -54,9 +55,26 @@ class TravelPlanMySqlIntegrationTests {
                 (rs, row) -> rs.getObject("travel_date", LocalDate.class), created.planId()));
 
         long retainedDayId = detail.days().get(1).dayId();
+        int typeId = java.util.concurrent.ThreadLocalRandom.current().nextInt(10000, Integer.MAX_VALUE);
+        jdbc.update("INSERT INTO attraction_types (type_id, type_name) VALUES (?, ?)", typeId, code);
+        long contentId = java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000_000_000L, Long.MAX_VALUE);
+        jdbc.update("INSERT INTO attractions (content_id, region_id, type_id, title, latitude, longitude) "
+                + "VALUES (?, ?, ?, ?, 35.16, 129.16)", contentId, regionId, typeId, code);
+        long attractionId = jdbc.queryForObject("SELECT attraction_id FROM attractions WHERE content_id = ?", Long.class, contentId);
+
+        var firstItem = plans.addItem(memberId, created.planId(), retainedDayId,
+                new PlanItemCreateRequest(attractionId, 1, null, null, null, null, null, 0));
+        var insertedFirst = plans.addItem(memberId, created.planId(), retainedDayId,
+                new PlanItemCreateRequest(attractionId, 1, null, null, null, null, null, firstItem.version()));
+        var orderedItems = plans.detail(memberId, created.planId()).days().get(1).items();
+        assertEquals(insertedFirst.itemId(), orderedItems.get(0).itemId());
+        assertEquals(firstItem.itemId(), orderedItems.get(1).itemId());
+        var removed = plans.removeItem(memberId, created.planId(), insertedFirst.itemId(), insertedFirst.version());
+        assertEquals(1, plans.detail(memberId, created.planId()).days().get(1).items().get(0).visitOrder());
+
         var updated = plans.patch(memberId, created.planId(),
-                new PlanPatchRequest(0, null, null, start.plusDays(1), start.plusDays(3), null, null, null));
-        assertEquals(1, updated.version());
+                new PlanPatchRequest(removed.version(), null, null, start.plusDays(1), start.plusDays(3), null, null, null));
+        assertEquals(removed.version() + 1, updated.version());
         var revised = plans.detail(memberId, created.planId());
         assertEquals(retainedDayId, revised.days().get(0).dayId());
         assertEquals(1, revised.days().get(0).dayNumber());
