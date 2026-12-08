@@ -15,9 +15,20 @@
         SELECT member_id, nickname, role, status, password_hash
         FROM members
         WHERE login_id = #{loginId} AND deleted_at IS NULL
+        FOR SHARE
     </select>
     <select id="findActiveRole" resultType="string">
         SELECT role FROM members
         WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
     </select>
+    <select id="findActivePasswordHash" resultType="string">
+        SELECT password_hash FROM members
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+    </select>
+
+    <update id="updatePassword">
+        UPDATE members SET password_hash = #{newHash}
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+          AND CAST(password_hash AS BINARY) = CAST(#{currentHash} AS BINARY)
+    </update>
 </mapper>

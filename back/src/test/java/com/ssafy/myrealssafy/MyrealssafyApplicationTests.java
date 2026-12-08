@@ -36,6 +36,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -243,6 +244,60 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
         verifyNoInteractions(signupMapper);
+    }
+
+    @Test
+    void changesPasswordAndRevokesAllMemberSessions() throws Exception {
+        String accessToken = authorizePasswordChange();
+        when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
+        when(loginMapper.updatePassword(eq(101L), anyString(), anyString())).thenAnswer(call -> {
+            assertTrue(passwordEncoder.matches("Replacement1234!", call.getArgument(2)));
+            return 1;
+        });
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:auth:sessions:101")),
+                eq("myrealssafy:local:auth:refresh:101:"))).thenReturn(1L);
+
+        mvc.perform(patch("/api/v1/members/me/password").header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"Example1234!","newPassword":"Replacement1234!",
+                                 "passwordConfirm":"Replacement1234!"}
+                                """))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
+        org.mockito.Mockito.verify(redis).execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:auth:sessions:101")),
+                eq("myrealssafy:local:auth:refresh:101:"));
+    }
+
+    @Test
+    void rejectsWrongCurrentPassword() throws Exception {
+        String accessToken = authorizePasswordChange();
+        when(loginMapper.findActivePasswordHash(101L)).thenReturn(passwordEncoder.encode("Example1234!"));
+
+        mvc.perform(patch("/api/v1/members/me/password").header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"Incorrect!","newPassword":"Replacement1234!",
+                                 "passwordConfirm":"Replacement1234!"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+        org.mockito.Mockito.verify(loginMapper, org.mockito.Mockito.never())
+                .updatePassword(eq(101L), anyString(), anyString());
+    }
+
+    private String authorizePasswordChange() throws Exception {
+        stubActiveLoginMember();
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), eq("604800"), anyString()))
+                .thenReturn(1L);
+        var result = mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(LOGIN_REQUEST))
+                .andExpect(status().isOk()).andReturn();
+        String accessToken = JsonMapper.builder().build().readTree(result.getResponse().getContentAsString())
+                .path("data").path("accessToken").asString();
+        String sessionId = jwtPayload(accessToken).path("sid").asString();
+        when(loginMapper.findActiveRole(101L)).thenReturn("USER");
+        when(redis.hasKey("myrealssafy:local:auth:refresh:101:" + sessionId)).thenReturn(true);
+        return accessToken;
     }
 
     private void stubActiveLoginMember() {

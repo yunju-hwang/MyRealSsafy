@@ -1,9 +1,11 @@
 package com.ssafy.myrealssafy;
 
+import com.ssafy.myrealssafy.auth.dto.ChangePasswordRequest;
 import com.ssafy.myrealssafy.auth.dto.LoginRequest;
 import com.ssafy.myrealssafy.auth.dto.SignupRequest;
 import com.ssafy.myrealssafy.auth.service.LoginService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService;
+import com.ssafy.myrealssafy.auth.service.PasswordChangeService;
 import com.ssafy.myrealssafy.auth.service.SignupService;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.util.Base64;
@@ -47,6 +49,9 @@ class RefreshRedisIntegrationTests {
 
     @Autowired
     private JsonMapper json;
+
+    @Autowired
+    private PasswordChangeService passwords;
 
     @Test
     void rotatesTokenOnceAndPreservesRedisTtl() {
@@ -103,6 +108,31 @@ class RefreshRedisIntegrationTests {
             assertEquals(secondSession, tokens.authenticateAccessToken(secondAccess));
         } finally {
             redis.delete(List.of(firstKey, secondKey, memberKey));
+        }
+    }
+
+    @Test
+    void passwordChangeRevokesEverySessionAndRequiresNewPassword() {
+        String loginId = "change-" + UUID.randomUUID().toString().substring(0, 12);
+        String oldPassword = "Example1234!";
+        String newPassword = "Replacement1234!";
+        var member = signup.signup(new SignupRequest(
+                loginId, oldPassword, oldPassword, loginId + "@example.com", loginId, true));
+
+        try {
+            var first = login.login(new LoginRequest(loginId, oldPassword));
+            var second = login.login(new LoginRequest(loginId, oldPassword));
+            passwords.change(member.memberId(), new ChangePasswordRequest(oldPassword, newPassword, newPassword));
+
+            assertEquals("SESSION_REVOKED", assertThrows(ApiException.class,
+                    () -> tokens.authenticateAccessToken(first.response().accessToken())).code());
+            assertEquals("REFRESH_TOKEN_REVOKED", assertThrows(ApiException.class,
+                    () -> tokens.refresh(second.refreshToken())).code());
+            assertEquals("INVALID_CREDENTIALS", assertThrows(ApiException.class,
+                    () -> login.login(new LoginRequest(loginId, oldPassword))).code());
+            assertEquals(member.memberId(), login.login(new LoginRequest(loginId, newPassword)).response().member().memberId());
+        } finally {
+            tokens.revokeAll(member.memberId());
         }
     }
 }

@@ -51,6 +51,14 @@ public class LoginTokenService {
             return redis.call('SREM', KEYS[2], ARGV[1])
             """, Long.class);
 
+    private static final RedisScript<Long> REVOKE_ALL_SESSIONS = RedisScript.of("""
+            for _, sessionId in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+                redis.call('DEL', ARGV[1] .. sessionId)
+            end
+            redis.call('DEL', KEYS[1])
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final LoginMapper mapper;
@@ -149,6 +157,18 @@ public class LoginTokenService {
         try {
             redis.execute(REVOKE_SESSION, List.of(sessionKey(session.memberId(), session.sessionId()),
                     memberSessionsKey(session.memberId())), session.sessionId());
+        } catch (DataAccessException exception) {
+            throw unavailable();
+        }
+    }
+
+    public void revokeAll(long memberId) {
+        try {
+            Long result = redis.execute(REVOKE_ALL_SESSIONS, List.of(memberSessionsKey(memberId)),
+                    sessionKey(memberId, ""));
+            if (!Long.valueOf(1).equals(result)) {
+                throw unavailable();
+            }
         } catch (DataAccessException exception) {
             throw unavailable();
         }
