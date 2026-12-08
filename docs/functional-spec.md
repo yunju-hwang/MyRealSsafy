@@ -497,19 +497,28 @@ Bearer Access Token과 JSON 본문의 `currentPassword`.
 | 관련 API | GET /api/v1/members/me/preferences, PUT /api/v1/members/me/preferences |
 | 관련 테이블 | member_preferences |
 
-**입력:** 선호 관광지 유형, 여행 스타일, 기타 지원하는 취향 항목
+**입력 및 저장**
 
-**처리 흐름**
+Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. `PUT`에는 `{"preferences":[{"type":"COMPANION","value":"SOLO"}]}`처럼 전체 답변을 보낸다. 건너뛴 문항의 항목은 생략한다. 화면에서 **취향 테스트 건너뛰기**를 선택해 기존 저장값을 유지하려면 `PUT` 호출을 생략한다. 빈 배열을 명시적으로 보내면 기존 응답을 초기화한다.
 
-1. 회원의 기존 여행 취향을 조회한다.
-2. 선택 가능한 취향 항목을 제공한다.
-3. 사용자가 선택한 값을 검증한다.
-4. 회원별 여행 취향을 생성하거나 수정한다.
-5. 변경된 취향을 관광지 추천 및 AI 플래너에 활용한다.
+`GET`과 `PUT`은 모두 `data.preferences`에 선택 목록을 반환한다. 저장값이 없으면 빈 배열을 반환한다. 모든 호출에는 Bearer Access Token이 필요하다.
 
-**출력:** 회원별 여행 취향 정보
+| 문항 | `type` | 규칙 | 화면 선택지 → API 값 |
+|---|---|---|---|
+| 함께 가는 사람 | `COMPANION` | 단일 | 나 홀로 → `SOLO`, 연인 → `PARTNER`, 친구 → `FRIENDS`, 가족 → `FAMILY`, 동료 → `COLLEAGUES`, 반려동물 → `PET`, 단체 여행 → `GROUP`, 아직 미정 → `UNDECIDED` |
+| 여행에서 기대하는 것 | `TRAVEL_GOAL` | 복수 | 힐링 → `HEALING`, 먹방 → `FOOD`, 모험 → `ADVENTURE`, 인생샷 → `PHOTO`, 역사·문화 → `HISTORY_CULTURE`, 쇼핑 → `SHOPPING`, 자연 탐방 → `NATURE`, 액티비티 → `ACTIVITY`, 랜드마크 수집 → `LANDMARK_COLLECTION` |
+| 소비 스타일 | `SPENDING_STYLE` | 단일 | 지갑을 지키는 짠돌이 → `FRUGAL`, 합리적인 가성비 헌터 → `VALUE`, 쓸 때는 쓰는 선택적 소비러 → `SELECTIVE`, 오늘만 사는 부르주아 → `SPLURGE` |
+| 여행 속도 | `PACE` | 단일 | 느긋하게 쉬어가기 → `SLOW`, 여유와 관광 반반 → `BALANCED`, 알차게 돌아보기 → `PACKED`, 하루를 빈틈없이 채우기 → `FULL_DAY` |
+| 선호 장소 | `PLACE` | 복수 | 바다 → `SEA`, 산 → `MOUNTAIN`, 숲 → `FOREST`, 도시 야경 → `CITY_NIGHT`, 시골 마을 → `RURAL_VILLAGE`, 감성 카페 → `CAFE`, 역사 유적지 → `HISTORIC_SITE`, 전통시장 → `MARKET`, 테마파크 → `THEME_PARK`, 축제 → `FESTIVAL`, 유명 관광지 → `FAMOUS_ATTRACTION`, 숨은 명소 → `HIDDEN_GEM`, 전시·박물관 → `MUSEUM`, 온천·스파 → `SPA`, 전망대 → `VIEWPOINT`, 랜드마크 → `LANDMARK` |
+| 계획 스타일 | `PLANNING_STYLE` | 단일 | 시간 단위로 계획하는 완벽한 계획형 → `DETAILED`, 주요 장소만 정하는 적당한 계획형 → `MODERATE`, 발길 닿는 대로 움직이는 즉흥형 → `SPONTANEOUS` |
+| 선호 음식 | `FOOD` | 단일 | 현지인 추천 맛집 → `LOCAL_RECOMMENDED`, 유명 맛집 → `FAMOUS`, 길거리 음식 → `STREET_FOOD`, 전통 음식 → `TRADITIONAL`, 감성 카페와 디저트 → `CAFE_DESSERT`, 고급 레스토랑 → `FINE_DINING`, 가성비 좋은 식당 → `VALUE`, 음식은 크게 중요하지 않음 → `NO_PREFERENCE` |
+| 포기할 수 없는 것 | `PRIORITY_1`, `PRIORITY_2`, `PRIORITY_3` | 서로 다른 값으로 세 순위 모두 선택 | 음식 → `FOOD`, 숙소 → `ACCOMMODATION`, 관광 → `SIGHTSEEING`, 체험 → `EXPERIENCE`, 휴식 → `REST`, 사진 → `PHOTO`, 비용 절약 → `SAVINGS` |
 
-**예외 처리:** 지원하지 않는 취향 값, 인증 실패
+복수 선택은 항목별로 같은 `type`을 반복한다. 중복 답변, 지원하지 않는 코드, 단일 선택 초과, 일부 순위만 입력한 요청은 `400 VALIDATION_FAILED`로 거절한다. 저장은 한 트랜잭션에서 기존 목록을 교체한다.
+
+이 API는 추천에 사용할 원본 답변을 저장한다. 여행 유형 판정과 맞춤 일정 생성은 플래너의 추천 단계에서 처리한다.
+
+- [Figma Make 여행 플래너](https://www.figma.com/make/vwg5PRC5bd8EkXreUIphVm/%EC%97%AC%ED%96%89-%ED%94%8C%EB%9E%AB%ED%8F%BC-%ED%94%84%EB%A1%9C%ED%86%A0%ED%83%80%EC%9E%85?p=f)
 
 ---
 

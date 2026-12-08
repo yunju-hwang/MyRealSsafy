@@ -2,6 +2,8 @@ package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
 import com.ssafy.myrealssafy.member.dto.MemberProfileResponse;
+import com.ssafy.myrealssafy.member.dto.TravelPreference;
+import com.ssafy.myrealssafy.member.mapper.MemberPreferenceMapper;
 import com.ssafy.myrealssafy.member.mapper.MemberProfileMapper;
 import com.ssafy.myrealssafy.member.mapper.MemberWithdrawalMapper;
 import com.ssafy.myrealssafy.auth.service.PasswordResetMail;
@@ -43,6 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -484,6 +487,77 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         verifyNoInteractions(profileMapper);
+    }
+
+    @MockitoBean
+    private MemberPreferenceMapper preferencesMapper;
+
+    @Test
+    void replacesOwnTravelPreferencesAndPreservesRankCodes() throws Exception {
+        String token = activeAccessToken();
+        when(preferencesMapper.lockActiveMember(101L)).thenReturn(101L);
+        var expected = java.util.List.of(new TravelPreference("PLACE", "SEA"),
+                new TravelPreference("PLACE", "CAFE"), new TravelPreference("PRIORITY_2", "REST"),
+                new TravelPreference("PRIORITY_1", "FOOD"), new TravelPreference("PRIORITY_3", "PHOTO"));
+        when(preferencesMapper.findAll(101L)).thenReturn(expected);
+
+        mvc.perform(put("/api/v1/members/me/preferences").param("memberId", "999")
+                        .header("Authorization", "Bearer " + token).contentType("application/json").content("""
+                                {"preferences":[{"type":"PLACE","value":"SEA"},{"type":"PLACE","value":"CAFE"},
+                                {"type":"PRIORITY_2","value":"REST"},{"type":"PRIORITY_1","value":"FOOD"},
+                                {"type":"PRIORITY_3","value":"PHOTO"}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.preferences[3].type").value("PRIORITY_1"));
+        var writes = org.mockito.Mockito.inOrder(preferencesMapper);
+        writes.verify(preferencesMapper).lockActiveMember(101L);
+        writes.verify(preferencesMapper).deleteAll(101L);
+        writes.verify(preferencesMapper).insertAll(101L, expected);
+
+        mvc.perform(get("/api/v1/members/me/preferences").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.preferences[4].value").value("PHOTO"));
+    }
+
+    @Test
+    void rejectsInvalidPreferenceSelectionsBeforeAnyWrite() throws Exception {
+        String token = activeAccessToken();
+        for (String body : java.util.List.of(
+                """
+                {"preferences":[{"type":"COMPANION","value":"FAMILY"},{"type":"COMPANION","value":"SOLO"}]}
+                """,
+                """
+                {"preferences":[{"type":"PRIORITY_1","value":"FOOD"}]}
+                """,
+                """
+                {"preferences":[{"type":"PLACE","value":"UNSUPPORTED"}]}
+                """,
+                """
+                {"preferences":[{"type":"PRIORITY_1","value":"FOOD"},{"type":"PRIORITY_2","value":"FOOD"},
+                {"type":"PRIORITY_3","value":"REST"}]}
+                """)) {
+            mvc.perform(put("/api/v1/members/me/preferences").header("Authorization", "Bearer " + token)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+        verifyNoInteractions(preferencesMapper);
+    }
+
+    @Test
+    void clearsTravelPreferencesWithEmptyArray() throws Exception {
+        String token = activeAccessToken();
+        when(preferencesMapper.lockActiveMember(101L)).thenReturn(101L);
+
+        mvc.perform(put("/api/v1/members/me/preferences").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"preferences":[]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.preferences").isEmpty());
+        org.mockito.Mockito.verify(preferencesMapper).deleteAll(101L);
+        org.mockito.Mockito.verify(preferencesMapper, org.mockito.Mockito.never())
+                .insertAll(eq(101L), anyList());
     }
 
     private void stubActiveLoginMember() {

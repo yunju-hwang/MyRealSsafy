@@ -1048,7 +1048,7 @@
         ],
         "summary": "내 여행 취향 조회",
         "operationId": "mem_004",
-        "description": "권한: USER · 우선순위: P0 · 관련 저장소: member_preferences",
+        "description": "로그인한 회원의 현재 여행 취향 답변을 조회합니다. 저장한 값이 없으면 빈 목록을 반환합니다.",
         "security": [
           {
             "bearerAuth": []
@@ -1066,7 +1066,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/PreferencesResponse"
                 }
               }
             }
@@ -1083,12 +1083,6 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           }
@@ -1100,7 +1094,7 @@
         ],
         "summary": "내 여행 취향 전체 저장",
         "operationId": "mem_005",
-        "description": "권한: USER · 우선순위: P0 · 관련 저장소: member_preferences",
+        "description": "Figma 여행 취향 테스트 답변 전체를 교체합니다. 문항을 건너뛰면 해당 문항을 생략하며 빈 배열은 기존 취향을 초기화합니다.",
         "security": [
           {
             "bearerAuth": []
@@ -1118,6 +1112,34 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PreferenceReplaceRequest"
+              },
+              "example": {
+                "preferences": [
+                  {
+                    "type": "COMPANION",
+                    "value": "SOLO"
+                  },
+                  {
+                    "type": "PLACE",
+                    "value": "SEA"
+                  },
+                  {
+                    "type": "PLACE",
+                    "value": "CAFE"
+                  },
+                  {
+                    "type": "PRIORITY_1",
+                    "value": "FOOD"
+                  },
+                  {
+                    "type": "PRIORITY_2",
+                    "value": "REST"
+                  },
+                  {
+                    "type": "PRIORITY_3",
+                    "value": "PHOTO"
+                  }
+                ]
               }
             }
           }
@@ -1128,7 +1150,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "$ref": "#/components/schemas/PreferencesResponse"
                 }
               }
             }
@@ -1144,12 +1166,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -8009,11 +8025,23 @@
           "type": {
             "type": "string",
             "description": "취향 유형",
-            "maxLength": 30
+            "maxLength": 30,
+            "enum": [
+              "COMPANION",
+              "TRAVEL_GOAL",
+              "SPENDING_STYLE",
+              "PACE",
+              "PLACE",
+              "PLANNING_STYLE",
+              "FOOD",
+              "PRIORITY_1",
+              "PRIORITY_2",
+              "PRIORITY_3"
+            ]
           },
           "value": {
             "type": "string",
-            "description": "취향 값",
+            "description": "문항에 허용된 선택값 코드. 매핑은 기능 명세 FUNC-MEM-010을 참고합니다.",
             "maxLength": 100
           }
         }
@@ -8029,6 +8057,39 @@
             "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/Preference"
+            }
+          }
+        }
+      },
+      "PreferencesResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "preferences"
+            ],
+            "properties": {
+              "preferences": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Preference"
+                }
+              }
             }
           }
         }
