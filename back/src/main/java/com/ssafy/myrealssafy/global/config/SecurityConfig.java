@@ -40,10 +40,11 @@ public class SecurityConfig {
         var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail, resetRequest, reset);
         var changePassword = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PATCH, "/api/v1/members/me/password");
+        var withdraw = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/members/me");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

@@ -8,6 +8,7 @@ import com.ssafy.myrealssafy.auth.service.LoginTokenService;
 import com.ssafy.myrealssafy.auth.service.PasswordChangeService;
 import com.ssafy.myrealssafy.auth.service.SignupService;
 import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -133,6 +135,49 @@ class RefreshRedisIntegrationTests {
             assertEquals(member.memberId(), login.login(new LoginRequest(loginId, newPassword)).response().member().memberId());
         } finally {
             tokens.revokeAll(member.memberId());
+        }
+    }
+
+    @Autowired
+    private MemberWithdrawalService withdrawals;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Test
+    void withdrawalErasesAccountDetailsAndPreservesPrivateIsland() {
+        String loginId = "withdraw-" + UUID.randomUUID().toString().substring(0, 12);
+        String password = "Example1234!";
+        String email = loginId + "@example.com";
+        var result = signup.signup(new SignupRequest(loginId, password, password, email, loginId, true));
+        long memberId = result.memberId();
+
+        try {
+            jdbc.update("UPDATE islands SET is_public = TRUE WHERE member_id = ?", memberId);
+            jdbc.update("""
+                    INSERT INTO posts (member_id, board_type, title, content)
+                    VALUES (?, 'FREE', 'Test post', 'Test content')
+                    """, memberId);
+            var session = login.login(new LoginRequest(loginId, password));
+            withdrawals.withdraw(memberId, password);
+
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM members
+                    WHERE member_id = ? AND status = 'WITHDRAWN' AND deleted_at IS NOT NULL
+                      AND login_id IS NULL AND password_hash IS NULL AND email != ? AND nickname != ?
+                    """, Integer.class, memberId, email, loginId));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM islands WHERE member_id = ? AND is_public = FALSE
+                    """, Integer.class, memberId));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM posts WHERE member_id = ? AND status = 'ACTIVE'
+                    """, Integer.class, memberId));
+            assertEquals("SESSION_REVOKED", assertThrows(ApiException.class,
+                    () -> tokens.authenticateAccessToken(session.response().accessToken())).code());
+            assertEquals("INVALID_CREDENTIALS", assertThrows(ApiException.class,
+                    () -> login.login(new LoginRequest(loginId, password))).code());
+        } finally {
+            tokens.revokeAll(memberId);
         }
     }
 }
