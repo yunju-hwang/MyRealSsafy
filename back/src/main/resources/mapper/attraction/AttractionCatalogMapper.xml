@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper">
+    <resultMap id="region" type="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$Region">
+        <constructor>
+            <idArg column="region_id" javaType="_long"/>
+            <arg column="parent_region_id" javaType="long"/>
+            <arg column="region_code" javaType="string"/>
+            <arg column="region_name" javaType="string"/>
+            <arg column="region_level" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="attractionType" type="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$AttractionType">
+        <constructor>
+            <idArg column="type_id" javaType="_int"/>
+            <arg column="type_name" javaType="string"/>
+            <arg column="description" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="summary" type="com.ssafy.myrealssafy.attraction.dto.AttractionSummary">
+        <constructor>
+            <idArg column="attraction_id" javaType="_long"/>
+            <arg column="title" javaType="string"/>
+            <arg column="type_id" javaType="_int"/>
+            <arg column="address" javaType="string"/>
+            <arg column="latitude" javaType="java.math.BigDecimal"/>
+            <arg column="longitude" javaType="java.math.BigDecimal"/>
+            <arg column="indoor_type" javaType="string"/>
+            <arg column="thumbnail_url" javaType="string"/>
+            <arg column="bookmarked" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="searchConditions">
+        FROM attractions AS a
+        JOIN regions AS r ON r.region_id = a.region_id
+        WHERE a.is_active = TRUE
+        <if test="search.regionId != null">
+            AND (r.region_id = #{search.regionId} OR r.parent_region_id = #{search.regionId})
+        </if>
+        <if test="search.typeId != null">
+            AND a.type_id = #{search.typeId}
+        </if>
+        <if test="search.environmentType != null">
+            AND a.indoor_type = #{search.environmentType}
+        </if>
+        <if test="search.keyword != null">
+            AND (LOCATE(#{search.keyword}, a.title) > 0 OR LOCATE(#{search.keyword}, a.address) > 0
+                 OR LOCATE(#{search.keyword}, a.detail_address) > 0)
+        </if>
+    </sql>
+
+    <select id="findRegions" resultMap="region">
+        SELECT region_id, parent_region_id, region_code, region_name, region_level
+        FROM regions
+        <if test="parentRegionId != null">
+            WHERE parent_region_id = #{parentRegionId}
+        </if>
+        ORDER BY region_level, region_code
+    </select>
+
+    <select id="findTypes" resultMap="attractionType">
+        SELECT type_id, type_name, description FROM attraction_types ORDER BY type_id
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) <include refid="searchConditions"/>
+    </select>
+
+    <select id="findPage" resultMap="summary">
+        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
+            (SELECT i.image_url FROM attraction_images AS i
+             WHERE i.attraction_id = a.attraction_id
+             ORDER BY i.is_thumbnail DESC, i.display_order, i.image_id LIMIT 1) AS thumbnail_url,
+            <choose>
+                <when test="memberId != null">
+                    EXISTS(SELECT 1 FROM bookmarks AS b
+                           WHERE b.attraction_id = a.attraction_id AND b.member_id = #{memberId}) AS bookmarked
+                </when>
+                <otherwise>FALSE AS bookmarked</otherwise>
+            </choose>
+        <include refid="searchConditions"/>
+        ORDER BY a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
+            a.attraction_id ASC
+        LIMIT #{search.size} OFFSET #{search.offset}
+    </select>
+</mapper>

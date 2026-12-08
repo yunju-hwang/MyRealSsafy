@@ -595,7 +595,9 @@ Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. 
 3. 선택 지역에 해당하는 하위 지역을 반환한다.
 4. 관광지 유형별 필터 선택 항목을 제공한다.
 
-**출력:** 지역 코드, 지역명, 상위 지역, 관광지 유형 ID 및 이름
+**지역 조회**
+
+`GET /api/v1/regions`는 시·도와 시·군·구를 `parentRegionId`로 연결할 수 있는 평면 목록으로 반환한다. 요청에 `parentRegionId`를 지정하면 해당 지역의 직속 하위만 조회한다. `GET /api/v1/attraction-types`는 관광지 유형 ID와 이름, 설명을 반환한다.
 
 ---
 
@@ -614,11 +616,12 @@ Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. 
 | 필드 | 설명 |
 |---|---|
 | regionId | 지역 ID |
-| attractionTypeId | 관광지 유형 ID |
+| typeId | 관광지 유형 ID |
+| environmentType | 실내외 분류 `INDOOR`, `OUTDOOR`, `MIXED`, `UNKNOWN` |
 | keyword | 관광지명 또는 주소 검색어 |
 | page | 페이지 번호 |
 | size | 페이지 크기 |
-| sort | 정렬 조건 |
+| sort | `name,asc` 기본값 또는 `name,desc` |
 
 **처리 흐름**
 
@@ -633,7 +636,7 @@ Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. 
 
 **예외 처리:** 잘못된 검색 조건, 유효하지 않은 페이지 값
 
-검색 결과가 없는 경우 오류가 아닌 빈 목록을 반환한다.
+지역 필터에는 선택한 지역과 직속 하위 지역을 포함한다. 검색 결과가 없으면 `data.content`는 빈 배열이다. 비로그인 요청의 `bookmarked`는 `false`이며, 로그인 요청은 본인의 찜 여부를 반환한다. `environmentType`은 DB의 `indoor_type`을 읽는다.
 
 ---
 
