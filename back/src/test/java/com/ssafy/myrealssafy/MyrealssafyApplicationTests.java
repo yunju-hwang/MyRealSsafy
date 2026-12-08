@@ -571,6 +571,45 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void previewsShorterRouteWithoutWritingPlanOrder() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        when(travelPlans.findPlan(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                201, 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false,
+                com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 2));
+        when(travelPlans.isOwner(201, 101)).thenReturn(true);
+        when(travelPlans.containsDay(201, 301)).thenReturn(true);
+        when(travelPlans.findRouteStops(301)).thenReturn(java.util.List.of(
+                routeStop(401, "129.0"), routeStop(402, "129.3"), routeStop(403, "129.1")));
+
+        mvc.perform(get("/api/v1/plans/201/route").param("dayId", "301").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.stops[1].itemId").value(402))
+                .andExpect(jsonPath("$.data.distanceType").value("STRAIGHT_LINE"));
+        mvc.perform(post("/api/v1/plans/201/route-optimization").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"dayId":301,"expectedVersion":2,"transportType":"WALK"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.baseVersion").value(2))
+                .andExpect(jsonPath("$.data.optimizedOrder[0]").value(401))
+                .andExpect(jsonPath("$.data.optimizedOrder[1]").value(403))
+                .andExpect(jsonPath("$.data.optimizedOrder[2]").value(402))
+                .andExpect(jsonPath("$.data.savedDistanceMeters").value(org.hamcrest.Matchers.greaterThan(0)));
+        mvc.perform(post("/api/v1/plans/201/route-optimization").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"dayId":301,"expectedVersion":1}
+                                """))
+                .andExpect(status().isConflict());
+        org.mockito.Mockito.verify(travelPlans, org.mockito.Mockito.never()).advanceVersion(201, 2);
+    }
+
+    private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.RouteStop routeStop(long itemId, String longitude) {
+        return new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.RouteStop(itemId, itemId, "관광지",
+                new java.math.BigDecimal("35.16"), new java.math.BigDecimal(longitude), false);
+    }
+
+    @Test
     void reordersOnlyCompleteDaysAndPreservesVisitedPositions() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var date = java.time.LocalDate.of(2026, 12, 20);

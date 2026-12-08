@@ -7473,6 +7473,202 @@
         }
       }
     },
+    "/plans/{planId}/route": {
+      "get": {
+        "tags": [
+          "Travel Plan"
+        ],
+        "summary": "여행 경로 조회",
+        "operationId": "plan_route",
+        "description": "저장된 방문 순서, 좌표, 직선거리 합계를 조회한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "dayId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "여행 경로 조회 완료",
+                  "data": {
+                    "planId": 201,
+                    "dayId": 301,
+                    "version": 8,
+                    "distanceType": "STRAIGHT_LINE",
+                    "stops": [],
+                    "totalDistanceMeters": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/plans/{planId}/route-optimization": {
+      "post": {
+        "tags": [
+          "Travel Plan"
+        ],
+        "summary": "여행 경로 최적화",
+        "operationId": "pln_018",
+        "description": "첫 관광지와 방문 완료 일정의 위치를 고정한 직선거리 기반 동선 제안을 반환한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "여행 경로 최적화 완료",
+                  "data": {
+                    "planId": 201,
+                    "dayId": 301,
+                    "baseVersion": 8,
+                    "distanceType": "STRAIGHT_LINE",
+                    "originalOrder": [
+                      401,
+                      402,
+                      403
+                    ],
+                    "optimizedOrder": [
+                      401,
+                      403,
+                      402
+                    ],
+                    "originalDistanceMeters": 8500,
+                    "optimizedDistanceMeters": 6200,
+                    "savedDistanceMeters": 2300
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "x-api-id": "PLN-018",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "dayId",
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "dayId": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "transportType": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "description": "선택한 이동수단. 직선거리 계산에는 영향을 주지 않는다."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/external/routes": {
       "post": {
         "tags": [

@@ -10,6 +10,10 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
+import com.ssafy.myrealssafy.plan.dto.RouteOptimizationRequest;
+import com.ssafy.myrealssafy.plan.service.TravelRouteService;
+import com.ssafy.myrealssafy.plan.service.TravelRouteService.Route;
+import com.ssafy.myrealssafy.plan.service.TravelRouteService.Optimization;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVersion;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.ItemCreated;
@@ -36,8 +40,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TravelPlanController {
     private final TravelPlanService plans;
 
-    public TravelPlanController(TravelPlanService plans) {
+    private final TravelRouteService routes;
+
+    public TravelPlanController(TravelPlanService plans, TravelRouteService routes) {
         this.plans = plans;
+        this.routes = routes;
     }
 
     @PostMapping("/api/v1/plans")
@@ -97,5 +104,19 @@ public class TravelPlanController {
     public ApiResponse<PlanVersion> reorderItems(@AuthenticationPrincipal AccessSession session,
             @PathVariable("planId") @Positive long planId, @Valid @RequestBody PlanItemOrderRequest request) {
         return ApiResponse.success("세부 일정 순서 변경 완료", plans.reorderItems(session.memberId(), planId, request));
+    }
+
+    @GetMapping("/api/v1/plans/{planId}/route")
+    public ResponseEntity<ApiResponse<Route>> route(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @RequestParam("dayId") @Positive long dayId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("여행 경로 조회 완료", routes.route(session.memberId(), planId, dayId)));
+    }
+
+    @PostMapping("/api/v1/plans/{planId}/route-optimization")
+    public ResponseEntity<ApiResponse<Optimization>> optimize(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @Valid @RequestBody RouteOptimizationRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("여행 동선 추천 완료", routes.optimize(session.memberId(), planId, request)));
     }
 }
