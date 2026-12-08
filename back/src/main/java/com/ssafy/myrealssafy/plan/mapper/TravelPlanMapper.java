@@ -111,6 +111,11 @@ public interface TravelPlanMapper {
 
     int changeStatus(@Param("planId") long planId, @Param("status") Status status, @Param("version") int version);
 
+    int changeVisibility(@Param("planId") long planId, @Param("isPublic") boolean isPublic,
+                         @Param("version") int version);
+
+    int copyItems(@Param("sourcePlanId") long sourcePlanId, @Param("targetPlanId") long targetPlanId);
+
     record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version, Status status) {}
 
     record DayRow(long dayId, int dayNumber, LocalDate travelDate, String memo) {}

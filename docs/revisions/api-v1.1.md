@@ -308,7 +308,7 @@ GET /api/v1/attractions?page=0&size=20
 | PLN-017 | PATCH | /plans/{planId}/status | 여행 계획 상태 변경 | OWNER | P0 |
 | PLN-018 | POST | /plans/{planId}/route-optimization | 여행 경로 최적화 | OWNER | P0 |
 | PLN-019 | PATCH | /plans/{planId}/visibility | 여행 계획 공개 설정 | OWNER | P1 |
-| PLN-020 | POST | /plans/{planId}/copy | 공개 여행 계획 복사 | USER | P1 |
+| PLN-020 | POST | /plans/{planId}/copy | 내 여행 계획 또는 공개 여행 계획 복제 | USER | P1 |
 | OBJ-001 | GET | /objects | 오브젝트 도감 조회 | USER | P1 |
 | VST-004 | GET | /visits/statistics | 방문 통계 조회 | USER | P1 |
 
@@ -1046,6 +1046,14 @@ Haversine 직선거리를 기준으로 가까운 관광지부터 배치하고, �
 실제 일정 순서는 사용자가 결과를 확인한 후 PLN-012 API를 호출하여 변경한다.
 
 ---
+
+### PLN-019 여행 계획 공개 설정
+
+`PATCH /api/v1/plans/{planId}/visibility`에 `{"isPublic":true,"expectedVersion":0}`을 보낸다. 소유자만 변경할 수 있고, 실제 공개 상태가 바뀌면 버전이 증가한다. 응답으로 계획 ID, 공개 여부, 버전을 반환한다. 공개 상태의 `detailPath`는 로그인한 회원이 조회할 수 있는 API 경로이며, 비공개 상태에서는 null이다.
+
+### PLN-020 여행 계획 복제
+
+`POST /api/v1/plans/{planId}/copy`는 별도 본문 없이 호출한다. 내 계획 또는 다른 회원의 공개 계획을 복제할 수 있다. 새 계획은 호출자 소유의 비공개 `DRAFT`이며 버전은 0이다. 제목, 대표 지역, 기간, 인원, 이동수단, 일차 및 관광지의 방문 순서·시간·체류 시간만 복제한다. 계획 설명, 메모, 예산, 예상 비용, 경비, 방문·보상 기록은 제외한다. 관광지 일정 상태는 `PLANNED`로 초기화한다.
 
 ## 10. AI 대화 및 챗봇 API
 

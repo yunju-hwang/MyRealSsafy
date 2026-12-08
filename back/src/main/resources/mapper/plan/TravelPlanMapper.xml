@@ -305,4 +305,17 @@
         UPDATE travel_plans SET status = #{status}, version = version + 1
         WHERE plan_id = #{planId} AND version = #{version} AND deleted_at IS NULL
     </update>
+    <update id="changeVisibility">
+        UPDATE travel_plans SET is_public = #{isPublic}, version = version + 1
+        WHERE plan_id = #{planId} AND version = #{version} AND deleted_at IS NULL
+          AND is_public &lt;&gt; #{isPublic}
+    </update>
+
+    <insert id="copyItems">
+        INSERT INTO travel_plan_items (day_id, attraction_id, visit_order, start_time, end_time, stay_minutes)
+        SELECT dst.day_id, i.attraction_id, i.visit_order, i.start_time, i.end_time, i.stay_minutes
+        FROM travel_plan_items i
+        JOIN travel_days src ON src.day_id = i.day_id AND src.plan_id = #{sourcePlanId}
+        JOIN travel_days dst ON dst.travel_date = src.travel_date AND dst.plan_id = #{targetPlanId}
+    </insert>
 </mapper>
