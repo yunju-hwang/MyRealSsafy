@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -64,6 +65,17 @@ class AttractionCatalogMySqlIntegrationTests {
         assertEquals("검증구", detail.regionName());
         assertEquals(java.util.List.of("https://example.com/test-thumbnail.png"), detail.imageUrls());
         assertFalse(detail.bookmarked());
+
+        String email = code + "@example.com";
+        jdbc.update("INSERT INTO members (email, nickname) VALUES (?, ?)", email, code);
+        long memberId = jdbc.queryForObject("SELECT member_id FROM members WHERE email = ?", Long.class, email);
+        catalog.addBookmark(memberId, attractionId);
+        var bookmarks = catalog.bookmarks(memberId, 0, 20, "createdAt,desc");
+        assertEquals(1, bookmarks.totalElements());
+        assertEquals(attractionId, bookmarks.content().get(0).attractionId());
+        assertTrue(catalog.detail(attractionId, memberId).bookmarked());
+        catalog.removeBookmark(memberId, attractionId);
+        assertEquals(0, catalog.bookmarks(memberId, 0, 20, "createdAt,desc").totalElements());
 
         jdbc.update("UPDATE attractions SET is_active = FALSE WHERE attraction_id = ?", attractionId);
         assertEquals(0, catalog.search(parentId, typeId, "미술관", EnvironmentType.INDOOR, 0, 20, "name,asc", null)

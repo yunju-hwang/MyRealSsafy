@@ -11,6 +11,7 @@ import com.ssafy.myrealssafy.global.api.ApiException;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -100,6 +101,36 @@ public class AttractionCatalogService {
 
     public record NearbyPage(List<NearbyAttraction> content, int page, int size, long totalElements,
                              long totalPages, boolean hasNext) {}
+
+    @Transactional(readOnly = true)
+    public AttractionPage bookmarks(long memberId, int page, int size, String sort) {
+        boolean descending = switch (sort) {
+            case "createdAt,desc" -> true;
+            case "createdAt,asc" -> false;
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 찜 목록 정렬 방식입니다.");
+        };
+        long offset = (long) page * size;
+        long total = mapper.countBookmarks(memberId);
+        List<AttractionSummary> content = offset < total
+                ? mapper.findBookmarks(memberId, size, offset, descending) : List.of();
+        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        return new AttractionPage(content, page, size, total, totalPages, (long) page + 1 < totalPages);
+    }
+
+    public void addBookmark(long memberId, long attractionId) {
+        try {
+            // 활성 관광지만 등록하고, 동시 요청의 중복은 DB의 유니크 키로 막는다.
+            if (mapper.insertBookmark(memberId, attractionId) == 0) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "ATTRACTION_NOT_FOUND", "관광지를 찾을 수 없습니다.");
+            }
+        } catch (DuplicateKeyException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKMARK_ALREADY_EXISTS", "이미 찜한 관광지입니다.");
+        }
+    }
+
+    public void removeBookmark(long memberId, long attractionId) {
+        mapper.deleteBookmark(memberId, attractionId);
+    }
 
     public record AttractionPage(List<AttractionSummary> content, int page, int size, long totalElements,
                                  long totalPages, boolean hasNext) {}

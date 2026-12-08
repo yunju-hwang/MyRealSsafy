@@ -703,7 +703,7 @@ Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. 
 | 관련 요구사항 | ATT-019~021 |
 | 사용자 | 회원 |
 | 우선순위 | P1 |
-| 관련 API | GET /api/v1/members/me/bookmarks, POST /api/v1/members/me/bookmarks, DELETE /api/v1/members/me/bookmarks/{attractionId} |
+| 관련 API | GET /api/v1/bookmarks, POST /api/v1/attractions/{attractionId}/bookmark, DELETE /api/v1/attractions/{attractionId}/bookmark |
 | 관련 테이블 | bookmarks, attractions |
 
 **처리 흐름**
@@ -714,7 +714,7 @@ Figma Make의 여행 플래너에 있는 8문항을 저장 대상으로 한다. 
 
 **예외 처리:** 인증 실패, 관광지 미존재
 
-동일 회원과 관광지에 대한 중복 찜 등록을 방지한다.
+동일 회원과 관광지에 대한 중복 찜 등록은 409를 반환한다. 찜 해제는 이미 해제된 경우에도 204를 반환한다. 목록은 기본적으로 최근 등록순이며 활성 관광지만 표시한다.
 
 ---
 

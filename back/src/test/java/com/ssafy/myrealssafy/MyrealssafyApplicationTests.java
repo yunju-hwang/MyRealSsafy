@@ -568,6 +568,36 @@ class MyrealssafyApplicationTests {
     private AttractionCatalogMapper catalogMapper;
 
     @Test
+    void managesBookmarksOnlyForAuthenticatedMember() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        when(catalogMapper.insertBookmark(101L, 42L)).thenReturn(1)
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("duplicate"));
+        when(catalogMapper.countBookmarks(101L)).thenReturn(1L);
+        when(catalogMapper.findBookmarks(101L, 20, 0, true)).thenReturn(java.util.List.of(
+                new AttractionSummary(42L, "테스트 관광지", 14, null, java.math.BigDecimal.ZERO,
+                        java.math.BigDecimal.ZERO, "UNKNOWN", null, true)));
+
+        mvc.perform(post("/api/v1/attractions/42/bookmark"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/attractions/42/bookmark").header("Authorization", bearer))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.bookmarked").value(true));
+        mvc.perform(post("/api/v1/attractions/42/bookmark").header("Authorization", bearer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKMARK_ALREADY_EXISTS"));
+        mvc.perform(post("/api/v1/attractions/43/bookmark").header("Authorization", bearer))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ATTRACTION_NOT_FOUND"));
+        mvc.perform(get("/api/v1/bookmarks").header("Authorization", bearer).param("memberId", "999"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].attractionId").value(42));
+        mvc.perform(delete("/api/v1/attractions/42/bookmark").header("Authorization", bearer)
+                        .param("memberId", "999"))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(catalogMapper).deleteBookmark(101L, 42L);
+    }
+
+    @Test
     void returnsNearbyAttractionsInDistanceOrderWithSeparateVisitRadius() throws Exception {
         when(catalogMapper.findNearbyCandidates(org.mockito.ArgumentMatchers.anyDouble(),
                 org.mockito.ArgumentMatchers.anyDouble(), org.mockito.ArgumentMatchers.eq(14L)))

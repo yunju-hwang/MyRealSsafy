@@ -27,6 +27,15 @@ public interface AttractionCatalogMapper {
 
     record NearbyCandidate(long attractionId, String name, BigDecimal latitude, BigDecimal longitude) {}
 
+    int insertBookmark(@Param("memberId") long memberId, @Param("attractionId") long attractionId);
+
+    void deleteBookmark(@Param("memberId") long memberId, @Param("attractionId") long attractionId);
+
+    long countBookmarks(@Param("memberId") long memberId);
+
+    List<AttractionSummary> findBookmarks(@Param("memberId") long memberId, @Param("size") int size,
+            @Param("offset") long offset, @Param("descending") boolean descending);
+
     record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
                      String description, String telephone, String homepageUrl, String environmentType,

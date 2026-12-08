@@ -1627,7 +1627,14 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort",
+            "in": "query",
+            "description": "찜 등록 시간순",
+            "schema": {
+              "type": "string",
+              "enum": ["createdAt,desc", "createdAt,asc"],
+              "default": "createdAt,desc"
+            }
           }
         ],
         "x-api-id": "BMK-001",

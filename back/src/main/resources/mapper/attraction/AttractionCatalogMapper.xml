@@ -53,6 +53,12 @@
         </constructor>
     </resultMap>
 
+    <sql id="thumbnailColumn">
+            (SELECT i.image_url FROM attraction_images AS i
+             WHERE i.attraction_id = a.attraction_id
+             ORDER BY i.is_thumbnail DESC, i.display_order, i.image_id LIMIT 1) AS thumbnail_url
+    </sql>
+
     <sql id="bookmarkColumn">
             <choose>
                 <when test="memberId != null">
@@ -101,9 +107,7 @@
 
     <select id="findPage" resultMap="summary">
         SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
-            (SELECT i.image_url FROM attraction_images AS i
-             WHERE i.attraction_id = a.attraction_id
-             ORDER BY i.is_thumbnail DESC, i.display_order, i.image_id LIMIT 1) AS thumbnail_url,
+            <include refid="thumbnailColumn"/>,
             <include refid="bookmarkColumn"/>
         <include refid="searchConditions"/>
         ORDER BY a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
@@ -142,5 +146,34 @@
         <if test="typeId != null">
             AND type_id = #{typeId}
         </if>
+    </select>
+    <insert id="insertBookmark">
+        INSERT INTO bookmarks (member_id, attraction_id)
+        SELECT #{memberId}, attraction_id
+        FROM attractions
+        WHERE attraction_id = #{attractionId} AND is_active = TRUE
+    </insert>
+
+    <delete id="deleteBookmark">
+        DELETE FROM bookmarks WHERE member_id = #{memberId} AND attraction_id = #{attractionId}
+    </delete>
+
+    <sql id="bookmarkListConditions">
+        FROM bookmarks AS b
+        JOIN attractions AS a ON a.attraction_id = b.attraction_id
+        WHERE b.member_id = #{memberId} AND a.is_active = TRUE
+    </sql>
+
+    <select id="countBookmarks" resultType="long">
+        SELECT COUNT(*) <include refid="bookmarkListConditions"/>
+    </select>
+
+    <select id="findBookmarks" resultMap="summary">
+        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
+            <include refid="thumbnailColumn"/>, TRUE AS bookmarked
+        <include refid="bookmarkListConditions"/>
+        ORDER BY b.created_at <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>,
+            b.bookmark_id <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
+        LIMIT #{size} OFFSET #{offset}
     </select>
 </mapper>
