@@ -59,11 +59,17 @@ public class SecurityConfig {
                 .matcher(HttpMethod.PUT, "/api/v1/plans/{planId}/items/order");
         var optimizeRoute = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/plans/{planId}/route-optimization");
+        var createExpense = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/plans/{planId}/expenses");
+        var patchExpense = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.PATCH, "/api/v1/plans/{planId}/expenses/{expenseId}");
+        var removeExpense = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.DELETE, "/api/v1/plans/{planId}/expenses/{expenseId}");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute))
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

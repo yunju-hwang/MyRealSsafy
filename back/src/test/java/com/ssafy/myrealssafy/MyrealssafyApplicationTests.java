@@ -570,6 +570,52 @@ class MyrealssafyApplicationTests {
     @MockitoBean
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
+    @MockitoBean
+    private com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper travelExpenses;
+
+    @Test
+    void managesOwnedExpensesAndReportsRemainingBudget() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        var expense = new com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper.Expense(
+                501, null, "FOOD", "점심", new java.math.BigDecimal("30"), new java.math.BigDecimal("120"), date, "메모");
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0));
+        when(travelPlans.findPlan(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
+                201, 26, "부산", "내 계획", null, date, date, 2, new java.math.BigDecimal("100"),
+                "CAR", true, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 0));
+        when(travelPlans.isOwner(201, 101)).thenReturn(true, false);
+        when(travelExpenses.findAll(201)).thenReturn(java.util.List.of(expense));
+        when(travelExpenses.find(201, 501)).thenReturn(expense);
+        when(travelExpenses.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper.ExpenseInsert insert = invocation.getArgument(0);
+            insert.setExpenseId(501L);
+            return 1;
+        });
+        when(travelExpenses.delete(201, 501)).thenReturn(1);
+
+        mvc.perform(post("/api/v1/plans/201/expenses").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"category":"FOOD","title":"점심","actualAmount":120}
+                                """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.expenseId").value(501));
+        mvc.perform(get("/api/v1/plans/201/expenses").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.estimatedTotal").value(30))
+                .andExpect(jsonPath("$.data.remainingBudget").value(-20));
+        mvc.perform(get("/api/v1/plans/201/expenses").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/plans/201/expenses/501").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"actualAmount":70,"memo":null}
+                                """))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(travelExpenses).update(201, 501,
+                new com.ssafy.myrealssafy.plan.dto.ExpenseWriteRequest(
+                        null, "FOOD", "점심", new java.math.BigDecimal("30"), new java.math.BigDecimal("70"), date, null));
+        mvc.perform(delete("/api/v1/plans/201/expenses/501").header("Authorization", bearer))
+                .andExpect(status().isNoContent());
+    }
+
     @Test
     void previewsShorterRouteWithoutWritingPlanOrder() throws Exception {
         String bearer = "Bearer " + activeAccessToken();

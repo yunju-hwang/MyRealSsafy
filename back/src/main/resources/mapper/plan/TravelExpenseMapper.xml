@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper">
+    <resultMap id="expense" type="com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper$Expense">
+        <constructor>
+            <idArg column="expense_id" javaType="_long"/>
+            <arg column="item_id" javaType="long"/>
+            <arg column="category" javaType="string"/>
+            <arg column="title" javaType="string"/>
+            <arg column="estimated_amount" javaType="java.math.BigDecimal"/>
+            <arg column="actual_amount" javaType="java.math.BigDecimal"/>
+            <arg column="expense_date" javaType="java.time.LocalDate"/>
+            <arg column="memo" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        expense_id, item_id, category, title, estimated_amount, actual_amount, expense_date, memo
+    </sql>
+
+    <select id="findAll" resultMap="expense">
+        SELECT <include refid="columns"/> FROM travel_expenses
+        WHERE plan_id = #{planId}
+        ORDER BY expense_date DESC, expense_id DESC
+    </select>
+
+    <select id="find" resultMap="expense">
+        SELECT <include refid="columns"/> FROM travel_expenses
+        WHERE plan_id = #{planId} AND expense_id = #{expenseId}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="expenseId" keyColumn="expense_id">
+        INSERT INTO travel_expenses
+            (plan_id, item_id, category, title, estimated_amount, actual_amount, expense_date, memo)
+        VALUES
+            (#{planId}, #{values.itemId}, #{values.category}, #{values.title}, #{values.estimatedAmount},
+             #{values.actualAmount}, #{values.expenseDate}, #{values.memo})
+    </insert>
+
+    <update id="update">
+        UPDATE travel_expenses
+        SET item_id = #{values.itemId}, category = #{values.category}, title = #{values.title},
+            estimated_amount = #{values.estimatedAmount}, actual_amount = #{values.actualAmount},
+            expense_date = #{values.expenseDate}, memo = #{values.memo}
+        WHERE plan_id = #{planId} AND expense_id = #{expenseId}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM travel_expenses WHERE plan_id = #{planId} AND expense_id = #{expenseId}
+    </delete>
+</mapper>
