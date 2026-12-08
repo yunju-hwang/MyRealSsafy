@@ -1003,6 +1003,10 @@ PATCH /api/v1/plans/{planId}/status
 
 실제 상태값은 기존 MySQL CHECK 제약조건과 일치시킨다.
 
+### 여행 경로 조회
+
+`GET /api/v1/plans/{planId}/route?dayId=301`는 일차의 저장된 방문 순서로 관광지 좌표와 직선거리 합계를 반환한다. 로그인한 소유자 또는 공개 계획 조회 권한이 있는 회원이 이용할 수 있다.
+
 ### 9.9 PLN-018 여행 경로 최적화
 
 ```http
@@ -1024,6 +1028,7 @@ POST /api/v1/plans/{planId}/route-optimization
   "planId": 201,
   "dayId": 301,
   "baseVersion": 8,
+  "distanceType": "STRAIGHT_LINE",
   "originalOrder": [401, 402, 403],
   "optimizedOrder": [401, 403, 402],
   "originalDistanceMeters": 8500,
@@ -1032,7 +1037,8 @@ POST /api/v1/plans/{planId}/route-optimization
 }
 ```
 
-경로 최적화 결과는 제안으로 반환한다.
+경로 최적화 결과는 제안으로 반환한다. 첫 관광지와 방문 완료 일정의 위치를 고정한다. 출발지로 돌아오는 구간은 더하지 않는다.
+Haversine 직선거리를 기준으로 가까운 관광지부터 배치하고, 구간을 한 번 뒤집어 개선할 수 있는지 확인한다. 더 짧은 경로가 없으면 기존 순서를 반환한다. `transportType`은 선택값이며 직선거리 계산에는 영향을 주지 않는다. 도로 거리와 이동 시간은 제공하지 않는다.
 
 실제 일정 순서는 사용자가 결과를 확인한 후 PLN-012 API를 호출하여 변경한다.
 

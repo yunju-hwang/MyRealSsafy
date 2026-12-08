@@ -57,11 +57,13 @@ public class SecurityConfig {
                 .matcher(HttpMethod.DELETE, "/api/v1/plans/{planId}/items/{itemId}");
         var reorderPlanItems = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PUT, "/api/v1/plans/{planId}/items/order");
+        var optimizeRoute = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/plans/{planId}/route-optimization");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems))
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

@@ -8,6 +8,7 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.ExpenseTotals;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
@@ -102,6 +103,11 @@ public interface TravelPlanMapper {
         public Long getItemId() { return itemId; }
         public void setItemId(Long itemId) { this.itemId = itemId; }
     }
+
+    List<RouteStop> findRouteStops(@Param("dayId") long dayId);
+
+    record RouteStop(long itemId, long attractionId, String name, BigDecimal latitude, BigDecimal longitude,
+                     boolean visited) {}
 
     record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version) {}
 

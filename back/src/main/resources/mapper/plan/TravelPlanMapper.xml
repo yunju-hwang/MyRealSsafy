@@ -282,4 +282,22 @@
         END
         <include refid="changedItemIds"/>
     </update>
+    <resultMap id="routeStop" type="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper$RouteStop">
+        <constructor>
+            <idArg column="item_id" javaType="_long"/>
+            <arg column="attraction_id" javaType="_long"/>
+            <arg column="title" javaType="string"/>
+            <arg column="latitude" javaType="java.math.BigDecimal"/>
+            <arg column="longitude" javaType="java.math.BigDecimal"/>
+            <arg column="visited" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findRouteStops" resultMap="routeStop">
+        SELECT i.item_id, a.attraction_id, a.title, a.latitude, a.longitude, (i.status = 'VISITED'
+            OR EXISTS (SELECT 1 FROM visit_records v WHERE v.item_id = i.item_id)) AS visited
+        FROM travel_plan_items i JOIN attractions a ON a.attraction_id = i.attraction_id
+        WHERE i.day_id = #{dayId}
+        ORDER BY i.visit_order
+    </select>
 </mapper>

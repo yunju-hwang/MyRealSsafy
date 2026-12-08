@@ -50,6 +50,8 @@
 | `PLAN_ITEM_NOT_FOUND` | 404 | 여행 계획에 해당 세부 일정 없음 |
 | `PLAN_ITEM_HAS_VISIT` | 409 | 방문 기록이 연결된 일정의 삭제 또는 방문 완료 일정의 순서 변경 제한 |
 | `INVALID_PLAN_ITEM_TIME` | 422 | 세부 일정 시각 오류 |
+| `ROUTE_TOO_FEW_STOPS` | 422 | 경로 비교에 필요한 관광지 부족 |
+| `ROUTE_COORDINATES_MISSING` | 422 | 관광지 좌표 누락 |
 | `INVALID_VISIT_ORDER` | 422 | 세부 일정 방문 순서 오류 |
 | `PLAN_DATE_CONFLICT` | 409 | 일정 또는 메모가 있는 날짜를 계획 기간에서 제외할 수 없음 |
 | `INVALID_PLAN_DATE_RANGE` | 422 | 여행 시작·종료일 오류 |

@@ -5,6 +5,8 @@ import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
+import com.ssafy.myrealssafy.plan.service.TravelRouteService;
+import com.ssafy.myrealssafy.plan.dto.RouteOptimizationRequest;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,9 @@ class TravelPlanMySqlIntegrationTests {
 
     @Autowired
     private TravelPlanService plans;
+
+    @Autowired
+    private TravelRouteService routes;
 
     @Test
     void persistsDraftWithRepresentativeRegionAndInclusiveDates() {
@@ -75,6 +80,13 @@ class TravelPlanMySqlIntegrationTests {
         var reordered = plans.reorderItems(memberId, created.planId(), order);
         assertEquals(insertedFirst.version() + 1, reordered.version());
         assertEquals(firstItem.itemId(), plans.detail(memberId, created.planId()).days().get(1).items().get(0).itemId());
+
+        var route = routes.route(memberId, created.planId(), retainedDayId);
+        assertEquals(firstItem.itemId(), route.stops().get(0).itemId());
+        var preview = routes.optimize(memberId, created.planId(),
+                new RouteOptimizationRequest(retainedDayId, "WALK", reordered.version()));
+        assertEquals(java.util.List.of(firstItem.itemId(), insertedFirst.itemId()), preview.optimizedOrder());
+        assertEquals(reordered.version(), plans.detail(memberId, created.planId()).version());
 
         var removed = plans.removeItem(memberId, created.planId(), insertedFirst.itemId(), reordered.version());
         assertEquals(1, plans.detail(memberId, created.planId()).days().get(1).items().get(0).visitOrder());
