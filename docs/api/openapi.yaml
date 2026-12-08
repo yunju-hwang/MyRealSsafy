@@ -1969,14 +1969,21 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["startDate,desc", "startDate,asc"],
+              "default": "startDate,desc"
+            }
           },
           {
             "name": "status",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": ["DRAFT", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]
             }
           }
         ],
@@ -2027,7 +2034,7 @@
         ],
         "summary": "여행 계획 상세 조회",
         "operationId": "pln_003",
-        "description": "권한: USER · 우선순위: P0 · 관련 저장소: travel_plans, travel_days, travel_plan_items",
+        "description": "로그인 회원이 자신이 소유한 계획 또는 공개 계획을 조회한다. 날짜별 일정과 경비 합계를 반환한다.",
         "security": [
           {
             "bearerAuth": []

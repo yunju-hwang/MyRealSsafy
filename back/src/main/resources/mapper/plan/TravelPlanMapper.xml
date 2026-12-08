@@ -1,6 +1,57 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper">
+    <resultMap id="summary" type="com.ssafy.myrealssafy.plan.dto.TravelPlanView$Summary">
+        <constructor>
+            <arg column="plan_id" javaType="_long"/>
+            <arg column="region_id" javaType="_long"/>
+            <arg column="region_name" javaType="string"/>
+            <arg column="title" javaType="string"/>
+            <arg column="description" javaType="string"/>
+            <arg column="start_date" javaType="java.time.LocalDate"/>
+            <arg column="end_date" javaType="java.time.LocalDate"/>
+            <arg column="traveler_count" javaType="_int"/>
+            <arg column="budget" javaType="java.math.BigDecimal"/>
+            <arg column="transport_type" javaType="string"/>
+            <arg column="is_public" javaType="_boolean"/>
+            <arg column="status" javaType="com.ssafy.myrealssafy.plan.dto.TravelPlanView$Status"/>
+            <arg column="version" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="day" type="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper$DayRow">
+        <constructor>
+            <arg column="day_id" javaType="_long"/>
+            <arg column="day_number" javaType="_int"/>
+            <arg column="travel_date" javaType="java.time.LocalDate"/>
+            <arg column="memo" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="item" type="com.ssafy.myrealssafy.plan.dto.TravelPlanView$Item">
+        <constructor>
+            <arg column="item_id" javaType="_long"/>
+            <arg column="day_id" javaType="_long"/>
+            <arg column="attraction_id" javaType="_long"/>
+            <arg column="attraction_name" javaType="string"/>
+            <arg column="environment_type" javaType="string"/>
+            <arg column="visit_order" javaType="_int"/>
+            <arg column="start_time" javaType="java.time.LocalTime"/>
+            <arg column="end_time" javaType="java.time.LocalTime"/>
+            <arg column="stay_minutes" javaType="Integer"/>
+            <arg column="estimated_cost" javaType="java.math.BigDecimal"/>
+            <arg column="memo" javaType="string"/>
+            <arg column="status" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="expenseTotals" type="com.ssafy.myrealssafy.plan.dto.TravelPlanView$ExpenseTotals">
+        <constructor>
+            <arg column="estimated_total" javaType="java.math.BigDecimal"/>
+            <arg column="actual_total" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <select id="regionExists" resultType="boolean">
         SELECT EXISTS(SELECT 1 FROM regions WHERE region_id = #{regionId})
     </select>
@@ -21,4 +72,63 @@
             (#{planId}, #{day.travelDate}, #{day.dayNumber})
         </foreach>
     </insert>
+    <sql id="planColumns">
+        p.plan_id, p.region_id, r.region_name, p.title, p.description, p.start_date, p.end_date,
+        p.traveler_count, p.budget, p.transport_type, p.is_public, p.status, p.version
+    </sql>
+
+    <sql id="ownedConditions">
+        WHERE p.member_id = #{memberId} AND p.deleted_at IS NULL
+        <if test="status != null">
+            AND p.status = #{status}
+        </if>
+    </sql>
+
+    <select id="countOwnedPlans" resultType="long">
+        SELECT COUNT(*) FROM travel_plans p <include refid="ownedConditions"/>
+    </select>
+
+    <select id="findOwnedPlans" resultMap="summary">
+        SELECT <include refid="planColumns"/>
+        FROM travel_plans p JOIN regions r ON r.region_id = p.region_id
+        <include refid="ownedConditions"/>
+        ORDER BY p.start_date <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>,
+                 p.plan_id <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findPlan" resultMap="summary">
+        SELECT <include refid="planColumns"/>
+        FROM travel_plans p JOIN regions r ON r.region_id = p.region_id
+        WHERE p.plan_id = #{planId} AND p.deleted_at IS NULL
+    </select>
+
+    <select id="isOwner" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM travel_plans
+                     WHERE plan_id = #{planId} AND member_id = #{memberId} AND deleted_at IS NULL)
+    </select>
+
+    <select id="findDays" resultMap="day">
+        SELECT day_id, day_number, travel_date, memo FROM travel_days
+        WHERE plan_id = #{planId}
+        ORDER BY day_number
+    </select>
+
+    <select id="findItems" resultMap="item">
+        SELECT i.item_id, i.day_id, i.attraction_id, a.title AS attraction_name,
+               a.indoor_type AS environment_type, i.visit_order, i.start_time, i.end_time,
+               i.stay_minutes, i.estimated_cost, i.memo, i.status
+        FROM travel_plan_items i
+        JOIN travel_days d ON d.day_id = i.day_id
+        JOIN attractions a ON a.attraction_id = i.attraction_id
+        WHERE d.plan_id = #{planId}
+        ORDER BY d.day_number, i.visit_order
+    </select>
+
+    <select id="sumExpenses" resultMap="expenseTotals">
+        SELECT COALESCE(SUM(estimated_amount), 0) AS estimated_total,
+               COALESCE(SUM(actual_amount), 0) AS actual_total
+        FROM travel_expenses
+        WHERE plan_id = #{planId}
+    </select>
 </mapper>
