@@ -568,6 +568,27 @@ class MyrealssafyApplicationTests {
     private AttractionCatalogMapper catalogMapper;
 
     @Test
+    void returnsPublicAttractionDetailAndRejectsMissingAttraction() throws Exception {
+        when(catalogMapper.findDetail(42L, null)).thenReturn(new AttractionCatalogMapper.DetailRow(
+                42L, "검증 미술관", 26L, "부산", 14, "문화시설", "부산", null,
+                new java.math.BigDecimal("35.16"), new java.math.BigDecimal("129.16"),
+                null, null, null, "INDOOR", false));
+        when(catalogMapper.findImageUrls(42L)).thenReturn(java.util.List.of("https://example.com/test.png"));
+
+        mvc.perform(get("/api/v1/attractions/42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("검증 미술관"))
+                .andExpect(jsonPath("$.data.environmentType").value("INDOOR"))
+                .andExpect(jsonPath("$.data.imageUrls[0]").value("https://example.com/test.png"))
+                .andExpect(jsonPath("$.data.bookmarked").value(false));
+        mvc.perform(get("/api/v1/attractions/43"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ATTRACTION_NOT_FOUND"));
+        mvc.perform(get("/api/v1/attractions/0"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void searchesPublicAttractionsWithV11EnvironmentFilter() throws Exception {
         var query = new AttractionSearch(26L, 14, "미술관", EnvironmentType.INDOOR, true, 2, 2L);
         when(catalogMapper.count(query)).thenReturn(5L);
