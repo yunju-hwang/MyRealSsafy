@@ -59,7 +59,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(publicAuth).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types",
-                                "/api/v1/attractions", "/api/v1/attractions/{attractionId:[0-9-]+}").permitAll()
+                                "/api/v1/attractions", "/api/v1/attractions/nearby",
+                                "/api/v1/attractions/{attractionId:[0-9-]+}").permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())
