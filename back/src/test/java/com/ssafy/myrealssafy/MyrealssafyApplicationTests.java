@@ -571,6 +571,47 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void reordersOnlyCompleteDaysAndPreservesVisitedPositions() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2));
+        when(travelPlans.containsDay(201, 301)).thenReturn(true);
+        when(travelPlans.lockOrderedItems(301)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem(401, 1, false),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem(402, 2, false),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem(403, 3, true)));
+        var changes = java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderChange(402, 1),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderChange(401, 2));
+        when(travelPlans.moveItemOrdersTemporarily(301, 3, changes)).thenReturn(2);
+        when(travelPlans.applyItemOrders(301, changes)).thenReturn(2);
+        when(travelPlans.advanceVersion(201, 2)).thenReturn(1);
+
+        mvc.perform(put("/api/v1/plans/201/items/order").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"expectedVersion":2,"days":[{"dayId":301,"itemIds":[402,401,403]}]}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(3));
+        mvc.perform(put("/api/v1/plans/201/items/order").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"expectedVersion":2,"days":[{"dayId":301,"itemIds":[402,401,401]}]}
+                                """))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_VISIT_ORDER"));
+        mvc.perform(put("/api/v1/plans/201/items/order").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"expectedVersion":2,"days":[{"dayId":301,"itemIds":[403,401,402]}]}
+                                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_ITEM_HAS_VISIT"));
+        mvc.perform(put("/api/v1/plans/201/items/order").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"expectedVersion":2,"days":[{"dayId":301,"itemIds":[401,402,403]}]}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2));
+        org.mockito.Mockito.verify(travelPlans).advanceVersion(201, 2);
+    }
+
+    @Test
     void addsAndDeletesPlanItemsWithVersionAndProtectsLinkedVisits() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var date = java.time.LocalDate.of(2026, 12, 20);

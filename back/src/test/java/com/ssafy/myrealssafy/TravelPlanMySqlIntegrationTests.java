@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -69,7 +70,13 @@ class TravelPlanMySqlIntegrationTests {
         var orderedItems = plans.detail(memberId, created.planId()).days().get(1).items();
         assertEquals(insertedFirst.itemId(), orderedItems.get(0).itemId());
         assertEquals(firstItem.itemId(), orderedItems.get(1).itemId());
-        var removed = plans.removeItem(memberId, created.planId(), insertedFirst.itemId(), insertedFirst.version());
+        var order = new PlanItemOrderRequest(insertedFirst.version(), java.util.List.of(
+                new PlanItemOrderRequest.DayOrder(retainedDayId, java.util.List.of(firstItem.itemId(), insertedFirst.itemId()))));
+        var reordered = plans.reorderItems(memberId, created.planId(), order);
+        assertEquals(insertedFirst.version() + 1, reordered.version());
+        assertEquals(firstItem.itemId(), plans.detail(memberId, created.planId()).days().get(1).items().get(0).itemId());
+
+        var removed = plans.removeItem(memberId, created.planId(), insertedFirst.itemId(), reordered.version());
         assertEquals(1, plans.detail(memberId, created.planId()).days().get(1).items().get(0).visitOrder());
 
         var updated = plans.patch(memberId, created.planId(),

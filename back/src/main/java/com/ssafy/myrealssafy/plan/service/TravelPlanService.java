@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Day;
@@ -15,9 +16,14 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanInsert;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemInsert;
+import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderChange;
+import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.OrderedItem;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -168,6 +174,61 @@ public class TravelPlanService {
         mapper.shiftOrdersAfterDelete(item.dayId(), item.visitOrder());
         return new PlanVersion(planId, advanceVersion(planId, expectedVersion));
     }
+
+    @Transactional
+    public PlanVersion reorderItems(long memberId, long planId, PlanItemOrderRequest request) {
+        lockPlanVersion(memberId, planId, request.expectedVersion());
+        var seenDays = new HashSet<Long>();
+        var reorders = new ArrayList<DayReorder>();
+        for (var day : request.days()) {
+            if (!seenDays.add(day.dayId())) {
+                throw invalidItemOrder("같은 일차를 두 번 지정할 수 없습니다.");
+            }
+            if (!mapper.containsDay(planId, day.dayId())) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_DAY_NOT_FOUND", "여행 계획의 해당 일차를 찾을 수 없습니다.");
+            }
+            var current = mapper.lockOrderedItems(day.dayId()).stream()
+                    .collect(Collectors.toMap(OrderedItem::itemId, Function.identity()));
+            var received = new HashSet<>(day.itemIds());
+            if (received.size() != day.itemIds().size() || !received.equals(current.keySet())) {
+                throw invalidItemOrder("해당 일차의 모든 일정 ID를 중복 없이 한 번씩 지정해 주세요.");
+            }
+            var changes = new ArrayList<OrderChange>();
+            for (int index = 0; index < day.itemIds().size(); index++) {
+                OrderedItem item = current.get(day.itemIds().get(index));
+                int newOrder = index + 1;
+                if (item.visitOrder() != newOrder) {
+                    if (item.visited()) {
+                        throw new ApiException(HttpStatus.CONFLICT, "PLAN_ITEM_HAS_VISIT", "방문한 일정의 순서를 바꿀 수 없습니다.");
+                    }
+                    changes.add(new OrderChange(item.itemId(), newOrder));
+                }
+            }
+            if (!changes.isEmpty()) {
+                int offset = current.values().stream().mapToInt(OrderedItem::visitOrder).max().orElseThrow();
+                if (offset > Integer.MAX_VALUE / 2) {
+                    throw invalidItemOrder("현재 방문 순서가 허용 범위를 벗어났습니다.");
+                }
+                reorders.add(new DayReorder(day.dayId(), offset, changes));
+            }
+        }
+
+        // 순서를 맞바꿀 때 유니크 키가 충돌하지 않도록 바뀌는 일정만 임시 범위로 옮긴다.
+        for (var day : reorders) {
+            if (mapper.moveItemOrdersTemporarily(day.dayId(), day.offset(), day.changes()) != day.changes().size()
+                    || mapper.applyItemOrders(day.dayId(), day.changes()) != day.changes().size()) {
+                throw new IllegalStateException("세부 일정 순서를 저장하지 못했습니다.");
+            }
+        }
+        int version = reorders.isEmpty() ? request.expectedVersion() : advanceVersion(planId, request.expectedVersion());
+        return new PlanVersion(planId, version);
+    }
+
+    private static ApiException invalidItemOrder(String message) {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_VISIT_ORDER", message);
+    }
+
+    private record DayReorder(long dayId, int offset, List<OrderChange> changes) {}
 
     private int advanceVersion(long planId, int expectedVersion) {
         if (mapper.advanceVersion(planId, expectedVersion) != 1) {

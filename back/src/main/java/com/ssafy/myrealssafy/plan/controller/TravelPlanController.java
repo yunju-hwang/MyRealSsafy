@@ -9,6 +9,7 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Page;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemOrderRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVersion;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.ItemCreated;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -89,5 +91,11 @@ public class TravelPlanController {
             @RequestParam("expectedVersion") @PositiveOrZero int expectedVersion) {
         return ApiResponse.success("세부 일정 삭제 완료",
                 plans.removeItem(session.memberId(), planId, itemId, expectedVersion));
+    }
+
+    @PutMapping("/api/v1/plans/{planId}/items/order")
+    public ApiResponse<PlanVersion> reorderItems(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @Valid @RequestBody PlanItemOrderRequest request) {
+        return ApiResponse.success("세부 일정 순서 변경 완료", plans.reorderItems(session.memberId(), planId, request));
     }
 }
