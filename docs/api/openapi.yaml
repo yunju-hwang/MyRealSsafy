@@ -152,6 +152,138 @@
         }
       }
     },
+    "/auth/check-id": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "loginId 중복 확인",
+        "operationId": "auth_007",
+        "security": [],
+        "parameters": [
+          {
+            "name": "loginId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 50
+            }
+          }
+        ],
+        "x-api-id": "AUTH-007",
+        "x-priority": "P0",
+        "responses": {
+          "200": {
+            "description": "중복 확인 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력값 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "아이디와 이메일 조회 합산 접속 주소당 1분 20회 초과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "중복 확인 서비스 이용 불가",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/check-email": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "email 중복 확인",
+        "operationId": "auth_008",
+        "security": [],
+        "parameters": [
+          {
+            "name": "email",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 255
+            }
+          }
+        ],
+        "x-api-id": "AUTH-008",
+        "x-priority": "P0",
+        "responses": {
+          "200": {
+            "description": "중복 확인 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력값 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "아이디와 이메일 조회 합산 접속 주소당 1분 20회 초과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "중복 확인 서비스 이용 불가",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -7200,6 +7332,36 @@
           "hasNext": {
             "type": "boolean",
             "description": "다음 페이지 존재 여부"
+          }
+        }
+      },
+      "AvailabilityResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "available"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean"
+              }
+            }
           }
         }
       },
