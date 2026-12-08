@@ -1,9 +1,11 @@
 package com.ssafy.myrealssafy.auth.controller;
 
+import com.ssafy.myrealssafy.auth.dto.ChangePasswordRequest;
 import com.ssafy.myrealssafy.auth.dto.LoginRequest;
 import com.ssafy.myrealssafy.auth.dto.LoginResponse;
 import com.ssafy.myrealssafy.auth.service.LoginService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService;
+import com.ssafy.myrealssafy.auth.service.PasswordChangeService;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import jakarta.validation.Valid;
 import java.time.Duration;
@@ -15,6 +17,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,11 +27,14 @@ public class LoginController {
 
     private final LoginService service;
     private final LoginTokenService tokens;
+    private final PasswordChangeService passwords;
     private final boolean secureCookie;
 
-    public LoginController(LoginService service, LoginTokenService tokens, @Value("${app.auth.cookie-secure}") boolean secureCookie) {
+    public LoginController(LoginService service, LoginTokenService tokens, PasswordChangeService passwords,
+                           @Value("${app.auth.cookie-secure}") boolean secureCookie) {
         this.service = service;
         this.tokens = tokens;
+        this.passwords = passwords;
         this.secureCookie = secureCookie;
     }
 
@@ -49,6 +55,17 @@ public class LoginController {
     @PostMapping("/api/v1/auth/logout")
     public ResponseEntity<Void> logout(@AuthenticationPrincipal LoginTokenService.AccessSession session) {
         tokens.revoke(session);
+        return expireRefreshCookie();
+    }
+
+    @PatchMapping(path = "/api/v1/members/me/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal LoginTokenService.AccessSession session,
+                                               @Valid @RequestBody ChangePasswordRequest request) {
+        passwords.change(session.memberId(), request);
+        return expireRefreshCookie();
+    }
+
+    private ResponseEntity<Void> expireRefreshCookie() {
         return ResponseEntity.noContent()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString())

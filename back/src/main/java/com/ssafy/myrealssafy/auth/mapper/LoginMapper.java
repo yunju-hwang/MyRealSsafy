@@ -10,5 +10,10 @@ public interface LoginMapper {
 
     String findActiveRole(@Param("memberId") long memberId);
 
+    String findActivePasswordHash(@Param("memberId") long memberId);
+
+    int updatePassword(@Param("memberId") long memberId, @Param("currentHash") String currentHash,
+                       @Param("newHash") String newHash);
+
     record LoginMember(long memberId, String nickname, String role, String status, String passwordHash) {}
 }

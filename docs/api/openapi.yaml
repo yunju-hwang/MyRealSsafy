@@ -608,6 +608,90 @@
         }
       }
     },
+    "/members/me/password": {
+      "patch": {
+        "tags": [
+          "Member"
+        ],
+        "summary": "비밀번호 변경",
+        "operationId": "mem_007",
+        "description": "현재 비밀번호 확인 후 변경하고 모든 기존 세션을 폐기합니다. 성공 후 재로그인이 필요합니다.",
+        "x-api-id": "MEM-007",
+        "x-priority": "P0",
+        "x-related-tables": [
+          "members",
+          "Redis"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "변경 완료",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Refresh Token 쿠키 만료",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 오류, 비밀번호 확인 불일치, 또는 현재 비밀번호 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "동시 비밀번호 변경 충돌",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "세션 폐기 서비스 이용 불가",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/members/me": {
       "get": {
         "tags": [
@@ -7489,6 +7573,35 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword",
+          "passwordConfirm"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "format": "password",
+            "maxLength": 72,
+            "writeOnly": true
+          },
+          "newPassword": {
+            "type": "string",
+            "format": "password",
+            "maxLength": 72,
+            "writeOnly": true,
+            "minLength": 8
+          },
+          "passwordConfirm": {
+            "type": "string",
+            "format": "password",
+            "maxLength": 72,
+            "writeOnly": true
           }
         }
       },

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class LoginService {
@@ -25,6 +26,8 @@ public class LoginService {
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
+    // 회원 행의 공유 잠금을 세션 발급까지 유지해 비밀번호 변경과 순서를 맞춘다.
+    @Transactional
     public Result login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw invalidCredentials();
