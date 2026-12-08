@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy.plan.mapper;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.ExpenseTotals;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item;
@@ -52,6 +53,44 @@ public interface TravelPlanMapper {
     void renumberDays(@Param("planId") long planId, @Param("startDate") LocalDate startDate);
 
     int hidePlan(@Param("planId") long planId);
+
+    boolean containsDay(@Param("planId") long planId, @Param("dayId") long dayId);
+
+    boolean activeAttractionExists(@Param("attractionId") long attractionId);
+
+    int lastVisitOrder(@Param("dayId") long dayId);
+
+    void shiftOrdersForInsert(@Param("dayId") long dayId, @Param("visitOrder") int visitOrder);
+
+    int insertItem(ItemInsert item);
+
+    ItemPosition lockItem(@Param("planId") long planId, @Param("itemId") long itemId);
+
+    boolean hasVisitRecord(@Param("itemId") long itemId);
+
+    int deleteItem(@Param("itemId") long itemId);
+
+    void shiftOrdersAfterDelete(@Param("dayId") long dayId, @Param("visitOrder") int visitOrder);
+
+    int advanceVersion(@Param("planId") long planId, @Param("version") int version);
+
+    record ItemPosition(long dayId, int visitOrder) {}
+
+    final class ItemInsert {
+        private final long dayId;
+        private final PlanItemCreateRequest request;
+        private Long itemId;
+
+        public ItemInsert(long dayId, PlanItemCreateRequest request) {
+            this.dayId = dayId;
+            this.request = request;
+        }
+
+        public long getDayId() { return dayId; }
+        public PlanItemCreateRequest getRequest() { return request; }
+        public Long getItemId() { return itemId; }
+        public void setItemId(Long itemId) { this.itemId = itemId; }
+    }
 
     record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version) {}
 

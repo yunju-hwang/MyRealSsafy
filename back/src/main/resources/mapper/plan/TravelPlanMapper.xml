@@ -187,4 +187,62 @@
         UPDATE travel_plans SET deleted_at = CURRENT_TIMESTAMP
         WHERE plan_id = #{planId} AND deleted_at IS NULL
     </update>
+    <select id="containsDay" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM travel_days WHERE plan_id = #{planId} AND day_id = #{dayId})
+    </select>
+
+    <select id="activeAttractionExists" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM attractions WHERE attraction_id = #{attractionId} AND is_active = TRUE)
+    </select>
+
+    <select id="lastVisitOrder" resultType="int">
+        SELECT COALESCE(MAX(visit_order), 0) FROM travel_plan_items WHERE day_id = #{dayId}
+    </select>
+
+    <update id="shiftOrdersForInsert">
+        UPDATE travel_plan_items SET visit_order = visit_order + 1
+        WHERE day_id = #{dayId} AND visit_order &gt;= #{visitOrder}
+        ORDER BY visit_order DESC
+    </update>
+
+    <insert id="insertItem" useGeneratedKeys="true" keyProperty="itemId" keyColumn="item_id">
+        INSERT INTO travel_plan_items
+            (day_id, attraction_id, visit_order, start_time, end_time, stay_minutes, estimated_cost, memo)
+        VALUES
+            (#{dayId}, #{request.attractionId}, #{request.visitOrder}, #{request.startTime}, #{request.endTime},
+             #{request.stayMinutes}, #{request.estimatedCost}, #{request.memo})
+    </insert>
+
+    <resultMap id="itemPosition" type="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper$ItemPosition">
+        <constructor>
+            <arg column="day_id" javaType="_long"/>
+            <arg column="visit_order" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockItem" resultMap="itemPosition">
+        SELECT i.day_id, i.visit_order
+        FROM travel_plan_items i JOIN travel_days d ON d.day_id = i.day_id
+        WHERE d.plan_id = #{planId} AND i.item_id = #{itemId}
+        FOR UPDATE
+    </select>
+
+    <select id="hasVisitRecord" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM visit_records WHERE item_id = #{itemId})
+    </select>
+
+    <delete id="deleteItem">
+        DELETE FROM travel_plan_items WHERE item_id = #{itemId}
+    </delete>
+
+    <update id="shiftOrdersAfterDelete">
+        UPDATE travel_plan_items SET visit_order = visit_order - 1
+        WHERE day_id = #{dayId} AND visit_order &gt; #{visitOrder}
+        ORDER BY visit_order ASC
+    </update>
+
+    <update id="advanceVersion">
+        UPDATE travel_plans SET version = version + 1
+        WHERE plan_id = #{planId} AND version = #{version} AND deleted_at IS NULL
+    </update>
 </mapper>

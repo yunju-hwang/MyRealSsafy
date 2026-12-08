@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy.plan.service;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Day;
@@ -13,6 +14,7 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanInsert;
+import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemInsert;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -91,10 +93,7 @@ public class TravelPlanService {
 
     @Transactional
     public PlanVersion patch(long memberId, long planId, PlanPatchRequest request) {
-        var current = lockOwnedPlan(memberId, planId);
-        if (current.version() != request.expectedVersion()) {
-            throw versionConflict();
-        }
+        var current = lockPlanVersion(memberId, planId, request.expectedVersion());
         if (request.title() != null && request.title().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "여행 제목을 입력해 주세요.");
         }
@@ -121,6 +120,68 @@ public class TravelPlanService {
         lockOwnedPlan(memberId, planId);
         // 조회에서만 제외하고 방문 인증, 보상, 일정의 참조 관계는 유지한다.
         mapper.hidePlan(planId);
+    }
+
+    @Transactional
+    public ItemCreated addItem(long memberId, long planId, long dayId, PlanItemCreateRequest request) {
+        lockPlanVersion(memberId, planId, request.expectedVersion());
+        if (!mapper.containsDay(planId, dayId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_DAY_NOT_FOUND", "여행 계획의 해당 일차를 찾을 수 없습니다.");
+        }
+        if (!mapper.activeAttractionExists(request.attractionId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ATTRACTION_NOT_FOUND", "관광지를 찾을 수 없습니다.");
+        }
+        if (request.startTime() != null && request.endTime() != null && request.endTime().isBefore(request.startTime())
+                || request.startTime() != null && request.startTime().getNano() != 0
+                || request.endTime() != null && request.endTime().getNano() != 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PLAN_ITEM_TIME", "시작·종료 시각은 초 단위까지 입력하고 종료 시각은 시작 시각 이후여야 합니다.");
+        }
+
+        int lastOrder = mapper.lastVisitOrder(dayId);
+        if (request.visitOrder() > (long) lastOrder + 1 || lastOrder == Integer.MAX_VALUE) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_VISIT_ORDER", "방문 순서는 기존 일정의 마지막 번호 다음까지 지정할 수 있습니다.");
+        }
+        if (request.visitOrder() <= lastOrder) {
+            // 큰 순서부터 이동해 같은 날짜 안에서 방문 순서가 중복되지 않도록 한다.
+            mapper.shiftOrdersForInsert(dayId, request.visitOrder());
+        }
+        var insert = new ItemInsert(dayId, request);
+        if (mapper.insertItem(insert) != 1 || insert.getItemId() == null) {
+            throw new IllegalStateException("세부 일정을 저장하지 못했습니다.");
+        }
+        return new ItemCreated(insert.getItemId(), advanceVersion(planId, request.expectedVersion()));
+    }
+
+    @Transactional
+    public PlanVersion removeItem(long memberId, long planId, long itemId, int expectedVersion) {
+        lockPlanVersion(memberId, planId, expectedVersion);
+        var item = mapper.lockItem(planId, itemId);
+        if (item == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_ITEM_NOT_FOUND", "여행 계획의 세부 일정을 찾을 수 없습니다.");
+        }
+        if (mapper.hasVisitRecord(itemId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "PLAN_ITEM_HAS_VISIT", "방문 인증이 연결된 일정은 삭제할 수 없습니다.");
+        }
+        if (mapper.deleteItem(itemId) != 1) {
+            throw new IllegalStateException("세부 일정을 삭제하지 못했습니다.");
+        }
+        mapper.shiftOrdersAfterDelete(item.dayId(), item.visitOrder());
+        return new PlanVersion(planId, advanceVersion(planId, expectedVersion));
+    }
+
+    private int advanceVersion(long planId, int expectedVersion) {
+        if (mapper.advanceVersion(planId, expectedVersion) != 1) {
+            throw versionConflict();
+        }
+        return expectedVersion + 1;
+    }
+
+    private TravelPlanMapper.PlanWriteState lockPlanVersion(long memberId, long planId, int expectedVersion) {
+        var current = lockOwnedPlan(memberId, planId);
+        if (current.version() != expectedVersion) {
+            throw versionConflict();
+        }
+        return current;
     }
 
     private TravelPlanMapper.PlanWriteState lockOwnedPlan(long memberId, long planId) {
@@ -167,6 +228,8 @@ public class TravelPlanService {
     private static ApiException versionConflict() {
         return new ApiException(HttpStatus.CONFLICT, "PLAN_VERSION_CONFLICT", "계획이 변경됐습니다. 다시 조회해 주세요.");
     }
+
+    public record ItemCreated(long itemId, int version) {}
 
     public record PlanVersion(long planId, int version) {}
 }

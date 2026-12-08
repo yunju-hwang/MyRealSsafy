@@ -900,7 +900,7 @@ POST /api/v1/plans/{planId}/days/{dayId}/items
 }
 ```
 
-성공 시 신규 itemId와 갱신된 계획 version을 반환한다.
+성공 시 201과 신규 `itemId`, 갱신된 계획 `version`을 반환한다. 방문 순서는 1부터 시작하며, 중간에 추가하면 기존 순서를 뒤로 민다.
 
 ### 9.5 PLN-010 세부 일정 수정
 
@@ -933,7 +933,7 @@ DELETE /api/v1/plans/{planId}/items/{itemId}?expectedVersion=6
 }
 ```
 
-일정 삭제 시 기존 방문 기록 및 보상 이력이 유실되지 않도록 FK 삭제 정책을 확인한다.
+성공 시 200과 갱신된 계획 버전을 반환하고, 남은 방문 순서를 정리한다. 방문 인증과 연결된 일정은 `PLAN_ITEM_HAS_VISIT`와 409를 반환해 연결을 보존한다.
 
 ### 9.7 PLN-012 일정 순서 일괄 변경
 

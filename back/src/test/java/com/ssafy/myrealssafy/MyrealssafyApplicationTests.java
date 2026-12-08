@@ -571,6 +571,48 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
 
     @Test
+    void addsAndDeletesPlanItemsWithVersionAndProtectsLinkedVisits() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 2),
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 3));
+        when(travelPlans.containsDay(201, 301)).thenReturn(true);
+        when(travelPlans.activeAttractionExists(42)).thenReturn(true);
+        when(travelPlans.lastVisitOrder(301)).thenReturn(2);
+        when(travelPlans.insertItem(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemInsert item = invocation.getArgument(0);
+            item.setItemId(401L);
+            return 1;
+        });
+        when(travelPlans.advanceVersion(201, 2)).thenReturn(1);
+        when(travelPlans.advanceVersion(201, 3)).thenReturn(1);
+        when(travelPlans.lockItem(201, 401)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemPosition(301, 2));
+        when(travelPlans.hasVisitRecord(401)).thenReturn(true, false);
+        when(travelPlans.deleteItem(401)).thenReturn(1);
+
+        mvc.perform(post("/api/v1/plans/201/days/301/items").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"attractionId":42,"visitOrder":2,"startTime":"14:00","endTime":"15:00","expectedVersion":2}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.itemId").value(401))
+                .andExpect(jsonPath("$.data.version").value(3));
+        org.mockito.Mockito.verify(travelPlans).shiftOrdersForInsert(301, 2);
+
+        mvc.perform(delete("/api/v1/plans/201/items/401").header("Authorization", bearer)
+                        .param("expectedVersion", "3"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLAN_ITEM_HAS_VISIT"));
+        org.mockito.Mockito.verify(travelPlans, org.mockito.Mockito.never()).deleteItem(401);
+        mvc.perform(delete("/api/v1/plans/201/items/401").header("Authorization", bearer)
+                        .param("expectedVersion", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(4));
+        org.mockito.Mockito.verify(travelPlans).shiftOrdersAfterDelete(301, 2);
+    }
+
+    @Test
     void updatesPlanWithVersionAndPreservesRetainedDays() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var start = java.time.LocalDate.of(2026, 12, 20);

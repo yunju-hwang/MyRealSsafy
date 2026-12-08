@@ -8,12 +8,15 @@ import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Detail;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Page;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService.PlanVersion;
+import com.ssafy.myrealssafy.plan.service.TravelPlanService.ItemCreated;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -70,5 +73,21 @@ public class TravelPlanController {
             @PathVariable("planId") @Positive long planId) {
         plans.remove(session.memberId(), planId);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/api/v1/plans/{planId}/days/{dayId}/items")
+    public ResponseEntity<ApiResponse<ItemCreated>> addItem(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @PathVariable("dayId") @Positive long dayId,
+            @Valid @RequestBody PlanItemCreateRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("세부 일정 추가 완료",
+                plans.addItem(session.memberId(), planId, dayId, request)));
+    }
+
+    @DeleteMapping("/api/v1/plans/{planId}/items/{itemId}")
+    public ApiResponse<PlanVersion> removeItem(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("planId") @Positive long planId, @PathVariable("itemId") @Positive long itemId,
+            @RequestParam("expectedVersion") @PositiveOrZero int expectedVersion) {
+        return ApiResponse.success("세부 일정 삭제 완료",
+                plans.removeItem(session.memberId(), planId, itemId, expectedVersion));
     }
 }
