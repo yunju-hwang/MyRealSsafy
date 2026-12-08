@@ -567,6 +567,52 @@ class MyrealssafyApplicationTests {
     @MockitoBean
     private AttractionCatalogMapper catalogMapper;
 
+    @MockitoBean
+    private com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper travelPlans;
+
+    @Test
+    void createsDraftAndAllTravelDaysForAuthenticatedMember() throws Exception {
+        String request = """
+                {"title":"부산 여행","regionId":26,"startDate":"2026-12-20","endDate":"2026-12-22",
+                 "travelerCount":2,"budget":300000,"memberId":999}
+                """;
+        String bearer = "Bearer " + activeAccessToken();
+        var first = java.time.LocalDate.of(2026, 12, 20);
+        var days = java.util.stream.IntStream.range(0, 3).mapToObj(index ->
+                new com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay(index + 1, first.plusDays(index)))
+                .toList();
+        when(travelPlans.regionExists(26L)).thenReturn(true);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanInsert plan = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(101L, plan.getMemberId());
+            plan.setPlanId(201L);
+            return null;
+        }).when(travelPlans).insertPlan(org.mockito.ArgumentMatchers.any());
+        when(travelPlans.insertDays(201L, days)).thenReturn(3);
+
+        mvc.perform(post("/api/v1/plans").contentType("application/json").content(request))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/plans").header("Authorization", bearer)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.planId").value(201))
+                .andExpect(jsonPath("$.data.regionId").value(26))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.version").value(0))
+                .andExpect(jsonPath("$.data.isPublic").value(false))
+                .andExpect(jsonPath("$.data.days[2].dayNumber").value(3))
+                .andExpect(jsonPath("$.data.days[2].travelDate").value("2026-12-22"));
+        mvc.perform(post("/api/v1/plans").header("Authorization", bearer)
+                        .contentType("application/json").content(request.replace("2026-12-22", "2026-12-19")))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("INVALID_PLAN_DATE_RANGE"));
+        mvc.perform(post("/api/v1/plans").header("Authorization", bearer)
+                        .contentType("application/json").content(request.replace(":26,", ":99,")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REGION_NOT_FOUND"));
+        org.mockito.Mockito.verify(travelPlans).insertDays(201L, days);
+    }
+
     @Test
     void recommendsWithStoredPreferencesAndFallsBackToPopularity() throws Exception {
         String bearer = "Bearer " + activeAccessToken();

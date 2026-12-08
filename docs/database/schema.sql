@@ -118,6 +118,7 @@ CREATE TABLE bookmarks (
 CREATE TABLE travel_plans (
     plan_id BIGINT AUTO_INCREMENT NOT NULL,
     member_id BIGINT NOT NULL,
+    region_id BIGINT NOT NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT,
     start_date DATE NOT NULL,
@@ -140,7 +141,8 @@ CREATE TABLE travel_plans (
     CONSTRAINT ck_travel_plans_6 CHECK (status IN ('DRAFT','CONFIRMED','IN_PROGRESS','COMPLETED','CANCELLED')),
     KEY ix_travel_plans_7 (member_id,start_date),
     KEY ix_travel_plans_8 (status,start_date,end_date),
-    CONSTRAINT fk_travel_plans_9 FOREIGN KEY (member_id) REFERENCES members (member_id)
+    CONSTRAINT fk_travel_plans_9 FOREIGN KEY (member_id) REFERENCES members (member_id),
+    CONSTRAINT fk_travel_plans_region FOREIGN KEY (region_id) REFERENCES regions (region_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE travel_days (
