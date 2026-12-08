@@ -65,3 +65,22 @@ tasks.named('processResources') {
 tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'
 }
+
+springBoot {
+	mainClass = 'com.ssafy.myrealssafy.MyrealssafyApplication'
+}
+
+tasks.register('importTourAttractions', JavaExec) {
+	group = 'application'
+	description = 'Imports one page or all regions from TourAPI into MySQL.'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.ssafy.myrealssafy.attraction.tour.TourImportCommand'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	systemProperty 'spring.devtools.restart.enabled', 'false'
+	setArgs([
+		providers.gradleProperty('tourProvince').getOrElse(''),
+		providers.gradleProperty('tourType').getOrElse(''),
+		providers.gradleProperty('tourPage').getOrElse('1'),
+		providers.gradleProperty('tourSize').getOrElse('10')
+	])
+}
