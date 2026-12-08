@@ -81,3 +81,8 @@
 ### 기존 DB에 여행 계획 대표 지역 적용
 
 새 DB는 초기 스키마에 `travel_plans.region_id`가 포함된다. 기존 DB는 먼저 `SHOW COLUMNS FROM travel_plans LIKE 'region_id';`와 `SELECT COUNT(*) FROM travel_plans;`로 확인한다. 컬럼이 없고 계획이 0건이면 [대표 지역 추가 SQL](database/migrations/001-travel-plan-region.sql)을 해당 DB에 한 번 적용한다. 기존 계획이 있다면 각 계획에 매핑할 지역을 확인한 뒤 이관한다.
+
+
+### 기존 DB에 AI 대화 유형 적용
+
+`SHOW COLUMNS FROM ai_conversations LIKE 'conversation_type';`로 확인한다. 컬럼이 없으면 [AI 대화 유형 추가 SQL](database/migrations/002-ai-conversation-type.sql)을 한 번 적용한다. 기존 행이 있다면 모두 플래너 대화라는 v1.1 마이그레이션 전제와 일치하는지 확인한다.

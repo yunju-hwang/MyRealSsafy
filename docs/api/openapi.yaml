@@ -3076,17 +3076,6 @@
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/PageParam"
-          },
-          {
-            "$ref": "#/components/parameters/SizeParam"
-          },
-          {
-            "$ref": "#/components/parameters/SortParam"
-          }
-        ],
         "x-api-id": "AI-001",
         "x-priority": "P0",
         "x-related-tables": [
@@ -3156,7 +3145,21 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["updatedAt,desc", "updatedAt,asc"],
+              "default": "updatedAt,desc"
+            }
+          },
+          {
+            "name": "conversationType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["CHATBOT", "PLANNER"]
+            }
           }
         ],
         "x-api-id": "AI-002",
@@ -9176,7 +9179,12 @@
       },
       "ConversationCreateRequest": {
         "type": "object",
+        "required": ["conversationType"],
         "properties": {
+          "conversationType": {
+            "type": "string",
+            "enum": ["CHATBOT", "PLANNER"]
+          },
           "title": {
             "type": "string",
             "description": "대화 제목",

@@ -1,0 +1,63 @@
+package com.ssafy.myrealssafy.ai.service;
+
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.Create;
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.Detail;
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.Page;
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
+import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper;
+import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertConversation;
+import com.ssafy.myrealssafy.global.api.ApiException;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AiConversationService {
+    private final AiConversationMapper mapper;
+
+    public AiConversationService(AiConversationMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    @Transactional
+    public Summary create(long memberId, Create request) {
+        String title = request.title() == null || request.title().isBlank() ? null : request.title().strip();
+        var insert = new InsertConversation(memberId, new Create(request.conversationType(), title));
+        if (mapper.insert(insert) != 1 || insert.getConversationId() == null) {
+            throw new IllegalStateException("AI 대화를 저장하지 못했습니다.");
+        }
+        return findOwned(memberId, insert.getConversationId());
+    }
+
+    @Transactional(readOnly = true)
+    public Page list(long memberId, Type type, int page, int size, String sort) {
+        boolean descending = switch (sort) {
+            case "updatedAt,desc" -> true;
+            case "updatedAt,asc" -> false;
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 AI 대화 정렬 방식입니다.");
+        };
+        long total = mapper.countOwned(memberId, type);
+        long offset = (long) page * size;
+        List<Summary> content = offset < total ? mapper.listOwned(memberId, type, descending, size, offset) : List.of();
+        long totalPages = (total / size) + (total % size == 0 ? 0 : 1);
+        return new Page(content, page, size, total, totalPages, (long) page + 1 < totalPages);
+    }
+
+    @Transactional(readOnly = true)
+    public Detail detail(long memberId, long conversationId) {
+        // 소유 대화를 찾은 뒤 화면에 공개할 수 있는 메시지만 읽는다.
+        var conversation = findOwned(memberId, conversationId);
+        return new Detail(conversationId, conversation.conversationType(), conversation.title(),
+                conversation.createdAt(), conversation.updatedAt(), mapper.findVisibleMessages(memberId, conversationId));
+    }
+
+    private Summary findOwned(long memberId, long conversationId) {
+        var conversation = mapper.findOwned(memberId, conversationId);
+        if (conversation == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
+        }
+        return conversation;
+    }
+}
