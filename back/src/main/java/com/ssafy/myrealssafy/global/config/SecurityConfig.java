@@ -33,13 +33,17 @@ public class SecurityConfig {
         var logout = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout");
         var checkId = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/auth/check-id");
         var checkEmail = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/auth/check-email");
-        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail);
+        var resetRequest = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/password/reset-request");
+        var reset = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/password/reset");
+        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail, resetRequest, reset);
         var changePassword = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PATCH, "/api/v1/members/me/password");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

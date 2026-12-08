@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper;
+import com.ssafy.myrealssafy.auth.service.PasswordResetMail;
 import com.ssafy.myrealssafy.auth.mapper.LoginMapper.LoginMember;
 import com.ssafy.myrealssafy.auth.mapper.SignupMapper;
 import java.sql.SQLIntegrityConstraintViolationException;
@@ -13,6 +14,7 @@ import org.mockito.ArgumentMatchers;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -298,6 +300,82 @@ class MyrealssafyApplicationTests {
         when(loginMapper.findActiveRole(101L)).thenReturn("USER");
         when(redis.hasKey("myrealssafy:local:auth:refresh:101:" + sessionId)).thenReturn(true);
         return accessToken;
+    }
+
+    @MockitoBean
+    private PasswordResetMail resetMail;
+
+    @Test
+    void acceptsResetRequestForUnknownEmailWithoutSendingMail() throws Exception {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L);
+        mvc.perform(post("/api/v1/auth/password/reset-request").contentType("application/json")
+                        .content("""
+                                {"email":"unknown@example.com"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("등록된 이메일인 경우 비밀번호 재설정 안내가 발송됩니다."))
+                .andExpect(jsonPath("$.data").isEmpty());
+        org.mockito.Mockito.verify(resetMail, org.mockito.Mockito.never()).send(anyString(), anyString());
+    }
+
+    @Test
+    void rejectsMissingResetGrant() throws Exception {
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        mvc.perform(post("/api/v1/auth/password/reset").contentType("application/json")
+                        .content("""
+                                {"resetToken":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                                 "newPassword":"Replacement1234!","passwordConfirm":"Replacement1234!"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+        verifyNoInteractions(loginMapper);
+    }
+
+    @Test
+    void issuesResetLinkAndConsumesTokenOnlyOnce() throws Exception {
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L);
+        when(values.setIfAbsent(anyString(), eq("1"), eq(java.time.Duration.ofMinutes(1)))).thenReturn(true);
+        var stored = new java.util.HashMap<String, String>();
+        org.mockito.Mockito.doAnswer(call -> {
+            stored.put(call.getArgument(0), call.getArgument(1));
+            return null;
+        }).when(values).set(anyString(), anyString(), eq(java.time.Duration.ofMinutes(10)));
+        when(values.getAndDelete(anyString())).thenAnswer(call -> stored.remove(call.getArgument(0)));
+        String oldHash = passwordEncoder.encode("Example1234!");
+        when(loginMapper.findResetAccount("member@example.com")).thenReturn(
+                new LoginMapper.ResetAccount(101L, "member@example.com", oldHash));
+        when(loginMapper.findActivePasswordHash(101L)).thenReturn(oldHash);
+        when(loginMapper.updatePassword(eq(101L), eq(oldHash), anyString())).thenAnswer(call -> {
+            assertTrue(passwordEncoder.matches("Replacement1234!", call.getArgument(2)));
+            return 1;
+        });
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:auth:sessions:101")),
+                eq("myrealssafy:local:auth:refresh:101:"))).thenReturn(1L);
+
+        mvc.perform(post("/api/v1/auth/password/reset-request").contentType("application/json")
+                        .content("""
+                                {"email":"member@example.com"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("등록된 이메일인 경우 비밀번호 재설정 안내가 발송됩니다."));
+        var token = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(resetMail).send(eq("member@example.com"), token.capture());
+        assertTrue(stored.keySet().stream().noneMatch(key -> key.contains(token.getValue())));
+        String body = """
+                {"resetToken":"%s","newPassword":"Replacement1234!","passwordConfirm":"Replacement1234!"}
+                """.formatted(token.getValue());
+
+        mvc.perform(post("/api/v1/auth/password/reset").contentType("application/json").content(body))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/auth/password/reset").contentType("application/json").content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
     }
 
     private void stubActiveLoginMember() {

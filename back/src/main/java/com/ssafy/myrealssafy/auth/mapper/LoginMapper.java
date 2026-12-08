@@ -15,5 +15,9 @@ public interface LoginMapper {
     int updatePassword(@Param("memberId") long memberId, @Param("currentHash") String currentHash,
                        @Param("newHash") String newHash);
 
+    ResetAccount findResetAccount(@Param("email") String email);
+
+    record ResetAccount(long memberId, String email, String passwordHash) {}
+
     record LoginMember(long memberId, String nickname, String role, String status, String passwordHash) {}
 }
