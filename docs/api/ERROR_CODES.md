@@ -48,7 +48,7 @@
 | `PLAN_VERSION_CONFLICT` | 409 | 여행 계획 버전 불일치 |
 | `PLAN_DAY_NOT_FOUND` | 404 | 여행 계획에 해당 일차 없음 |
 | `PLAN_ITEM_NOT_FOUND` | 404 | 여행 계획에 해당 세부 일정 없음 |
-| `PLAN_ITEM_HAS_VISIT` | 409 | 방문 인증이 연결된 일정 삭제 제한 |
+| `PLAN_ITEM_HAS_VISIT` | 409 | 방문 기록이 연결된 일정의 삭제 또는 방문 완료 일정의 순서 변경 제한 |
 | `INVALID_PLAN_ITEM_TIME` | 422 | 세부 일정 시각 오류 |
 | `INVALID_VISIT_ORDER` | 422 | 세부 일정 방문 순서 오류 |
 | `PLAN_DATE_CONFLICT` | 409 | 일정 또는 메모가 있는 날짜를 계획 기간에서 제외할 수 없음 |

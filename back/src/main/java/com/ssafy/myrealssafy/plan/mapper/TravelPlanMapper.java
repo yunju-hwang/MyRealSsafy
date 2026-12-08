@@ -74,6 +74,17 @@ public interface TravelPlanMapper {
 
     int advanceVersion(@Param("planId") long planId, @Param("version") int version);
 
+    List<OrderedItem> lockOrderedItems(@Param("dayId") long dayId);
+
+    int moveItemOrdersTemporarily(@Param("dayId") long dayId, @Param("offset") int offset,
+                                  @Param("changes") List<OrderChange> changes);
+
+    int applyItemOrders(@Param("dayId") long dayId, @Param("changes") List<OrderChange> changes);
+
+    record OrderedItem(long itemId, int visitOrder, boolean visited) {}
+
+    record OrderChange(long itemId, int visitOrder) {}
+
     record ItemPosition(long dayId, int visitOrder) {}
 
     final class ItemInsert {

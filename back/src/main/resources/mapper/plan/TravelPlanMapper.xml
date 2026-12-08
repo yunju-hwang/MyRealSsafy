@@ -245,4 +245,41 @@
         UPDATE travel_plans SET version = version + 1
         WHERE plan_id = #{planId} AND version = #{version} AND deleted_at IS NULL
     </update>
+    <resultMap id="orderedItem" type="com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper$OrderedItem">
+        <constructor>
+            <idArg column="item_id" javaType="_long"/>
+            <arg column="visit_order" javaType="_int"/>
+            <arg column="visited" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockOrderedItems" resultMap="orderedItem">
+        SELECT i.item_id, i.visit_order, (i.status = 'VISITED'
+            OR EXISTS (SELECT 1 FROM visit_records v WHERE v.item_id = i.item_id)) AS visited
+        FROM travel_plan_items i
+        WHERE i.day_id = #{dayId}
+        ORDER BY i.visit_order
+        FOR UPDATE
+    </select>
+
+    <sql id="changedItemIds">
+        WHERE day_id = #{dayId} AND item_id IN
+        <foreach collection="changes" item="change" open="(" separator="," close=")">
+            #{change.itemId}
+        </foreach>
+    </sql>
+
+    <update id="moveItemOrdersTemporarily">
+        UPDATE travel_plan_items SET visit_order = visit_order + #{offset}
+        <include refid="changedItemIds"/>
+    </update>
+
+    <update id="applyItemOrders">
+        UPDATE travel_plan_items SET visit_order = CASE item_id
+        <foreach collection="changes" item="change">
+            WHEN #{change.itemId} THEN #{change.visitOrder}
+        </foreach>
+        END
+        <include refid="changedItemIds"/>
+    </update>
 </mapper>
