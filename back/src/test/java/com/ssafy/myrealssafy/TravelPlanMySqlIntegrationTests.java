@@ -1,0 +1,48 @@
+package com.ssafy.myrealssafy;
+
+import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
+import com.ssafy.myrealssafy.plan.service.TravelPlanService;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@EnabledIfEnvironmentVariable(named = "RUN_MYSQL_TESTS", matches = "true")
+@Transactional
+class TravelPlanMySqlIntegrationTests {
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TravelPlanService plans;
+
+    @Test
+    void persistsDraftWithRepresentativeRegionAndInclusiveDates() {
+        String code = "plan-test-" + UUID.randomUUID().toString().substring(0, 12);
+        jdbc.update("INSERT INTO members (email, nickname) VALUES (?, ?)", code + "@example.com", code);
+        long memberId = jdbc.queryForObject("SELECT member_id FROM members WHERE nickname = ?", Long.class, code);
+        jdbc.update("INSERT INTO regions (region_code, region_name, region_level) VALUES (?, ?, 1)", code, code);
+        long regionId = jdbc.queryForObject("SELECT region_id FROM regions WHERE region_code = ?", Long.class, code);
+        var start = LocalDate.of(2026, 12, 20);
+
+        var created = plans.create(memberId, new PlanCreateRequest(
+                "여행 계획", regionId, start, start.plusDays(2), 2, null, null, null, null));
+
+        assertEquals(regionId, jdbc.queryForObject("SELECT region_id FROM travel_plans WHERE plan_id = ?",
+                Long.class, created.planId()));
+        assertEquals("DRAFT", jdbc.queryForObject("SELECT status FROM travel_plans WHERE plan_id = ?",
+                String.class, created.planId()));
+        assertEquals(java.util.List.of(start, start.plusDays(1), start.plusDays(2)), jdbc.query(
+                "SELECT travel_date FROM travel_days WHERE plan_id = ? ORDER BY day_number",
+                (rs, row) -> rs.getObject("travel_date", LocalDate.class), created.planId()));
+    }
+}

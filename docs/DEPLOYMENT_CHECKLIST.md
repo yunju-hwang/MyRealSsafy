@@ -77,3 +77,7 @@
 ```
 
 실행 전 공공데이터포털의 인증키 호출 잔여량을 확인한다. TourAPI 요청 실패 시 작업이 멈추고 이미 저장한 데이터는 남는다. 같은 명령으로 다시 실행하면 기존 콘텐츠 ID는 갱신된다. 특정 실패 페이지만 재시도하려면 로그에서 시도 코드와 페이지를 확인해 단일 페이지 명령에 입력한다.
+
+### 기존 DB에 여행 계획 대표 지역 적용
+
+새 DB는 초기 스키마에 `travel_plans.region_id`가 포함된다. 기존 DB는 먼저 `SHOW COLUMNS FROM travel_plans LIKE 'region_id';`와 `SELECT COUNT(*) FROM travel_plans;`로 확인한다. 컬럼이 없고 계획이 0건이면 [대표 지역 추가 SQL](database/migrations/001-travel-plan-region.sql)을 해당 DB에 한 번 적용한다. 기존 계획이 있다면 각 계획에 매핑할 지역을 확인한 뒤 이관한다.

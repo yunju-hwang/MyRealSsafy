@@ -780,6 +780,7 @@ POST /api/v1/plans
   "regionId": 26,
   "startDate": "2026-12-20",
   "endDate": "2026-12-22",
+  "travelerCount": 2,
   "budget": 300000,
   "description": "부산 겨울 여행"
 }
@@ -793,12 +794,18 @@ POST /api/v1/plans
   "title": "부산 2박 3일 여행",
   "startDate": "2026-12-20",
   "endDate": "2026-12-22",
-  "status": "PLANNED",
-  "version": 0
+  "regionId": 26,
+  "status": "DRAFT",
+  "version": 0,
+  "days": [
+    { "dayNumber": 1, "travelDate": "2026-12-20" },
+    { "dayNumber": 2, "travelDate": "2026-12-21" },
+    { "dayNumber": 3, "travelDate": "2026-12-22" }
+  ]
 }
 ```
 
-여행 계획과 여행 일차를 동일 트랜잭션으로 생성한다.
+대표 지역과 인원은 필수다. 여행 기간은 시작일·종료일을 포함해 1~366일이며, 계획과 일차를 동일 트랜잭션으로 생성한다.
 
 ### 9.2 PLN-003 여행 계획 상세 조회
 
@@ -814,7 +821,7 @@ GET /api/v1/plans/{planId}
   "title": "부산 2박 3일 여행",
   "startDate": "2026-12-20",
   "endDate": "2026-12-22",
-  "status": "PLANNED",
+  "status": "DRAFT",
   "budget": 300000,
   "version": 3,
   "days": [

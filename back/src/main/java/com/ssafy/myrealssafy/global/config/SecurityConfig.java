@@ -48,11 +48,12 @@ public class SecurityConfig {
                 .matcher(HttpMethod.POST, "/api/v1/attractions/{attractionId}/bookmark");
         var removeBookmark = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.DELETE, "/api/v1/attractions/{attractionId}/bookmark");
+        var createPlan = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/plans");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark))
+                        addBookmark, removeBookmark, createPlan))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

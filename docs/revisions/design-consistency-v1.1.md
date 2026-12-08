@@ -427,7 +427,7 @@ ApiResponse의 data를 모든 API에서 단순 object로만 정의하지 않는�
 |---|---|
 | 회원 권한 | USER, ADMIN |
 | AI 대화 유형 | CHATBOT, PLANNER |
-| 여행 계획 | PLANNED, IN_PROGRESS, COMPLETED |
+| 여행 계획 | DRAFT, CONFIRMED, IN_PROGRESS, COMPLETED, CANCELLED |
 | AI 제안 | PENDING, APPROVED, REJECTED, EXPIRED |
 | 공개 범위 | PRIVATE, PUBLIC |
 | 관광지 실내외 | INDOOR, OUTDOOR, MIXED, UNKNOWN |
