@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy.plan.mapper;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreatedResponse.TravelDay;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.ExpenseTotals;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item;
@@ -34,6 +35,25 @@ public interface TravelPlanMapper {
     List<Item> findItems(@Param("planId") long planId);
 
     ExpenseTotals sumExpenses(@Param("planId") long planId);
+
+    PlanWriteState lockPlan(@Param("planId") long planId);
+
+    int patchPlan(@Param("planId") long planId, @Param("request") PlanPatchRequest request,
+                  @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    boolean hasOccupiedDaysOutside(@Param("planId") long planId,
+                                  @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    void deleteDaysOutside(@Param("planId") long planId,
+                           @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    void offsetDayNumbers(@Param("planId") long planId, @Param("offset") int offset);
+
+    void renumberDays(@Param("planId") long planId, @Param("startDate") LocalDate startDate);
+
+    int hidePlan(@Param("planId") long planId);
+
+    record PlanWriteState(long memberId, LocalDate startDate, LocalDate endDate, int version) {}
 
     record DayRow(long dayId, int dayNumber, LocalDate travelDate, String memo) {}
 

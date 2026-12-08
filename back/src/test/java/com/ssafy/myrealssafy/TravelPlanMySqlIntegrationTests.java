@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.PlanPatchRequest;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -51,5 +52,19 @@ class TravelPlanMySqlIntegrationTests {
         assertEquals(java.util.List.of(start, start.plusDays(1), start.plusDays(2)), jdbc.query(
                 "SELECT travel_date FROM travel_days WHERE plan_id = ? ORDER BY day_number",
                 (rs, row) -> rs.getObject("travel_date", LocalDate.class), created.planId()));
+
+        long retainedDayId = detail.days().get(1).dayId();
+        var updated = plans.patch(memberId, created.planId(),
+                new PlanPatchRequest(0, null, null, start.plusDays(1), start.plusDays(3), null, null, null));
+        assertEquals(1, updated.version());
+        var revised = plans.detail(memberId, created.planId());
+        assertEquals(retainedDayId, revised.days().get(0).dayId());
+        assertEquals(1, revised.days().get(0).dayNumber());
+        assertEquals(start.plusDays(3), revised.days().get(2).travelDate());
+
+        plans.remove(memberId, created.planId());
+        assertEquals(0, plans.list(memberId, null, 0, 20, "startDate,desc").totalElements());
+        assertEquals(3L, jdbc.queryForObject("SELECT COUNT(*) FROM travel_days WHERE plan_id = ?",
+                Long.class, created.planId()));
     }
 }
