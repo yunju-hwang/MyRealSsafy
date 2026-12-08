@@ -443,6 +443,49 @@ class MyrealssafyApplicationTests {
         verifyNoInteractions(withdrawalMapper);
     }
 
+    @Test
+    void updatesOwnNicknameAndClearsProfileImage() throws Exception {
+        String token = activeAccessToken();
+        when(profileMapper.findActiveProfile(101L)).thenReturn(new MemberProfileResponse(
+                101L, "traveluser", "traveluser@example.com", "새닉네임", null, "USER", false));
+
+        mvc.perform(patch("/api/v1/members/me").param("memberId", "999")
+                        .header("Authorization", "Bearer " + token).contentType("application/json")
+                        .content("""
+                                {"nickname":"새닉네임","profileImageUrl":null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.nickname").value("새닉네임"))
+                .andExpect(jsonPath("$.data.profileImageUrl").isEmpty());
+        org.mockito.Mockito.verify(profileMapper).updateProfile(101L, "새닉네임", true, null);
+    }
+
+    @Test
+    void rejectsDuplicateNicknameWithoutUpdatingImage() throws Exception {
+        String token = activeAccessToken();
+        when(profileMapper.updateProfile(101L, "중복닉네임", false, null))
+                .thenThrow(new DuplicateKeyException("nickname"));
+
+        mvc.perform(patch("/api/v1/members/me").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"nickname":"중복닉네임"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_NICKNAME"));
+    }
+
+    @Test
+    void rejectsProfileUpdatesWithFieldsOutsideAllowedList() throws Exception {
+        String token = activeAccessToken();
+        mvc.perform(patch("/api/v1/members/me").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"nickname":"새닉네임","role":"ADMIN"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verifyNoInteractions(profileMapper);
+    }
+
     private void stubActiveLoginMember() {
         when(loginMapper.findByLoginId("traveluser")).thenReturn(
                 new LoginMember(101, "여행자", "USER", "ACTIVE", passwordEncoder.encode("Example1234!")));

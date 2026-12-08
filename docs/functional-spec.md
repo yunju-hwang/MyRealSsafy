@@ -403,7 +403,9 @@ HTTP 204 응답은 응답 본문을 포함하지 않는다.
 | 관련 API | GET /api/v1/members/me, PATCH /api/v1/members/me |
 | 관련 테이블 | members |
 
-**입력:** 변경할 닉네임, 프로필 이미지 등 수정 가능 정보
+**입력**
+
+`PATCH /api/v1/members/me`는 `nickname`과 `profileImageUrl`을 받는다. 닉네임은 2자 이상 30자 이하이며 중복이면 `409 DUPLICATE_NICKNAME`으로 응답한다. 프로필 이미지는 최대 500자의 HTTP 또는 HTTPS URL로 연결하고, `null`을 보내면 이미지 연결을 제거한다. 생략한 필드는 기존 값을 유지한다.
 
 **처리 흐름**
 
