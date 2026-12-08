@@ -33,6 +33,36 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="detail" type="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$DetailRow">
+        <constructor>
+            <arg column="attraction_id" javaType="_long"/>
+            <arg column="title" javaType="string"/>
+            <arg column="region_id" javaType="_long"/>
+            <arg column="region_name" javaType="string"/>
+            <arg column="type_id" javaType="_int"/>
+            <arg column="type_name" javaType="string"/>
+            <arg column="address" javaType="string"/>
+            <arg column="detail_address" javaType="string"/>
+            <arg column="latitude" javaType="java.math.BigDecimal"/>
+            <arg column="longitude" javaType="java.math.BigDecimal"/>
+            <arg column="description" javaType="string"/>
+            <arg column="telephone" javaType="string"/>
+            <arg column="homepage_url" javaType="string"/>
+            <arg column="indoor_type" javaType="string"/>
+            <arg column="bookmarked" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="bookmarkColumn">
+            <choose>
+                <when test="memberId != null">
+                    EXISTS(SELECT 1 FROM bookmarks AS b
+                           WHERE b.attraction_id = a.attraction_id AND b.member_id = #{memberId}) AS bookmarked
+                </when>
+                <otherwise>FALSE AS bookmarked</otherwise>
+            </choose>
+    </sql>
+
     <sql id="searchConditions">
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
@@ -74,16 +104,26 @@
             (SELECT i.image_url FROM attraction_images AS i
              WHERE i.attraction_id = a.attraction_id
              ORDER BY i.is_thumbnail DESC, i.display_order, i.image_id LIMIT 1) AS thumbnail_url,
-            <choose>
-                <when test="memberId != null">
-                    EXISTS(SELECT 1 FROM bookmarks AS b
-                           WHERE b.attraction_id = a.attraction_id AND b.member_id = #{memberId}) AS bookmarked
-                </when>
-                <otherwise>FALSE AS bookmarked</otherwise>
-            </choose>
+            <include refid="bookmarkColumn"/>
         <include refid="searchConditions"/>
         ORDER BY a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
             a.attraction_id ASC
         LIMIT #{search.size} OFFSET #{search.offset}
+    </select>
+    <select id="findDetail" resultMap="detail">
+        SELECT a.attraction_id, a.title, a.region_id, r.region_name, a.type_id, t.type_name,
+            a.address, a.detail_address, a.latitude, a.longitude, a.description, a.telephone,
+            a.homepage_url, a.indoor_type, <include refid="bookmarkColumn"/>
+        FROM attractions AS a
+        JOIN regions AS r ON r.region_id = a.region_id
+        JOIN attraction_types AS t ON t.type_id = a.type_id
+        WHERE a.attraction_id = #{attractionId} AND a.is_active = TRUE
+    </select>
+
+    <select id="findImageUrls" resultType="string">
+        SELECT image_url
+        FROM attraction_images
+        WHERE attraction_id = #{attractionId}
+        ORDER BY is_thumbnail DESC, display_order, image_id
     </select>
 </mapper>

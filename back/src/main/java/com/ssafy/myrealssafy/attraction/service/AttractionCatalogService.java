@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.attraction.service;
 
+import com.ssafy.myrealssafy.attraction.dto.AttractionDetail;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSearch;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSummary;
@@ -43,6 +44,15 @@ public class AttractionCatalogService {
         List<AttractionSummary> content = query.offset() < total ? mapper.findPage(query, memberId) : List.of();
         long totalPages = total / size + (total % size == 0 ? 0 : 1);
         return new AttractionPage(content, page, size, total, totalPages, (long) page + 1 < totalPages);
+    }
+
+    @Transactional(readOnly = true)
+    public AttractionDetail detail(long attractionId, Long memberId) {
+        var row = mapper.findDetail(attractionId, memberId);
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ATTRACTION_NOT_FOUND", "관광지를 찾을 수 없습니다.");
+        }
+        return AttractionDetail.from(row, mapper.findImageUrls(attractionId));
     }
 
     public record AttractionPage(List<AttractionSummary> content, int page, int size, long totalElements,

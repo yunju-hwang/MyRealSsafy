@@ -55,6 +55,11 @@ class AttractionCatalogMySqlIntegrationTests {
         assertEquals("https://example.com/test-thumbnail.png", page.content().get(0).thumbnailUrl());
         assertFalse(page.content().get(0).bookmarked());
 
+        var detail = catalog.detail(attractionId, null);
+        assertEquals("검증구", detail.regionName());
+        assertEquals(java.util.List.of("https://example.com/test-thumbnail.png"), detail.imageUrls());
+        assertFalse(detail.bookmarked());
+
         jdbc.update("UPDATE attractions SET is_active = FALSE WHERE attraction_id = ?", attractionId);
         assertEquals(0, catalog.search(parentId, typeId, "미술관", EnvironmentType.INDOOR, 0, 20, "name,asc", null)
                 .totalElements());

@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.attraction.controller;
 
+import com.ssafy.myrealssafy.attraction.dto.AttractionDetail;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.AttractionType;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.Region;
@@ -16,6 +17,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,5 +54,13 @@ public class AttractionCatalogController {
         Long memberId = session == null ? null : session.memberId();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("관광지 검색 완료",
                 catalog.search(regionId, typeId, keyword, environmentType, page, size, sort, memberId)));
+    }
+    @GetMapping("/api/v1/attractions/{attractionId}")
+    public ResponseEntity<ApiResponse<AttractionDetail>> detail(
+            @PathVariable("attractionId") @Positive long attractionId,
+            @AuthenticationPrincipal AccessSession session) {
+        Long memberId = session == null ? null : session.memberId();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("관광지 상세 조회 완료", catalog.detail(attractionId, memberId)));
     }
 }

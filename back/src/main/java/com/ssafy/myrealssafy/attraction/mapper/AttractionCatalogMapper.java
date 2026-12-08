@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy.attraction.mapper;
 
 import com.ssafy.myrealssafy.attraction.dto.AttractionSearch;
 import com.ssafy.myrealssafy.attraction.dto.AttractionSummary;
+import java.math.BigDecimal;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -16,6 +17,15 @@ public interface AttractionCatalogMapper {
     long count(@Param("search") AttractionSearch search);
 
     List<AttractionSummary> findPage(@Param("search") AttractionSearch search, @Param("memberId") Long memberId);
+
+    DetailRow findDetail(@Param("attractionId") long attractionId, @Param("memberId") Long memberId);
+
+    List<String> findImageUrls(@Param("attractionId") long attractionId);
+
+    record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
+                     String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
+                     String description, String telephone, String homepageUrl, String environmentType,
+                     boolean bookmarked) {}
 
     record Region(long regionId, Long parentRegionId, String regionCode, String regionName, int regionLevel) {}
 
