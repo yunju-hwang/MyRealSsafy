@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType;
 import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService;
+import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,9 @@ class AttractionCatalogMySqlIntegrationTests {
 
     @Autowired
     private AttractionCatalogService catalog;
+
+    @Autowired
+    private AttractionCatalogMapper attractionMapper;
 
     @Test
     void searchesActiveChildRegionAttractionsAndReturnsThumbnail() {
@@ -74,6 +78,11 @@ class AttractionCatalogMySqlIntegrationTests {
         assertEquals(1, bookmarks.totalElements());
         assertEquals(attractionId, bookmarks.content().get(0).attractionId());
         assertTrue(catalog.detail(attractionId, memberId).bookmarked());
+        var ranked = attractionMapper.findRecommendations(parentId, typeId, java.util.Map.of(typeId, 5), 10);
+        assertEquals(attractionId, ranked.get(0).attractionId());
+        assertEquals(5, ranked.get(0).score());
+        assertEquals(1L, ranked.get(0).popularity());
+
         catalog.removeBookmark(memberId, attractionId);
         assertEquals(0, catalog.bookmarks(memberId, 0, 20, "createdAt,desc").totalElements());
 

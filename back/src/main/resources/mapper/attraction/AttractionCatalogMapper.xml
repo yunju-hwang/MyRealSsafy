@@ -176,4 +176,49 @@
             b.bookmark_id <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
         LIMIT #{size} OFFSET #{offset}
     </select>
+    <resultMap id="recommendation" type="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$RecommendationRow">
+        <constructor>
+            <idArg column="attraction_id" javaType="_long"/>
+            <arg column="title" javaType="string"/>
+            <arg column="type_id" javaType="_int"/>
+            <arg column="address" javaType="string"/>
+            <arg column="latitude" javaType="java.math.BigDecimal"/>
+            <arg column="longitude" javaType="java.math.BigDecimal"/>
+            <arg column="score" javaType="_int"/>
+            <arg column="popularity" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findRecommendations" resultMap="recommendation">
+        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude,
+            <choose>
+                <when test="!scores.isEmpty()">
+                    CASE a.type_id
+                    <foreach collection="scores" index="matchedType" item="weight">
+                        WHEN #{matchedType} THEN #{weight}
+                    </foreach>
+                    ELSE 0 END
+                </when>
+                <otherwise>0</otherwise>
+            </choose> AS score,
+            COALESCE(b.bookmark_count, 0) + COALESCE(v.visitor_count, 0) AS popularity
+        FROM attractions AS a
+        JOIN regions AS r ON r.region_id = a.region_id
+        LEFT JOIN (
+            SELECT attraction_id, COUNT(*) AS bookmark_count FROM bookmarks GROUP BY attraction_id
+        ) AS b ON b.attraction_id = a.attraction_id
+        LEFT JOIN (
+            SELECT attraction_id, COUNT(DISTINCT member_id) AS visitor_count
+            FROM visit_records GROUP BY attraction_id
+        ) AS v ON v.attraction_id = a.attraction_id
+        WHERE a.is_active = TRUE
+        <if test="regionId != null">
+            AND (r.region_id = #{regionId} OR r.parent_region_id = #{regionId})
+        </if>
+        <if test="typeId != null">
+            AND a.type_id = #{typeId}
+        </if>
+        ORDER BY score DESC, popularity DESC, a.attraction_id ASC
+        LIMIT #{size}
+    </select>
 </mapper>

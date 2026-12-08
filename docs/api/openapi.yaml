@@ -1606,6 +1606,95 @@
         }
       }
     },
+    "/attractions/recommendations": {
+      "get": {
+        "tags": [
+          "Attraction"
+        ],
+        "summary": "취향 기반 관광지 추천",
+        "operationId": "att_006",
+        "description": "로그인 회원의 취향과 관광지 유형을 비교한다. 취향 점수가 같으면 찜 수와 방문 회원 수의 합으로 정렬한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "regionId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "typeId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          }
+        ],
+        "x-api-id": "ATT-006",
+        "x-priority": "P0",
+        "x-related-tables": [
+          "attractions",
+          "member_preferences",
+          "bookmarks",
+          "visit_records"
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "관광지 추천 완료",
+                  "data": [
+                    {
+                      "attractionId": 101,
+                      "name": "관광지 이름",
+                      "typeId": 39,
+                      "address": "주소",
+                      "latitude": 35.16,
+                      "longitude": 129.16,
+                      "score": 8,
+                      "reason": "저장한 여행 취향과 관광지 유형이 일치해요."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/bookmarks": {
       "get": {
         "tags": [

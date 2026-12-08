@@ -6,6 +6,8 @@ import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.Attractio
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.Region;
 import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService;
 import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService.AttractionPage;
+import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService;
+import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService.Recommendation;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import jakarta.validation.constraints.DecimalMax;
@@ -29,8 +31,11 @@ public class AttractionCatalogController {
 
     private final AttractionCatalogService catalog;
 
-    public AttractionCatalogController(AttractionCatalogService catalog) {
+    private final AttractionRecommendationService recommendations;
+
+    public AttractionCatalogController(AttractionCatalogService catalog, AttractionRecommendationService recommendations) {
         this.catalog = catalog;
+        this.recommendations = recommendations;
     }
 
     @GetMapping("/api/v1/regions")
@@ -68,6 +73,17 @@ public class AttractionCatalogController {
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
         return ApiResponse.success("주변 관광지 조회 완료",
                 catalog.nearby(latitude.doubleValue(), longitude.doubleValue(), radius, typeId, page, size));
+    }
+
+    @GetMapping("/api/v1/attractions/recommendations")
+    public ResponseEntity<ApiResponse<List<Recommendation>>> recommendations(
+            @AuthenticationPrincipal AccessSession session,
+            @RequestParam(name = "regionId", required = false) @Positive Long regionId,
+            @RequestParam(name = "typeId", required = false) @Positive Integer typeId,
+            @RequestParam(name = "size", defaultValue = "10") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("관광지 추천 완료",
+                        recommendations.recommend(session.memberId(), regionId, typeId, size)));
     }
 
     @GetMapping("/api/v1/attractions/{attractionId}")

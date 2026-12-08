@@ -568,6 +568,33 @@ class MyrealssafyApplicationTests {
     private AttractionCatalogMapper catalogMapper;
 
     @Test
+    void recommendsWithStoredPreferencesAndFallsBackToPopularity() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        when(preferencesMapper.findAll(101L)).thenReturn(java.util.List.of(
+                new TravelPreference("TRAVEL_GOAL", "FOOD"), new TravelPreference("PRIORITY_1", "FOOD")),
+                java.util.List.of());
+        var candidate = new AttractionCatalogMapper.RecommendationRow(
+                42L, "테스트 식당", 39, null, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 8, 0);
+        when(catalogMapper.findRecommendations(26L, 39, java.util.Map.of(39, 8), 10))
+                .thenReturn(java.util.List.of(candidate));
+        when(catalogMapper.findRecommendations(null, null, java.util.Map.of(), 10))
+                .thenReturn(java.util.List.of(new AttractionCatalogMapper.RecommendationRow(
+                        43L, "일반 추천", 12, null, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 0, 3)));
+
+        mvc.perform(get("/api/v1/attractions/recommendations"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/attractions/recommendations").header("Authorization", bearer)
+                        .param("regionId", "26").param("typeId", "39"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].score").value(8))
+                .andExpect(jsonPath("$.data[0].reason").value("저장한 여행 취향과 관광지 유형이 일치해요."));
+        mvc.perform(get("/api/v1/attractions/recommendations").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].attractionId").value(43))
+                .andExpect(jsonPath("$.data[0].reason").value("회원의 찜과 방문 기록을 기준으로 추천해요."));
+    }
+
+    @Test
     void managesBookmarksOnlyForAuthenticatedMember() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         when(catalogMapper.insertBookmark(101L, 42L)).thenReturn(1)
