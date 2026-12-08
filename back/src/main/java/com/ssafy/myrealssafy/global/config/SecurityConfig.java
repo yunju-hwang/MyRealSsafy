@@ -31,8 +31,11 @@ public class SecurityConfig {
         // 재발급의 쿠키와 허용 Origin은 컨트롤러 및 CORS 설정에서 검증한다.
         var refresh = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
         var logout = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout");
+        var checkId = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/auth/check-id");
+        var checkEmail = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/auth/check-email");
+        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail);
         return http
-                .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, new OrRequestMatcher(signup, login, refresh)),
+                .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout))
                 .cors(cors -> cors.configurationSource(corsSource))
@@ -44,7 +47,7 @@ public class SecurityConfig {
                             ErrorResponse.of("UNAUTHORIZED", "인증이 필요합니다.", request.getRequestURI()));
                 }))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(signup, login, refresh).permitAll()
+                        .requestMatchers(publicAuth).permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

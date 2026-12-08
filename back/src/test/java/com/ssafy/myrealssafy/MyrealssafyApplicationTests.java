@@ -211,6 +211,40 @@ class MyrealssafyApplicationTests {
         verifyNoInteractions(redis);
     }
 
+    @Test
+    void checksLoginIdAndEmailWithoutAuthentication() throws Exception {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L, 2L);
+        when(signupMapper.existsByLoginId("traveluser")).thenReturn(true);
+
+        mvc.perform(get("/api/v1/auth/check-id").param("loginId", "traveluser"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(false));
+        mvc.perform(get("/api/v1/auth/check-email").param("email", "available@example.com"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(true));
+    }
+
+    @Test
+    void rejectsInvalidAvailabilityParameters() throws Exception {
+        mvc.perform(get("/api/v1/auth/check-email").param("email", "invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mvc.perform(get("/api/v1/auth/check-id"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verifyNoInteractions(redis, signupMapper);
+    }
+
+    @Test
+    void rateLimitsAvailabilityBeforeQueryingMySql() throws Exception {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(21L);
+
+        mvc.perform(get("/api/v1/auth/check-id").param("loginId", "traveluser"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+        verifyNoInteractions(signupMapper);
+    }
+
     private void stubActiveLoginMember() {
         when(loginMapper.findByLoginId("traveluser")).thenReturn(
                 new LoginMember(101, "여행자", "USER", "ACTIVE", passwordEncoder.encode("Example1234!")));
