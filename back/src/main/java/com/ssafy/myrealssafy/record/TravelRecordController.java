@@ -28,7 +28,20 @@ import org.springframework.web.bind.annotation.RestController;
 class TravelRecordController {
     private final TravelRecordService records;
 
-    TravelRecordController(TravelRecordService records) { this.records = records; }
+    private final TravelRecordDraftService drafts;
+
+    TravelRecordController(TravelRecordService records, TravelRecordDraftService drafts) {
+        this.records = records;
+        this.drafts = drafts;
+    }
+
+    @PostMapping("/visits/{visitId}/records/draft")
+    ApiResponse<TravelRecordDraftService.Draft> draft(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("visitId") @Positive long visitId, @Valid @RequestBody DraftRequest request) {
+        return ApiResponse.success("여행 일기 초안 생성 완료", drafts.generate(session.memberId(), visitId, request.memo()));
+    }
+
+    record DraftRequest(@NotBlank @Size(max = 2000) String memo) {}
 
     @PostMapping("/visits/{visitId}/records")
     @ResponseStatus(HttpStatus.CREATED)

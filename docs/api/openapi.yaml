@@ -4711,6 +4711,113 @@
         }
       }
     },
+    "/visits/{visitId}/records/draft": {
+      "post": {
+        "tags": [
+          "Travel Record"
+        ],
+        "summary": "AI 여행 일기 초안 생성",
+        "operationId": "travel_record_draft",
+        "x-api-id": "REC-008",
+        "description": "본인 방문의 관광지명·한국 시간 기준 방문 날짜와 메모를 기반으로 편집 가능한 제목과 본문을 반환한다. 사용자가 기존 일기 작성 API로 저장한다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "visitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "memo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "memo"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "초안 생성 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 150
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 10000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "content"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "description": "AI 호출 실패 또는 응답 형식 오류"
+          },
+          "503": {
+            "description": "AI 모델 미설정"
+          }
+        }
+      }
+    },
     "/visits/{visitId}/records": {
       "post": {
         "tags": [

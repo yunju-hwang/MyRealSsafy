@@ -21,6 +21,15 @@ interface TravelRecordMapper {
             WHERE r.deleted_at IS NULL AND m.status = 'ACTIVE'
             """;
 
+    @Select("""
+            SELECT a.title AS attraction_name, v.visited_at
+            FROM visit_records v JOIN attractions a ON a.attraction_id = v.attraction_id
+            WHERE v.visit_id = #{visitId} AND v.member_id = #{memberId}
+            """)
+    DraftVisit findDraftVisit(@Param("memberId") long memberId, @Param("visitId") long visitId);
+
+    record DraftVisit(String attractionName, Instant visitedAt) {}
+
     @Select("SELECT member_id FROM visit_records WHERE visit_id = #{visitId} FOR UPDATE")
     Long lockVisitOwner(long visitId);
 

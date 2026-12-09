@@ -109,6 +109,7 @@
 | REC-005 | Travel Record | DELETE | `/records/{recordId}` | 여행 일기 삭제 | OWNER | P1 | travel_records, travel_photos |
 | REC-006 | Travel Record | POST | `/records/{recordId}/photos` | 여행 일기 사진 등록 | OWNER | P1 | travel_photos |
 | REC-007 | Travel Record | DELETE | `/records/{recordId}/photos/{photoId}` | 여행 일기 사진 삭제 | OWNER | P1 | travel_photos |
+| REC-008 | Travel Record | POST | `/visits/{visitId}/records/draft` | AI 여행 일기 초안 생성 | OWNER | P2 | visit_records, attractions |
 | HOT-001 | Hot Place | POST | `/hot-places` | 핫플레이스 등록 | USER | P1 | hot_places |
 | HOT-002 | Hot Place | GET | `/hot-places` | 핫플레이스 목록 조회 | PUBLIC | P1 | hot_places |
 | HOT-003 | Hot Place | GET | `/hot-places/{hotPlaceId}` | 핫플레이스 상세 조회 | PUBLIC | P1 | hot_places |

@@ -89,6 +89,7 @@ public class SecurityConfig {
         var updateIsland = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/islands/me");
         var addIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/islands/{islandId}/likes");
         var removeIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/islands/{islandId}/likes");
+        var draftRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records/draft");
         var createRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records");
         var updateRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/records/{recordId}");
         var deleteRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/records/{recordId}");
@@ -128,7 +129,7 @@ public class SecurityConfig {
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
-                        createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
+                        draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
                         readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,
