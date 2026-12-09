@@ -86,11 +86,14 @@ public class SecurityConfig {
         var verifyVisit = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits");
         var saveIslandPlacements = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PUT, "/api/v1/islands/me/placements");
+        var updateIsland = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/islands/me");
+        var addIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/islands/{islandId}/likes");
+        var removeIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/islands/{islandId}/likes");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements))
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
@@ -103,7 +106,8 @@ public class SecurityConfig {
                         .requestMatchers(publicAuth).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types",
                                 "/api/v1/attractions", "/api/v1/attractions/nearby",
-                                "/api/v1/attractions/{attractionId:[0-9-]+}").permitAll()
+                                "/api/v1/attractions/{attractionId:[0-9-]+}", "/api/v1/islands/{islandId:[0-9]+}",
+                                "/api/v1/members/{memberId:[0-9]+}/island").permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

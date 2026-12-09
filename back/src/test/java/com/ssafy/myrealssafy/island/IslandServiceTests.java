@@ -84,6 +84,38 @@ class IslandServiceTests {
                         org.mockito.ArgumentMatchers.anyList());
     }
 
+    @Test
+    void updatesVisibilityAndIncrementsVersionOnlyWhenChanged() {
+        when(mapper.lockOwned(11)).thenReturn(editable());
+        when(mapper.updateInfo(5, 11, "여행섬", true, 3)).thenReturn(1);
+        assertEquals(4, service.updateInfo(11, new IslandPatchRequest(3, null, IslandService.Visibility.PUBLIC)).version());
+        assertEquals(3, service.updateInfo(11, new IslandPatchRequest(3, " 여행섬 ", null)).version());
+        assertThrows(ApiException.class, () -> service.updateInfo(11, new IslandPatchRequest(2, "새 섬", null)));
+    }
+
+    @Test
+    void keepsPrivatePlacementsRestrictedToOwner() {
+        var island = new IslandMapper.SharedIsland(5, 11, "여행섬", null, 10, 10, "DEFAULT", false, 3);
+        when(mapper.findById(5)).thenReturn(island);
+        when(mapper.findByMember(11)).thenReturn(island);
+        assertThrows(ApiException.class, () -> service.getById(5, null));
+        assertThrows(ApiException.class, () -> service.getByMember(11, 12L));
+        assertEquals(IslandService.Visibility.PRIVATE, service.getById(5, 11L).visibility());
+        verify(mapper).findPlacements(11, 5);
+    }
+
+    @Test
+    void updatesLikesForAnotherMembersPublicIsland() {
+        when(mapper.lockById(5)).thenReturn(
+                new IslandMapper.SharedIsland(5, 11, "여행섬", null, 10, 10, "DEFAULT", true, 3));
+        assertThrows(ApiException.class, () -> service.setLike(5, 11, true));
+        when(mapper.findLikes(5, 12L)).thenReturn(new IslandMapper.Likes(1, true), new IslandMapper.Likes(0, false));
+        assertEquals(new IslandMapper.Likes(1, true), service.setLike(5, 12, true));
+        assertEquals(new IslandMapper.Likes(0, false), service.setLike(5, 12, false));
+        verify(mapper).addLike(5, 12);
+        verify(mapper).removeLike(5, 12);
+    }
+
     private static IslandMapper.Island editable() {
         return new IslandMapper.Island(5, "여행섬", null, 10, 10, "DEFAULT", false, 3);
     }

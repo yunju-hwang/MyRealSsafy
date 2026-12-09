@@ -1828,6 +1828,8 @@ PATCH /api/v1/islands/me
 }
 ```
 
+이름과 공개 범위 중 하나 이상을 보낸다. 현재 버전이 일치해야 하며 값이 바뀌면 버전이 1 증가한다. 같은 값을 보낸 경우 버전은 유지한다.
+
 ### 14.3 ISL-003 전체 배치 일괄 저장
 
 ```http
@@ -1967,6 +1969,12 @@ GET /api/v1/members/{memberId}/island
 공개 여행섬만 비소유자가 조회할 수 있다.
 
 여행섬이 공개되어 있더라도 연결된 비공개 여행 일기 및 상세 GPS 정보는 노출하지 않는다.
+
+공개 조회 응답에 `likes.likeCount`와 `likes.liked`를 포함한다. 비로그인 조회의 `liked`는 false이다.
+
+### 14.6 공개 여행섬 좋아요 등록 및 취소
+
+`POST /api/v1/islands/{islandId}/likes`로 등록하고 `DELETE /api/v1/islands/{islandId}/likes`로 취소한다. 로그인 회원은 다른 회원의 공개 섬에만 요청할 수 있다. 성공하면 최신 `likeCount`와 `liked`를 반환한다. 같은 요청을 반복해도 중복 등록되지 않는다.
 
 ---
 

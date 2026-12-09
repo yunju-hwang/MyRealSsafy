@@ -4483,7 +4483,7 @@
         ],
         "summary": "공개 여행섬 조회",
         "operationId": "isl_004",
-        "description": "권한: PUBLIC · 우선순위: P1 · 관련 저장소: islands, island_placements",
+        "description": "공개 여행섬은 비로그인 상태에서도 조회할 수 있다. 비공개 여행섬은 소유자만 조회할 수 있다. 배치 및 likes(likeCount, liked)를 반환한다.",
         "security": [],
         "parameters": [
           {
@@ -4544,7 +4544,7 @@
         ],
         "summary": "회원 공개 여행섬 조회",
         "operationId": "isl_005",
-        "description": "권한: PUBLIC · 우선순위: P1 · 관련 저장소: islands, island_placements",
+        "description": "공개 여행섬은 비로그인 상태에서도 조회할 수 있다. 비공개 여행섬은 소유자만 조회할 수 있다. 배치 및 likes(likeCount, liked)를 반환한다.",
         "security": [],
         "parameters": [
           {
@@ -4594,6 +4594,106 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/islands/{islandId}/likes": {
+      "post": {
+        "tags": [
+          "Island"
+        ],
+        "summary": "공개 여행섬 좋아요 등록",
+        "operationId": "island_add_like",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "islandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "좋아요 개수와 요청 회원의 현재 좋아요 여부",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "liked": true,
+                    "likeCount": 1
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Island"
+        ],
+        "summary": "공개 여행섬 좋아요 취소",
+        "operationId": "island_remove_like",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "islandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "좋아요 개수와 요청 회원의 현재 좋아요 여부",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "liked": false,
+                    "likeCount": 1
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -9496,33 +9596,12 @@
       },
       "IslandPatchRequest": {
         "type": "object",
-        "required": [
-          "version"
-        ],
+        "required": ["expectedVersion"],
+        "anyOf": [{ "required": ["name"] }, { "required": ["visibility"] }],
         "properties": {
-          "version": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "name": {
-            "type": "string",
-            "description": "섬 이름",
-            "maxLength": 100
-          },
-          "description": {
-            "type": "string",
-            "description": "섬 설명",
-            "maxLength": 500
-          },
-          "theme": {
-            "type": "string",
-            "description": "테마",
-            "maxLength": 30
-          },
-          "isPublic": {
-            "type": "boolean",
-            "description": "공개 여부"
-          }
+          "expectedVersion": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "visibility": { "type": "string", "enum": ["PRIVATE", "PUBLIC"] }
         }
       },
       "PlacementItem": {
