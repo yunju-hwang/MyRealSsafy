@@ -3671,7 +3671,7 @@
           "travel_plan_items"
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -3703,6 +3703,7 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "410": { "description": "만료된 AI 일정 제안" },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
@@ -3744,16 +3745,6 @@
         "x-related-tables": [
           "ai_plan_suggestions"
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SuggestionDecisionRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "성공",
@@ -3777,6 +3768,7 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "410": { "description": "만료된 AI 일정 제안" },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
@@ -9268,18 +9260,12 @@
       },
       "SuggestionDecisionRequest": {
         "type": "object",
-        "required": [
-          "baseVersion"
-        ],
         "properties": {
-          "baseVersion": {
+          "expectedVersion": {
             "type": "integer",
-            "minimum": 0
-          },
-          "reason": {
-            "type": "string",
-            "description": "승인·거절 메모",
-            "maxLength": 500
+            "minimum": 0,
+            "nullable": true,
+            "description": "신규 일정 제안 승인 시 생략하거나 null"
           }
         }
       },

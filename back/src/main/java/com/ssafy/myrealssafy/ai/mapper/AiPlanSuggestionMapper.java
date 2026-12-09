@@ -24,6 +24,16 @@ public interface AiPlanSuggestionMapper {
 
     DetailRow findOwned(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId);
 
+    DecisionRow lockOwned(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId);
+
+    int approve(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId,
+                @Param("planId") long planId, @Param("version") int version, @Param("at") Instant at);
+
+    int reject(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId, @Param("at") Instant at);
+
+    record DecisionRow(Long planId, Integer baseVersion, String suggestionType, String status,
+                       boolean expired, String proposedPlan) {}
+
     enum Status { PENDING, APPROVED, REJECTED, EXPIRED }
     enum TriggerType { USER, SCHEDULER }
     enum SuggestionType { CREATE, MODIFY, WEATHER_CHANGE, ROUTE_CHANGE }

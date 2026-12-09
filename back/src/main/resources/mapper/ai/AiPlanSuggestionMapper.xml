@@ -64,4 +64,33 @@
         LEFT JOIN travel_plans p ON p.plan_id = s.plan_id AND p.member_id = s.member_id
         WHERE s.suggestion_id = #{suggestionId} AND s.member_id = #{memberId}
     </select>
+    <resultMap id="decision" type="com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper$DecisionRow">
+        <constructor>
+            <arg column="plan_id" javaType="long"/>
+            <arg column="base_version" javaType="Integer"/>
+            <arg column="suggestion_type" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="expired" javaType="_boolean"/>
+            <arg column="proposed_plan" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockOwned" resultMap="decision">
+        SELECT plan_id, base_version, suggestion_type, status, proposed_plan,
+               COALESCE(expires_at &lt;= CURRENT_TIMESTAMP, FALSE) AS expired
+        FROM ai_plan_suggestions
+        WHERE suggestion_id = #{suggestionId} AND member_id = #{memberId}
+        FOR UPDATE
+    </select>
+
+    <update id="approve">
+        UPDATE ai_plan_suggestions
+        SET status = 'APPROVED', plan_id = #{planId}, applied_version = #{version}, approved_at = #{at}
+        WHERE suggestion_id = #{suggestionId} AND member_id = #{memberId} AND status = 'PENDING'
+    </update>
+
+    <update id="reject">
+        UPDATE ai_plan_suggestions SET status = 'REJECTED', rejected_at = #{at}
+        WHERE suggestion_id = #{suggestionId} AND member_id = #{memberId} AND status = 'PENDING'
+    </update>
 </mapper>
