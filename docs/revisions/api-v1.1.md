@@ -1140,7 +1140,7 @@ GET /api/v1/ai/conversations/{conversationId}
 
 서버 내부 SYSTEM 메시지 및 TOOL 실행 상세정보는 일반 사용자에게 그대로 노출하지 않는다.
 
-챗봇 답변의 각 메시지에서 저장된 `recommendedAttractions`, `sources`, `weatherEvidence`를 제공한다. 이전에 출처만 저장된 답변에서는 `sources`만 복원한다. 데이터가 없는 배열은 비어 있고 예보 근거는 null이다.
+챗봇 답변의 각 메시지에서 저장된 `recommendedAttractions`, `sources`, `weatherEvidence`, `actions`를 제공한다. 이전에 출처만 저장된 답변에서는 `sources`만 복원한다. 데이터가 없는 배열은 비어 있고 예보 근거는 null이다.
 
 #### AI-004 대화 삭제
 
@@ -1181,6 +1181,11 @@ POST /api/v1/ai/conversations/{conversationId}/messages
 ```
 
 최근 메시지 최대 6개를 문맥에 포함한다. 응답 생성이 성공하면 질문과 답변을 함께 저장한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용하며, 초과 시 `429 RATE_LIMIT_EXCEEDED`를 반환한다. 관광지 검색은 활성 관광지 DB에서 최대 5개를 조회한다. `recommendedAttractions`와 `sources`에 DB 결과 및 출처를 반환하며, 조회 결과가 없으면 빈 배열이다. 관광지 이름과 방문 날짜를 지정한 날씨 요청은 예보 조회 도구를 사용한다. 시각이 없으면 한국 시간 정오를 기준으로 조회한다. 성공 시 `weatherEvidence`에 관광지 ID, 조회 기준 시각, 내부 예보 값(예보 시각, 조회 시각, 날씨 상태, 기온, 강수확률)을 제공하고 `sources`에 `WEATHER_FORECAST`를 포함한다. 관광지 결과가 여러 건이거나 예보 구간을 조회할 수 없으면 추가 조건을 안내하며 날씨 근거는 null이다. 한 메시지에 검색과 날씨 도구 중 하나를 최대 1회 실행한다.
+
+#### 챗봇 액션
+
+- `OPEN_PLANNER`: `actions[].conditions`에 확인된 지역 ID, 여행 기간, 인원을 담는다. 프론트는 플래너 입력 폼의 초기값으로 사용하고, 빠진 조건은 사용자에게 입력받는다.
+- `ADD_ATTRACTION_TO_PLAN`: `actions[].attractionId`에 실제 검색된 관광지 ID를 담는다. 프론트는 사용자가 계획과 날짜를 선택해 확인하면 기존 일정 추가 API를 호출한다.
 
 #### 플래너 조건 수집
 

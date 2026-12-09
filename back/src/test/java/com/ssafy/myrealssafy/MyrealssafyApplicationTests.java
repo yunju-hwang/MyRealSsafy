@@ -871,7 +871,9 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.messageId").value(602))
                 .andExpect(jsonPath("$.data.content").value("실내 박물관을 추천해요."))
                 .andExpect(jsonPath("$.data.recommendedAttractions[0].attractionId").value(42))
-                .andExpect(jsonPath("$.data.sources[0].resourceId").value(42));
+                .andExpect(jsonPath("$.data.sources[0].resourceId").value(42))
+                .andExpect(jsonPath("$.data.actions[0].type").value("ADD_ATTRACTION_TO_PLAN"))
+                .andExpect(jsonPath("$.data.actions[0].attractionId").value(42));
         mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
                 .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
         org.mockito.Mockito.verify(plannerModel, org.mockito.Mockito.times(2))
@@ -979,6 +981,49 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.messages[2].recommendedAttractions[0].attractionId").value(43))
                 .andExpect(jsonPath("$.data.messages[2].weatherEvidence.forecast.precipitationProbability").value(80))
                 .andExpect(jsonPath("$.data.messages[2].privateMetadata").doesNotExist());
+    }
+
+    @Test
+    void chatbotHandsConfirmedConditionsToPlannerWithoutWritingPlan() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.EPOCH;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501,
+                        com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT, null, now, now));
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L);
+        when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.Region(26, null, "26", "부산광역시", 1)));
+        var call = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
+                "call_planner", "function", "preparePlanner", """
+                        {"regionName":"부산","startDate":"2026-12-20","travelerCount":2}
+                        """);
+        var toolRequest = org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .toolCalls(java.util.List.of(call)).build();
+        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class)))
+                .thenReturn(new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(toolRequest))),
+                        new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(
+                                        new org.springframework.ai.chat.messages.AssistantMessage("플래너에서 이어서 진행해요.")))));
+        var ids = new java.util.concurrent.atomic.AtomicLong(600);
+        when(aiConversations.insertMessage(ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage row = invocation.getArgument(0);
+            row.setMessageId(ids.incrementAndGet());
+            return 1;
+        });
+
+        mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"message":"12월 20일부터 두 명이 부산 여행할 일정을 만들어 줘."}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actions[0].type").value("OPEN_PLANNER"))
+                .andExpect(jsonPath("$.data.actions[0].conditions.regionId").value(26))
+                .andExpect(jsonPath("$.data.actions[0].conditions.startDate").value("2026-12-20"))
+                .andExpect(jsonPath("$.data.actions[0].conditions.travelerCount").value(2));
+        org.mockito.Mockito.verifyNoInteractions(travelPlans, aiSuggestions);
     }
 
     @Test

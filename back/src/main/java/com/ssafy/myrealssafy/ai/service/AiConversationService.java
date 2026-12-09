@@ -65,18 +65,20 @@ public class AiConversationService {
         JsonNode attractions = json.createArrayNode();
         JsonNode sources = json.createArrayNode();
         JsonNode weather = null;
+        JsonNode actions = json.createArrayNode();
         if (type == Type.CHATBOT && "ASSISTANT".equals(row.role()) && row.metadata() != null) {
             var stored = json.readTree(row.metadata());
             // 기존 관광지 답변은 출처 배열만 저장했다. 새 답변은 조회 당시의 화면 데이터도 복원한다.
             if (stored.isArray()) {
                 sources = stored;
             } else {
+                actions = arrayOrEmpty(stored.path("actions"));
                 attractions = arrayOrEmpty(stored.path("recommendedAttractions"));
                 sources = arrayOrEmpty(stored.path("sources"));
                 if (stored.path("weatherEvidence").isObject()) weather = stored.path("weatherEvidence");
             }
         }
-        return new HistoryMessage(row.messageId(), row.role(), row.content(), row.createdAt(), attractions, sources, weather);
+        return new HistoryMessage(row.messageId(), row.role(), row.content(), row.createdAt(), attractions, sources, weather, actions);
     }
 
     private JsonNode arrayOrEmpty(JsonNode value) {
