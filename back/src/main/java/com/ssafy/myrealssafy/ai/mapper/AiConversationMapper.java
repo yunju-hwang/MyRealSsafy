@@ -28,6 +28,10 @@ public interface AiConversationMapper {
 
     Long lockOwned(@Param("memberId") long memberId, @Param("conversationId") long conversationId);
 
+    void detachSuggestions(@Param("memberId") long memberId, @Param("conversationId") long conversationId);
+
+    int deleteOwned(@Param("memberId") long memberId, @Param("conversationId") long conversationId);
+
     SavedConditions findLatestConditions(@Param("conversationId") long conversationId);
 
     int insertMessage(InsertMessage message);

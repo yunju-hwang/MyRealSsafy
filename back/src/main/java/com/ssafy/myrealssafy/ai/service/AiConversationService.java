@@ -83,11 +83,24 @@ public class AiConversationService {
         return value.isArray() ? value : json.createArrayNode();
     }
 
+    @Transactional
+    public void delete(long memberId, long conversationId) {
+        if (mapper.lockOwned(memberId, conversationId) == null) throw missingConversation();
+
+        // 제안은 보존하고 대화 연결만 해제한다. 메시지는 대화 삭제 시 FK로 함께 정리된다.
+        mapper.detachSuggestions(memberId, conversationId);
+        if (mapper.deleteOwned(memberId, conversationId) != 1) throw missingConversation();
+    }
+
     public Summary findOwned(long memberId, long conversationId) {
         var conversation = mapper.findOwned(memberId, conversationId);
         if (conversation == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
+            throw missingConversation();
         }
         return conversation;
+    }
+
+    private static ApiException missingConversation() {
+        return new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
     }
 }

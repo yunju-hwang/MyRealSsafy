@@ -724,6 +724,7 @@ class MyrealssafyApplicationTests {
     void createsPendingSuggestionFromSavedConditionsAndRejectsUnknownAttraction() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var time = java.time.Instant.EPOCH;
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
         when(aiConversations.findOwned(101, 501)).thenReturn(
                 new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501,
                         com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.PLANNER, null, time, time));
@@ -930,6 +931,27 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.weatherEvidence.attractionId").value(42))
                 .andExpect(jsonPath("$.data.weatherEvidence.forecast.precipitationProbability").value(80));
         org.mockito.Mockito.verify(chatbotForecast).forecast(lat, lon, visitAt);
+    }
+
+    @Test
+    void deletesOnlyOwnedAiConversationAndDetachesSuggestionsFirst() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L, (Long) null);
+        when(aiConversations.lockOwned(101, 502)).thenReturn(null);
+        when(aiConversations.deleteOwned(101, 501)).thenReturn(1);
+
+        mvc.perform(delete("/api/v1/ai/conversations/501")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/ai/conversations/502").header("Authorization", bearer))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AI_CONVERSATION_NOT_FOUND"));
+        mvc.perform(delete("/api/v1/ai/conversations/501").header("Authorization", bearer))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/ai/conversations/501").header("Authorization", bearer))
+                .andExpect(status().isNotFound());
+
+        var operations = org.mockito.Mockito.inOrder(aiConversations);
+        operations.verify(aiConversations).detachSuggestions(101, 501);
+        operations.verify(aiConversations).deleteOwned(101, 501);
+        org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.never()).detachSuggestions(101, 502);
     }
 
     @Test

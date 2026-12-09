@@ -73,6 +73,8 @@ public class SecurityConfig {
                 .matcher(HttpMethod.POST, "/api/v1/plans/{planId}/copy");
         var createAiConversation = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/ai/conversations");
+        var deleteAiConversation = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.DELETE, "/api/v1/ai/conversations/{conversationId}");
         var sendAiMessage = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/ai/conversations/{conversationId}/messages");
         var createSuggestion = PathPatternRequestMatcher.withDefaults()
@@ -85,7 +87,7 @@ public class SecurityConfig {
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion))
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

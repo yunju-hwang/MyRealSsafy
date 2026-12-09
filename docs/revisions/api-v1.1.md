@@ -1142,6 +1142,10 @@ GET /api/v1/ai/conversations/{conversationId}
 
 챗봇 답변의 각 메시지에서 저장된 `recommendedAttractions`, `sources`, `weatherEvidence`를 제공한다. 이전에 출처만 저장된 답변에서는 `sources`만 복원한다. 데이터가 없는 배열은 비어 있고 예보 근거는 null이다.
 
+#### AI-004 대화 삭제
+
+`DELETE /api/v1/ai/conversations/{conversationId}` 요청이 성공하면 `204 No Content`를 반환한다. 본인 대화의 메시지는 함께 삭제하고, 연결된 여행 일정 제안은 대화 연결만 해제해 보존한다. 삭제됐거나 접근할 수 없는 대화는 `404 AI_CONVERSATION_NOT_FOUND`를 반환한다.
+
 ### 10.5 AI-005 AI 메시지 전송
 
 ```http

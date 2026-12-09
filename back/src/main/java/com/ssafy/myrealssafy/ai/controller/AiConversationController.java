@@ -21,6 +21,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,6 +70,13 @@ public class AiConversationController {
             @PathVariable("conversationId") @Positive long conversationId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success("AI 대화 상세 조회 완료", conversations.detail(session.memberId(), conversationId)));
+    }
+
+    @DeleteMapping("/{conversationId}")
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("conversationId") @Positive long conversationId) {
+        conversations.delete(session.memberId(), conversationId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{conversationId}/messages")

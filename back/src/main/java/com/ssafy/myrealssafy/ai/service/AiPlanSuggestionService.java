@@ -95,7 +95,15 @@ public class AiPlanSuggestionService {
         var region = regions.stream().filter(r -> r.regionId() == conditions.regionId()).findFirst().orElseThrow();
         var proposal = new ProposedPlan(region.regionName() + " 여행", conditions.regionId(), conditions.startDate(),
                 conditions.endDate(), conditions.travelerCount(), conditions.budget(), conditions.transportType(), scheduled);
-        return saveProposal(memberId, request.conversationId(), proposal, REASON);
+        Long conversationId = request.conversationId();
+        if (conversationId == null) return saveProposal(memberId, null, proposal, REASON);
+        // 모델 응답을 기다리는 동안 삭제된 대화에는 제안을 연결할 수 없다.
+        return Objects.requireNonNull(transactions.execute(status -> {
+            if (conversations.lockOwned(memberId, conversationId) == null) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
+            }
+            return saveProposal(memberId, conversationId, proposal, REASON);
+        }));
     }
 
     public Revision revise(long memberId, long conversationId, long sourceId, String message) {
