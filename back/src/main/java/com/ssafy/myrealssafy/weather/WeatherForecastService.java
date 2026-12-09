@@ -2,21 +2,26 @@ package com.ssafy.myrealssafy.weather;
 
 import static java.math.RoundingMode.HALF_UP;
 
+import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.weather.OpenWeatherForecastClient.Forecast;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class WeatherForecastService {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Logger log = LoggerFactory.getLogger(WeatherForecastService.class);
     private final StringRedisTemplate redis;
     private final JsonMapper json;
@@ -52,6 +57,26 @@ public class WeatherForecastService {
             return Optional.empty();
         }
     }
+
+    DayForecast dailyForecast(BigDecimal latitude, BigDecimal longitude, LocalDate date) {
+        LocalDate today = LocalDate.now(SEOUL);
+        LocalDate requested = date == null ? today : date;
+        if (requested.isBefore(today) || requested.isAfter(today.plusDays(5))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "오늘부터 5일 뒤까지 조회할 수 있습니다.");
+        }
+        var batch = forecasts(Location.of(latitude, longitude))
+                .orElseThrow(() -> new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
+                        "날씨 예보를 조회할 수 없습니다."));
+        // 모델과 캐시에 저장된 시각은 UTC이며, 날짜 구분은 한국 시간으로 한다.
+        var readings = batch.forecasts().stream()
+                .filter(row -> row.forecastAt().atZone(SEOUL).toLocalDate().equals(requested))
+                .map(row -> new Reading(row.forecastAt(), batch.fetchedAt(),
+                        row.weatherCondition(), row.temperature(), row.precipitationProbability()))
+                .toList();
+        return new DayForecast(requested, readings);
+    }
+
+    public record DayForecast(LocalDate date, List<Reading> forecasts) {}
 
     public Optional<Reading> forecast(BigDecimal latitude, BigDecimal longitude, Instant visitAt) {
         var now = Instant.now();

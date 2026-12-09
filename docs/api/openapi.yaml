@@ -8308,7 +8308,7 @@
         ],
         "summary": "좌표·일자 기반 날씨 조회",
         "operationId": "ext_001",
-        "description": "권한: USER · 우선순위: P1 · 관련 저장소: external weather API, Redis cache",
+        "description": "로그인 회원용 좌표별 3시간 단위 예보. 날짜는 한국 시간 기준이며 생략 시 오늘이다. 오늘부터 5일 뒤까지 지정할 수 있고 해당 날짜의 예보가 없으면 빈 배열을 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -8321,7 +8321,9 @@
             "required": true,
             "schema": {
               "type": "number",
-              "format": "double"
+              "format": "double",
+              "minimum": -90,
+              "maximum": 90
             }
           },
           {
@@ -8330,7 +8332,9 @@
             "required": true,
             "schema": {
               "type": "number",
-              "format": "double"
+              "format": "double",
+              "minimum": -180,
+              "maximum": 180
             }
           },
           {
@@ -8338,7 +8342,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "date"
             }
           }
         ],
@@ -8354,7 +8359,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "forecasts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "forecastAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "fetchedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "weatherCondition": {
+                                "type": "string"
+                              },
+                              "temperature": {
+                                "type": "number",
+                                "description": "섭씨 온도"
+                              },
+                              "precipitationProbability": {
+                                "type": "number",
+                                "description": "강수확률 (%)"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -8379,6 +8428,9 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "날씨 제공자 또는 Redis 캐시에서 예보를 조회할 수 없음"
           }
         }
       }
