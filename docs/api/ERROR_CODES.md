@@ -79,11 +79,11 @@
 | `MEMBER_OBJECT_NOT_FOUND` | 404 | 보유 오브젝트 없음 |
 | `ISLAND_NOT_FOUND` | 404 | 여행섬 없음 |
 | `ISLAND_PRIVATE` | 403 | 비공개 여행섬 |
-| `ISLAND_VERSION_CONFLICT` | 409 | 여행섬 버전 불일치 |
+| `VERSION_CONFLICT` | 409 | 여행섬 버전 불일치 |
 | `OBJECT_NOT_OWNED` | 403 | 본인 소유 오브젝트가 아님 |
-| `OBJECT_ALREADY_PLACED` | 409 | 오브젝트 중복 배치 |
-| `PLACEMENT_OUT_OF_BOUNDS` | 422 | 섬 격자 범위 밖 배치 |
-| `PLACEMENT_COLLISION` | 422 | 오브젝트 배치 충돌 |
+| `DUPLICATE_PLACEMENT` | 422 | 오브젝트 중복 배치 |
+| `OBJECT_OUT_OF_BOUNDS` | 422 | 섬 격자 범위 밖 배치 |
+| `OBJECT_COLLISION` | 422 | 오브젝트 배치 충돌 |
 | `INVALID_ROTATION` | 422 | 허용되지 않은 회전값 |
 | `RECORD_REQUIRES_VISIT` | 422 | GPS 인증 없는 여행 일기 요청 |
 | `RECORD_ALREADY_EXISTS` | 409 | 해당 방문의 일기가 이미 존재 |
@@ -99,7 +99,7 @@
 
 - `POST /visits`는 `requestKey`를 회원 범위에서 멱등 키로 사용한다. 동일 요청 재전송은 최초 결과를 반환하고, 같은 키로 내용이 다르면 `REQUEST_KEY_CONFLICT`다.
 - AI 제안 승인은 `baseVersion`을 검사한다. 일정이 이미 변경되었다면 `PLAN_VERSION_CONFLICT`다.
-- 여행섬 전체 저장은 현재 `version`을 검사하고 성공 시 1 증가시킨다. 불일치하면 `ISLAND_VERSION_CONFLICT`이며 부분 저장하지 않는다.
+- 여행섬 전체 저장은 현재 `version`을 검사하고 성공 시 1 증가시킨다. 불일치하면 `VERSION_CONFLICT`이며 부분 저장하지 않는다.
 - 최초 방문 보상은 방문 기록, 보상 이력, 회원 오브젝트 생성을 하나의 트랜잭션으로 처리한다. 재방문은 정상 방문으로 기록하되 보상은 지급하지 않는다.
 
 ### 인증 쿠키

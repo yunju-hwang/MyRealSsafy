@@ -4407,7 +4407,7 @@
         ],
         "summary": "여행섬 전체 배치 일괄 저장",
         "operationId": "isl_003",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: islands, island_placements, member_objects",
+        "description": "전체 배치 목록을 저장한다. expectedVersion이 현재 섬 버전과 같아야 한다. 빈 배열은 전체 배치를 해제한다.",
         "security": [
           {
             "bearerAuth": []
@@ -4437,7 +4437,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "allOf": [
+                    { "$ref": "#/components/schemas/ApiResponse" },
+                    { "type": "object", "properties": {
+                      "data": { "type": "object", "properties": {
+                        "islandId": { "type": "integer", "format": "int64" },
+                        "version": { "type": "integer" },
+                        "placementCount": { "type": "integer" },
+                        "updatedAt": { "type": "string", "format": "date-time" }
+                      } }
+                    } }
+                  ]
                 }
               }
             }
@@ -9519,27 +9529,21 @@
         "type": "object",
         "required": [
           "memberObjectId",
-          "positionX",
-          "positionY",
+          "gridX",
+          "gridY",
           "rotation"
         ],
         "properties": {
-          "placementId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "기존 배치 ID",
-            "nullable": true
-          },
           "memberObjectId": {
             "type": "integer",
             "format": "int64",
             "description": "보유 오브젝트 ID"
           },
-          "positionX": {
+          "gridX": {
             "type": "integer",
             "minimum": 0
           },
-          "positionY": {
+          "gridY": {
             "type": "integer",
             "minimum": 0
           },
@@ -9557,11 +9561,11 @@
       "IslandPlacementSaveRequest": {
         "type": "object",
         "required": [
-          "version",
+          "expectedVersion",
           "placements"
         ],
         "properties": {
-          "version": {
+          "expectedVersion": {
             "type": "integer",
             "minimum": 0,
             "description": "조회 시 받은 섬 버전"

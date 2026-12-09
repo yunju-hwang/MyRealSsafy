@@ -1,9 +1,13 @@
 package com.ssafy.myrealssafy.island;
 
+import java.time.Instant;
 import java.util.List;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 interface IslandMapper {
@@ -24,6 +28,49 @@ interface IslandMapper {
             ORDER BY p.placement_id
             """)
     List<Placement> findPlacements(@Param("memberId") long memberId, @Param("islandId") long islandId);
+
+    @Select("""
+            SELECT island_id, name, description, grid_width AS width, grid_height AS height, theme, is_public, version
+            FROM islands WHERE member_id = #{memberId} FOR UPDATE
+            """)
+    Island lockOwned(long memberId);
+
+    @Select("""
+            <script>
+            SELECT m.member_object_id, o.width, o.height, o.is_rotatable AS rotatable
+            FROM member_objects m JOIN island_objects o ON o.object_id = m.object_id
+            WHERE m.member_id = #{memberId} AND m.member_object_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<ObjectSize> findOwnedSizes(@Param("memberId") long memberId, @Param("ids") java.util.Set<Long> ids);
+
+    @Delete("DELETE FROM island_placements WHERE island_id = #{islandId} AND member_id = #{memberId}")
+    void deletePlacements(@Param("memberId") long memberId, @Param("islandId") long islandId);
+
+    @Insert("""
+            <script>
+            INSERT INTO island_placements (island_id, member_id, member_object_id, position_x, position_y, rotation)
+            VALUES
+            <foreach collection="placements" item="p" separator=",">
+                (#{islandId}, #{memberId}, #{p.memberObjectId}, #{p.gridX}, #{p.gridY}, #{p.rotation})
+            </foreach>
+            </script>
+            """)
+    int insertPlacements(@Param("memberId") long memberId, @Param("islandId") long islandId,
+                         @Param("placements") List<PlacementSaveRequest.Item> placements);
+
+    @Update("""
+            UPDATE islands SET version = version + 1, updated_at = CURRENT_TIMESTAMP
+            WHERE island_id = #{islandId} AND member_id = #{memberId} AND version = #{expectedVersion}
+            """)
+    int bumpVersion(@Param("memberId") long memberId, @Param("islandId") long islandId,
+                    @Param("expectedVersion") int expectedVersion);
+
+    @Select("SELECT updated_at FROM islands WHERE island_id = #{islandId} AND member_id = #{memberId}")
+    Instant findUpdatedAt(@Param("memberId") long memberId, @Param("islandId") long islandId);
+
+    record ObjectSize(long memberObjectId, int width, int height, boolean rotatable) {}
 
     record Island(long islandId, String name, String description, int width, int height, String theme,
                   boolean isPublic, int version) {}

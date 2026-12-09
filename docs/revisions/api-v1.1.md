@@ -1906,7 +1906,7 @@ gridX + rotatedWidth <= islandWidth
 gridY + rotatedHeight <= islandHeight
 ```
 
-오브젝트 점유 크기는 서버가 DB에서 조회한다.
+회전이 허용되지 않는 오브젝트는 0도만 배치할 수 있다. 90도와 270도 회전 시 점유 영역의 가로·세로를 교환한다. 오브젝트 점유 크기는 서버가 DB에서 조회한다.
 
 클라이언트가 전달한 오브젝트 크기를 신뢰하지 않는다.
 
@@ -1943,12 +1943,8 @@ gridY + rotatedHeight <= islandHeight
   "code": "VERSION_CONFLICT",
   "message": "여행섬 정보가 변경되었습니다. 최신 정보를 확인해주세요.",
   "data": null,
-  "details": [
-    {
-      "field": "expectedVersion",
-      "reason": "현재 버전과 일치하지 않습니다."
-    }
-  ]
+  "timestamp": "2026-12-20T06:00:00Z",
+  "path": "/api/v1/islands/me/placements"
 }
 ```
 

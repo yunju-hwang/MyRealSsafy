@@ -34,4 +34,57 @@ class IslandServiceTests {
         verify(mapper).findOwned(11);
         verifyNoMoreInteractions(mapper);
     }
+
+    @Test
+    void savesRotatedPlacementAndIncrementsVersion() {
+        var placement = new PlacementSaveRequest.Item(9L, 8, 9, 90);
+        when(mapper.lockOwned(11)).thenReturn(editable());
+        when(mapper.findOwnedSizes(11, java.util.Set.of(9L)))
+                .thenReturn(List.of(new IslandMapper.ObjectSize(9, 1, 2, true)));
+        when(mapper.insertPlacements(11, 5, List.of(placement))).thenReturn(1);
+        when(mapper.bumpVersion(11, 5, 3)).thenReturn(1);
+        when(mapper.findUpdatedAt(11, 5)).thenReturn(java.time.Instant.EPOCH);
+
+        var saved = service.savePlacements(11, new PlacementSaveRequest(3, List.of(placement)));
+
+        assertEquals(4, saved.version());
+        assertEquals(1, saved.placementCount());
+        var order = org.mockito.Mockito.inOrder(mapper);
+        order.verify(mapper).deletePlacements(11, 5);
+        order.verify(mapper).insertPlacements(11, 5, List.of(placement));
+        order.verify(mapper).bumpVersion(11, 5, 3);
+    }
+
+    @Test
+    void rejectsOverlapWithoutWritingAnyPlacement() {
+        when(mapper.lockOwned(11)).thenReturn(editable());
+        when(mapper.findOwnedSizes(11, java.util.Set.of(9L, 10L))).thenReturn(List.of(
+                new IslandMapper.ObjectSize(9, 1, 2, true), new IslandMapper.ObjectSize(10, 1, 1, true)));
+        var request = new PlacementSaveRequest(3, List.of(
+                new PlacementSaveRequest.Item(9L, 8, 8, 90), new PlacementSaveRequest.Item(10L, 9, 8, 0)));
+        assertThrows(ApiException.class, () -> service.savePlacements(11, request));
+        verify(mapper).lockOwned(11);
+        verify(mapper).findOwnedSizes(11, java.util.Set.of(9L, 10L));
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void staleVersionIsRejectedAndEmptyListClearsPlacements() {
+        when(mapper.lockOwned(11)).thenReturn(editable());
+        assertThrows(ApiException.class, () -> service.savePlacements(11, new PlacementSaveRequest(2, List.of())));
+        verify(mapper).lockOwned(11);
+        verifyNoMoreInteractions(mapper);
+
+        when(mapper.bumpVersion(11, 5, 3)).thenReturn(1);
+        when(mapper.findUpdatedAt(11, 5)).thenReturn(java.time.Instant.EPOCH);
+        assertEquals(0, service.savePlacements(11, new PlacementSaveRequest(3, List.of())).placementCount());
+        verify(mapper).deletePlacements(11, 5);
+        org.mockito.Mockito.verify(mapper, org.mockito.Mockito.never())
+                .insertPlacements(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyList());
+    }
+
+    private static IslandMapper.Island editable() {
+        return new IslandMapper.Island(5, "여행섬", null, 10, 10, "DEFAULT", false, 3);
+    }
 }
