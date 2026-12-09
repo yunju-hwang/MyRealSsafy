@@ -2034,7 +2034,7 @@
         ],
         "summary": "여행 계획 상세 조회",
         "operationId": "pln_003",
-        "description": "로그인 회원이 자신이 소유한 계획 또는 공개 계획을 조회한다. 날짜별 일정과 경비 합계를 반환한다.",
+        "description": "로그인 회원이 자신이 소유한 계획 또는 공개 계획을 조회한다. 날짜별 일정과 경비 합계를 반환한다. 응답의 data.progress에 방문 진행률을 포함한다.",
         "security": [
           {
             "bearerAuth": []
@@ -9344,6 +9344,15 @@
           }
         }
       },
+      "PlanVisitProgress": {
+        "type": "object",
+        "required": ["visitedCount", "totalCount", "percentage"],
+        "properties": {
+          "visitedCount": { "type": "integer", "format": "int64", "minimum": 0 },
+          "totalCount": { "type": "integer", "format": "int64", "minimum": 0, "description": "방문 예정과 방문 완료 일정 수의 합" },
+          "percentage": { "type": "integer", "minimum": 0, "maximum": 100, "description": "정수로 반올림한 방문 진행률" }
+        }
+      },
       "VisitResult": {
         "type": "object",
         "required": [
@@ -9368,6 +9377,7 @@
           "planItemId": { "type": "integer", "format": "int64", "nullable": true },
           "accuracy": { "type": "number" },
           "planVersion": { "type": "integer", "nullable": true },
+          "progress": { "allOf": [{ "$ref": "#/components/schemas/PlanVisitProgress" }], "nullable": true, "description": "연결한 여행 계획의 방문 진행률" },
           "recordWritable": { "type": "boolean" },
           "distanceMeters": {
             "type": "number",

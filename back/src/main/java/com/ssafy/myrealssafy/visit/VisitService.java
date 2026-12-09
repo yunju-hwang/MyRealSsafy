@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy.visit;
 
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Progress;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -76,7 +77,8 @@ public class VisitService {
             }
         }
         var result = new Result(row.id, row.attractionId, row.itemId, row.distance, row.accuracy, row.visitedAt,
-                first, reward != null, reward, planVersion, true);
+                first, reward != null, reward, planVersion, true,
+                item == null ? null : Progress.from(plans.findItems(item.planId())));
         if (mapper.saveSnapshot(row.id, json.writeValueAsString(result)) != 1) throw writeFailure();
         return new Outcome(result, false);
     }
@@ -187,7 +189,7 @@ public class VisitService {
     public record Outcome(Result result, boolean replayed) {}
     public record Result(long visitId, long attractionId, Long planItemId, BigDecimal distanceMeters, BigDecimal accuracy,
                          Instant visitedAt, boolean firstVisit, boolean rewardGranted, Reward reward,
-                         Integer planVersion, boolean recordWritable) {}
+                         Integer planVersion, boolean recordWritable, Progress progress) {}
     public record Reward(long rewardHistoryId, long memberObjectId, long objectId, String name, String imageUrl,
                          int width, int height) {}
 }
