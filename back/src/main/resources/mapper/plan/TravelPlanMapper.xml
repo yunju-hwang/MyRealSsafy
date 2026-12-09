@@ -232,6 +232,13 @@
         SELECT EXISTS(SELECT 1 FROM visit_records WHERE item_id = #{itemId})
     </select>
 
+    <update id="replaceWithIndoorAttraction">
+        UPDATE travel_plan_items i
+        JOIN attractions a ON a.attraction_id = #{afterId} AND a.is_active = TRUE AND a.indoor_type = 'INDOOR'
+        SET i.attraction_id = a.attraction_id
+        WHERE i.item_id = #{itemId} AND i.attraction_id = #{beforeId} AND i.status = 'PLANNED'
+    </update>
+
     <delete id="deleteItem">
         DELETE FROM travel_plan_items WHERE item_id = #{itemId}
     </delete>

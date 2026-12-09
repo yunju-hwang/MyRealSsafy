@@ -3647,7 +3647,7 @@
         ],
         "summary": "AI 일정 제안 승인 및 반영",
         "operationId": "ai_009",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: ai_plan_suggestions, travel_plans, travel_days, travel_plan_items",
+        "description": "본인 신규 일정 제안(CREATE)을 승인하거나 날씨 제안(WEATHER_CHANGE)으로 기존 일정의 관광지를 교체한다. 날씨 제안에는 expectedVersion이 필요하고, 현재 계획 버전 및 제안의 baseVersion과 모두 일치해야 한다.",
         "security": [
           {
             "bearerAuth": []
@@ -9273,7 +9273,7 @@
             "type": "integer",
             "minimum": 0,
             "nullable": true,
-            "description": "신규 일정 제안 승인 시 생략하거나 null"
+            "description": "신규 일정 제안 승인 시 생략하거나 null. 날씨 변경 제안 승인 시 필수."
           }
         }
       },

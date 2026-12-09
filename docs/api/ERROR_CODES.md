@@ -62,9 +62,11 @@
 | `AI_CONVERSATION_TYPE_UNSUPPORTED` | 422 | 조건 수집은 플래너 대화에서만 지원 |
 | `INVALID_PLANNER_CONDITIONS` | 422 | 여행 조건 값 오류 |
 | `AI_INSUFFICIENT_ATTRACTIONS` | 422 | 여행 날짜별 관광지 후보 부족 |
-| `AI_SUGGESTION_TYPE_UNSUPPORTED` | 422 | 새 일정 제안만 지원 |
+| `AI_SUGGESTION_TYPE_UNSUPPORTED` | 422 | 해당 AI 제안 유형을 요청한 작업에서 지원하지 않음 |
 | `AI_SUGGESTION_NOT_FOUND` | 404 | AI 제안 없음 |
 | `AI_SUGGESTION_NOT_PENDING` | 409 | 대기 상태가 아닌 AI 제안 |
+| `AI_SUGGESTION_PLAN_STATE_CONFLICT` | 409 | 날씨 변경을 적용할 수 없는 여행 계획 상태 |
+| `AI_SUGGESTION_ITEM_STATE_CONFLICT` | 409 | 방문 예정 상태가 아니거나 방문 기록이 있는 일정 |
 | `AI_SUGGESTION_EXPIRED` | 410 | AI 제안 만료 |
 | `AI_SUGGESTION_INVALID` | 422 | 저장된 제안 일정의 형식 또는 범위 오류 |
 | `AI_RESPONSE_INVALID` | 502 | AI 응답 구조 오류 |
