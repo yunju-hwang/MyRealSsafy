@@ -654,6 +654,30 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void returnsSavedWeatherComparisonWithOriginalProposal() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        when(aiSuggestions.findOwned(101, 704)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DetailRow(
+                        704, 201L, "WEATHER_CHANGE", "SCHEDULER", "PENDING", "비 예보",
+                        java.time.Instant.EPOCH, null, 3, false, """
+                        {"changes":[{"type":"REPLACE","itemId":9,"before":{"attractionId":42},
+                        "after":{"attractionId":43},"travelDate":"2026-12-20","visitOrder":2}]}
+                        """, """
+                        [{"type":"WEATHER_FORECAST","precipitationProbability":80},
+                         {"type":"ATTRACTION_DATABASE","resourceId":43}]
+                        """));
+        mvc.perform(get("/api/v1/ai/plan-suggestions/704").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applicable").value(false))
+                .andExpect(jsonPath("$.data.changes[0].before.attractionId").value(42))
+                .andExpect(jsonPath("$.data.changes[0].after.attractionId").value(43))
+                .andExpect(jsonPath("$.data.weatherEvidence.length()").value(1))
+                .andExpect(jsonPath("$.data.weatherEvidence[0].precipitationProbability").value(80))
+                .andExpect(jsonPath("$.data.proposedPlan.changes[0].itemId").value(9))
+                .andExpect(jsonPath("$.data.sources.length()").value(2));
+    }
+
+    @Test
     void createsPendingSuggestionFromSavedConditionsAndRejectsUnknownAttraction() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var time = java.time.Instant.EPOCH;

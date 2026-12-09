@@ -3583,7 +3583,7 @@
         ],
         "summary": "AI 일정 제안 상세 조회",
         "operationId": "ai_008",
-        "description": "권한: OWNER · 우선순위: P0 · 관련 저장소: ai_plan_suggestions",
+        "description": "본인 제안의 상세를 조회한다. 날씨 제안은 data.changes에 교체 전후 관광지, 날짜, 방문 순서를, data.weatherEvidence에 예보 근거를 반환한다. 이전 강수확률, 방문 시각, 교체 지점 간 직선거리는 저장된 경우 제공한다. 신규 계획 제안의 두 배열은 비어 있다.",
         "security": [
           {
             "bearerAuth": []

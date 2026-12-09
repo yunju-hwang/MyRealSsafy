@@ -222,16 +222,30 @@ public class AiPlanSuggestionService {
             throw new ApiException(HttpStatus.NOT_FOUND, "AI_SUGGESTION_NOT_FOUND", "AI 일정 제안을 찾을 수 없습니다.");
         }
         JsonNode proposal = json.readTree(row.proposedPlan());
+        JsonNode sources = row.sources() == null ? json.createArrayNode() : json.readTree(row.sources());
+        var storedChanges = proposal.path("changes");
+        List<JsonNode> changes = new ArrayList<>();
+        List<JsonNode> weatherEvidence = new ArrayList<>();
+        if ("WEATHER_CHANGE".equals(row.suggestionType())) {
+            if (storedChanges.isArray()) storedChanges.forEach(changes::add);
+            if (sources.isArray()) {
+                for (var source : sources) {
+                    if ("WEATHER_FORECAST".equals(source.path("type").asString())) weatherEvidence.add(source);
+                }
+            }
+        }
+        // 제안 당시 저장한 값을 사용해 이후 원본 일정이 수정돼도 비교 화면의 근거를 유지한다.
         return new Detail(row.suggestionId(), row.planId(), row.suggestionType(), row.triggerType(),
                 row.status(), row.reason(), row.createdAt(), row.expiresAt(), row.baseVersion(), row.applicable(),
-                proposal, row.sources() == null ? json.createArrayNode() : json.readTree(row.sources()));
+                proposal, sources, changes, weatherEvidence);
     }
 
     public record Page(List<Summary> content, int page, int size, long totalElements, long totalPages, boolean hasNext) {}
 
     public record Detail(long suggestionId, Long planId, String suggestionType, String triggerType,
                          String status, String reason, Instant createdAt, Instant expiresAt, Integer baseVersion,
-                         boolean applicable, JsonNode proposedPlan, JsonNode sources) {}
+                         boolean applicable, JsonNode proposedPlan, JsonNode sources,
+                         List<JsonNode> changes, List<JsonNode> weatherEvidence) {}
 
     private PlannerConditions loadConditions(long memberId, Long conversationId) {
         if (conversationId == null) return null;

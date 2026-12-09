@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.weather.WeatherMonitoringMapper.Target;
 import com.ssafy.myrealssafy.weather.WeatherMonitoringScheduler.Snapshot;
 import com.ssafy.myrealssafy.weather.WeatherSuggestionMapper.Candidate;
 import com.ssafy.myrealssafy.weather.WeatherSuggestionMapper.Pending;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -37,7 +38,7 @@ class WeatherSuggestionService {
         this.transactions = new TransactionTemplate(manager);
     }
 
-    void propose(Target target, Snapshot snapshot, boolean previousUnknown) {
+    void propose(Target target, Snapshot snapshot, BigDecimal previousProbability, boolean previousUnknown) {
         var context = mapper.findContext(target.planId(), target.itemId());
         if (context == null || context.attractionId() != target.attractionId()
                 || !context.travelDate().atTime(context.startTime() == null ? LocalTime.NOON : context.startTime())
@@ -55,16 +56,22 @@ class WeatherSuggestionService {
                 """), new UserMessage(json.writeValueAsString(Map.of("plan", context, "candidates", candidates,
                         "preferences", mapper.findPreferences(context.memberId()), "forecast", snapshot.forecast()))));
         var replacement = selectCandidate(candidates, response);
-        var change = Map.of("type", "REPLACE", "itemId", target.itemId(),
-                "before", Map.of("attractionId", context.attractionId(), "name", context.title()),
-                "after", Map.of("attractionId", replacement.attractionId(), "name", replacement.title()),
-                "travelDate", context.travelDate(), "visitOrder", context.visitOrder());
+        var change = json.createObjectNode().put("type", "REPLACE").put("itemId", target.itemId())
+                .put("travelDate", context.travelDate().toString()).put("visitOrder", context.visitOrder())
+                .put("replacementDistanceMeters", Math.round(replacement.distanceMeters()));
+        if (context.startTime() != null) change.put("startTime", context.startTime().toString());
+        change.putObject("before").put("attractionId", context.attractionId()).put("name", context.title());
+        change.putObject("after").put("attractionId", replacement.attractionId()).put("name", replacement.title());
+
         var forecast = snapshot.forecast();
         String reason = "방문 예정 시간의 강수확률이 " + forecast.precipitationProbability().stripTrailingZeros().toPlainString()
                 + "%로 예상되어 인근 실내 관광지를 제안합니다.";
-        String sources = json.writeValueAsString(List.of(Map.of("type", "WEATHER_FORECAST",
-                "attractionId", target.attractionId(), "forecastAt", forecast.forecastAt(),
-                "precipitationProbability", forecast.precipitationProbability(), "fetchedAt", snapshot.fetchedAt())));
+        var evidence = json.createObjectNode().put("type", "WEATHER_FORECAST")
+                .put("attractionId", target.attractionId()).put("forecastAt", forecast.forecastAt().toString())
+                .put("precipitationProbability", forecast.precipitationProbability())
+                .put("fetchedAt", snapshot.fetchedAt().toString());
+        if (previousProbability != null) evidence.put("previousPrecipitationProbability", previousProbability);
+        String sources = json.writeValueAsString(List.of(evidence));
         var row = new Pending(context.memberId(), target.planId(), context.version(),
                 json.writeValueAsString(Map.of("changes", List.of(change))), reason, sources, key, snapshot.visitAt());
 
