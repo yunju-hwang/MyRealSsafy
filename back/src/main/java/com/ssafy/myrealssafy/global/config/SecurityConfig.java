@@ -83,11 +83,12 @@ public class SecurityConfig {
                 .matcher(HttpMethod.POST, "/api/v1/ai/plan-suggestions/{suggestionId}/approve");
         var rejectSuggestion = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/ai/plan-suggestions/{suggestionId}/reject");
+        var verifyVisit = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion))
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

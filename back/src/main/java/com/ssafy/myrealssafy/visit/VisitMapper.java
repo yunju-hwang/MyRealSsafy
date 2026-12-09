@@ -1,0 +1,121 @@
+package com.ssafy.myrealssafy.visit;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+interface VisitMapper {
+    @Select("SELECT member_id FROM members WHERE member_id = #{memberId} AND status = 'ACTIVE' FOR UPDATE")
+    Long lockActiveMember(long memberId);
+
+    @Select("""
+            SELECT request_hash, CAST(response_snapshot AS CHAR) AS response_json
+            FROM visit_records WHERE member_id = #{memberId} AND request_key = #{key}
+            """)
+    ExistingVisit findRequest(@Param("memberId") long memberId, @Param("key") String key);
+
+    @Select("SELECT latitude, longitude, type_id FROM attractions WHERE attraction_id = #{id} AND is_active = TRUE")
+    Attraction findAttraction(long id);
+
+    @Select("""
+            SELECT p.plan_id, p.member_id, p.version, i.attraction_id, i.status
+            FROM travel_plan_items i JOIN travel_days d ON d.day_id = i.day_id
+            JOIN travel_plans p ON p.plan_id = d.plan_id
+            WHERE i.item_id = #{itemId} AND p.deleted_at IS NULL
+            FOR UPDATE
+            """)
+    PlanItem lockPlanItem(long itemId);
+
+    @Select("SELECT EXISTS(SELECT 1 FROM visit_records WHERE member_id = #{memberId} AND attraction_id = #{attractionId})")
+    boolean hasVisit(@Param("memberId") long memberId, @Param("attractionId") long attractionId);
+
+    @Insert("""
+            INSERT INTO visit_records (member_id, attraction_id, item_id, distance_meters, accuracy_meters,
+                                       request_key, request_hash, visited_at)
+            VALUES (#{memberId}, #{attractionId}, #{itemId}, #{distance}, #{accuracy}, #{key}, #{hash}, #{visitedAt})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "visit_id")
+    int insertVisit(VisitInsert row);
+
+    @Update("UPDATE visit_records SET response_snapshot = #{snapshot} WHERE visit_id = #{visitId}")
+    int saveSnapshot(@Param("visitId") long visitId, @Param("snapshot") String snapshot);
+
+    @Update("UPDATE travel_plan_items SET status = 'VISITED' WHERE item_id = #{itemId} AND status = 'PLANNED'")
+    int markVisited(long itemId);
+
+    @Select("""
+            SELECT r.reward_id, o.object_id, o.name, o.image_url, o.width, o.height, o.is_active AS active
+            FROM attraction_rewards r JOIN island_objects o ON o.object_id = r.object_id
+            WHERE r.is_active = TRUE AND r.condition_type = 'FIRST_VISIT'
+                AND (r.attraction_id = #{attractionId} OR r.type_id = #{typeId})
+            ORDER BY (r.attraction_id IS NOT NULL) DESC LIMIT 1
+            """)
+    RewardRule findReward(@Param("attractionId") long attractionId, @Param("typeId") int typeId);
+
+    @Insert("INSERT INTO member_objects (member_id, object_id) VALUES (#{memberId}, #{objectId})")
+    @Options(useGeneratedKeys = true, keyProperty = "memberObjectId", keyColumn = "member_object_id")
+    int insertObject(RewardInsert row);
+
+    @Insert("""
+            INSERT INTO reward_histories (member_id, attraction_id, reward_id, visit_id, object_id,
+                                          member_object_id, idempotency_key)
+            VALUES (#{memberId}, #{attractionId}, #{rewardId}, #{visitId}, #{objectId}, #{memberObjectId}, #{key})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "rewardHistoryId", keyColumn = "reward_history_id")
+    int insertReward(RewardInsert row);
+
+    record ExistingVisit(String requestHash, String responseJson) {}
+    record Attraction(BigDecimal latitude, BigDecimal longitude, int typeId) {}
+    record PlanItem(long planId, long memberId, int version, long attractionId, String status) {}
+    record RewardRule(long rewardId, long objectId, String name, String imageUrl, int width, int height, boolean active) {}
+
+    class VisitInsert {
+        public Long id;
+        public final long memberId;
+        public final long attractionId;
+        public final Long itemId;
+        public final BigDecimal distance;
+        public final BigDecimal accuracy;
+        public final String key;
+        public final String hash;
+        public final Instant visitedAt;
+
+        VisitInsert(long memberId, long attractionId, Long itemId, BigDecimal distance, BigDecimal accuracy,
+                    String key, String hash, Instant visitedAt) {
+            this.memberId = memberId;
+            this.attractionId = attractionId;
+            this.itemId = itemId;
+            this.distance = distance;
+            this.accuracy = accuracy;
+            this.key = key;
+            this.hash = hash;
+            this.visitedAt = visitedAt;
+        }
+    }
+
+    class RewardInsert {
+        public Long memberObjectId;
+        public Long rewardHistoryId;
+        public final long memberId;
+        public final long attractionId;
+        public final long rewardId;
+        public final long visitId;
+        public final long objectId;
+        public final String key;
+
+        RewardInsert(long memberId, long attractionId, long rewardId, long visitId, long objectId) {
+            this.memberId = memberId;
+            this.attractionId = attractionId;
+            this.rewardId = rewardId;
+            this.visitId = visitId;
+            this.objectId = objectId;
+            this.key = "first-visit:" + memberId + ":" + attractionId;
+        }
+    }
+}
