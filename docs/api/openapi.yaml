@@ -3330,7 +3330,7 @@
         ],
         "summary": "AI 메시지 전송 및 동기 응답",
         "operationId": "ai_005",
-        "description": "플래너 대화에 자연어 메시지를 전송하고 누적 여행 조건과 추가 질문을 반환한다.",
+        "description": "플래너 대화에 자연어 메시지를 전송하고 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -3350,7 +3350,8 @@
         "x-api-id": "AI-005",
         "x-priority": "P0",
         "x-related-tables": [
-          "ai_messages"
+          "ai_messages",
+          "ai_plan_suggestions"
         ],
         "requestBody": {
           "required": true,
@@ -3404,6 +3405,7 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "410": { "description": "원본 일정 제안 만료" },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
           },
@@ -9202,6 +9204,12 @@
             "description": "사용자 메시지",
             "minLength": 1,
             "maxLength": 10000
+          },
+          "suggestionId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "자연어 일정 수정 시 원본 PENDING 제안 ID. 일반 대화 시 생략한다."
           }
         }
       },

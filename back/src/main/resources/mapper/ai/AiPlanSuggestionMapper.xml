@@ -83,6 +83,15 @@
         FOR UPDATE
     </select>
 
+    <select id="findRevisionSource" resultMap="decision">
+        SELECT plan_id, base_version, suggestion_type, status, proposed_plan,
+               COALESCE(expires_at &lt;= CURRENT_TIMESTAMP, FALSE) AS expired
+        FROM ai_plan_suggestions
+        WHERE suggestion_id = #{suggestionId} AND member_id = #{memberId}
+          AND conversation_id = #{conversationId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
     <update id="approve">
         UPDATE ai_plan_suggestions
         SET status = 'APPROVED', plan_id = #{planId}, applied_version = #{version}, approved_at = #{at}

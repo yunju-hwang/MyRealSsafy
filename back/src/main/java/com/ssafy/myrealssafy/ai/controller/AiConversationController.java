@@ -7,6 +7,7 @@ import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.service.AiConversationService;
 import com.ssafy.myrealssafy.ai.service.AiPlannerMessageService;
+import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import jakarta.validation.Valid;
@@ -34,9 +35,13 @@ public class AiConversationController {
 
     private final AiPlannerMessageService messages;
 
-    public AiConversationController(AiConversationService conversations, AiPlannerMessageService messages) {
+    private final AiPlanSuggestionService suggestions;
+
+    public AiConversationController(AiConversationService conversations, AiPlannerMessageService messages,
+            AiPlanSuggestionService suggestions) {
         this.conversations = conversations;
         this.messages = messages;
+        this.suggestions = suggestions;
     }
 
     @PostMapping
@@ -64,12 +69,16 @@ public class AiConversationController {
     }
 
     @PostMapping("/{conversationId}/messages")
-    public ResponseEntity<ApiResponse<AiPlannerMessageService.Reply>> send(
+    public ResponseEntity<ApiResponse<?>> send(
             @AuthenticationPrincipal AccessSession session, @PathVariable("conversationId") @Positive long conversationId,
             @Valid @RequestBody MessageRequest request) {
+        if (request.suggestionId() != null) {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 일정 수정 제안 완료",
+                    suggestions.revise(session.memberId(), conversationId, request.suggestionId(), request.message())));
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료",
                 messages.send(session.memberId(), conversationId, request.message())));
     }
 
-    public record MessageRequest(@NotBlank @Size(max = 10000) String message) {}
+    public record MessageRequest(@NotBlank @Size(max = 10000) String message, @Positive Long suggestionId) {}
 }
