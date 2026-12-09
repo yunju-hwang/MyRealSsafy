@@ -84,6 +84,15 @@
         FOR UPDATE
     </select>
 
+    <update id="detachSuggestions">
+        UPDATE ai_plan_suggestions SET conversation_id = NULL
+        WHERE member_id = #{memberId} AND conversation_id = #{conversationId}
+    </update>
+
+    <delete id="deleteOwned">
+        DELETE FROM ai_conversations WHERE member_id = #{memberId} AND conversation_id = #{conversationId}
+    </delete>
+
     <resultMap id="savedConditions" type="com.ssafy.myrealssafy.ai.mapper.AiConversationMapper$SavedConditions">
         <constructor>
             <idArg column="message_id" javaType="_long"/>
