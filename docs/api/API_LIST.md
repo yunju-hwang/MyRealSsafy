@@ -144,6 +144,8 @@
 | ADM-012 | Admin | POST | `/admin/notices` | 공지사항 등록 | ADMIN | P1 | notices |
 | ADM-013 | Admin | PATCH | `/admin/notices/{noticeId}` | 공지사항 수정 | ADMIN | P1 | notices |
 | ADM-014 | Admin | DELETE | `/admin/notices/{noticeId}` | 공지사항 삭제 | ADMIN | P1 | notices |
+| ADM-015 | Admin | GET | `/admin/visits` | 방문 인증 이력 조회 | ADMIN | P2 | visit_records, reward_histories |
+| ADM-016 | Admin | GET | `/admin/reward-histories` | 보상 지급 이력 조회 | ADMIN | P2 | reward_histories, island_objects |
 | EXT-001 | External | GET | `/external/weather` | 좌표·일자 기반 날씨 조회 | USER | P1 | external weather API, Redis cache |
 | EXT-002 | External | POST | `/external/routes` | 관광지 간 경로 조회 | USER | P1 | external route API, Redis cache |
 
