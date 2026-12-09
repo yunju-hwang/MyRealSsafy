@@ -577,6 +577,33 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper aiSuggestions;
 
     @Test
+    void listsAndReadsOnlyOwnedSuggestions() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var filter = new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Filter(null,
+                com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Status.PENDING, null, null);
+        var now = java.time.Instant.EPOCH;
+        when(aiSuggestions.countOwned(101, filter)).thenReturn(1L);
+        when(aiSuggestions.listOwned(101, filter, true, 20, 0)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Summary(
+                        701, null, "CREATE", "USER", "PENDING", null, now, null)));
+        when(aiSuggestions.findOwned(101, 701)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DetailRow(
+                        701, null, "CREATE", "USER", "PENDING", null, now, null, null, true, """
+                        {"title":"부산 여행"}
+                        """, null));
+
+        mvc.perform(get("/api/v1/ai/plan-suggestions")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/ai/plan-suggestions").header("Authorization", bearer).param("status", "PENDING"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].suggestionId").value(701))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(get("/api/v1/ai/plan-suggestions/701").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.applicable").value(true))
+                .andExpect(jsonPath("$.data.proposedPlan.title").value("부산 여행"));
+        mvc.perform(get("/api/v1/ai/plan-suggestions/702").header("Authorization", bearer))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AI_SUGGESTION_NOT_FOUND"));
+    }
+
+    @Test
     void createsPendingSuggestionFromSavedConditionsAndRejectsUnknownAttraction() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var time = java.time.Instant.EPOCH;

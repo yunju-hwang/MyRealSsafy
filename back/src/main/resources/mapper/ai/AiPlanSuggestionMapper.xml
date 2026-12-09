@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper">
+    <resultMap id="summary" type="com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper$Summary">
+        <constructor>
+            <arg column="suggestion_id" javaType="_long"/>
+            <arg column="plan_id" javaType="long"/>
+            <arg column="suggestion_type" javaType="string"/>
+            <arg column="trigger_type" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="reason" javaType="string"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="expires_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="detail" type="com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper$DetailRow">
+        <constructor>
+            <arg column="suggestion_id" javaType="_long"/>
+            <arg column="plan_id" javaType="long"/>
+            <arg column="suggestion_type" javaType="string"/>
+            <arg column="trigger_type" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="reason" javaType="string"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="expires_at" javaType="java.time.Instant"/>
+            <arg column="base_version" javaType="Integer"/>
+            <arg column="applicable" javaType="_boolean"/>
+            <arg column="proposed_plan" javaType="string"/>
+            <arg column="sources" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        s.suggestion_id, s.plan_id, s.suggestion_type, s.trigger_type, s.status, s.reason, s.created_at, s.expires_at
+    </sql>
+
+    <sql id="ownedFilter">
+        FROM ai_plan_suggestions s WHERE s.member_id = #{memberId}
+        <if test="filter.planId != null">AND s.plan_id = #{filter.planId}</if>
+        <if test="filter.status != null">AND s.status = #{filter.status}</if>
+        <if test="filter.triggerType != null">AND s.trigger_type = #{filter.triggerType}</if>
+        <if test="filter.suggestionType != null">AND s.suggestion_type = #{filter.suggestionType}</if>
+    </sql>
+
+    <select id="countOwned" resultType="long">
+        SELECT COUNT(*) <include refid="ownedFilter"/>
+    </select>
+
+    <select id="listOwned" resultMap="summary">
+        SELECT <include refid="columns"/> <include refid="ownedFilter"/>
+        ORDER BY s.created_at <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>,
+                 s.suggestion_id <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findOwned" resultMap="detail">
+        SELECT <include refid="columns"/>, s.base_version,
+               CASE WHEN s.status = 'PENDING' AND (s.expires_at IS NULL OR s.expires_at &gt; CURRENT_TIMESTAMP)
+                   AND ((s.suggestion_type = 'CREATE' AND s.plan_id IS NULL)
+                       OR (p.plan_id IS NOT NULL AND p.deleted_at IS NULL AND p.version = s.base_version))
+                    THEN TRUE ELSE FALSE END AS applicable,
+               s.proposed_plan, s.sources
+        FROM ai_plan_suggestions s
+        LEFT JOIN travel_plans p ON p.plan_id = s.plan_id AND p.member_id = s.member_id
+        WHERE s.suggestion_id = #{suggestionId} AND s.member_id = #{memberId}
+    </select>
+</mapper>

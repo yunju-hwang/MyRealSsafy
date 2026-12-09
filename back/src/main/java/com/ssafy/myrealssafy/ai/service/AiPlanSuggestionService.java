@@ -5,6 +5,8 @@ import com.ssafy.myrealssafy.ai.dto.PlannerConditions;
 import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper;
 import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper;
 import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.PendingSuggestion;
+import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Filter;
+import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Summary;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService.Recommendation;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,6 +28,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -93,6 +97,38 @@ public class AiPlanSuggestionService {
         }
         return new Result(row.suggestionId, null, "USER", "PENDING", null, REASON, proposal, sources);
     }
+
+    @Transactional(readOnly = true)
+    public Page list(long memberId, Filter filter, int page, int size, String sort) {
+        boolean descending = switch (sort) {
+            case "createdAt,desc" -> true;
+            case "createdAt,asc" -> false;
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 제안 정렬 방식입니다.");
+        };
+        long total = suggestions.countOwned(memberId, filter);
+        long offset = (long) page * size;
+        List<Summary> content = offset < total
+                ? suggestions.listOwned(memberId, filter, descending, size, offset) : List.of();
+        long pages = total / size + (total % size == 0 ? 0 : 1);
+        return new Page(content, page, size, total, pages, (long) page + 1 < pages);
+    }
+
+    public Detail detail(long memberId, long suggestionId) {
+        var row = suggestions.findOwned(memberId, suggestionId);
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_SUGGESTION_NOT_FOUND", "AI 일정 제안을 찾을 수 없습니다.");
+        }
+        JsonNode proposal = json.readTree(row.proposedPlan());
+        return new Detail(row.suggestionId(), row.planId(), row.suggestionType(), row.triggerType(),
+                row.status(), row.reason(), row.createdAt(), row.expiresAt(), row.baseVersion(), row.applicable(),
+                proposal, row.sources() == null ? json.createArrayNode() : json.readTree(row.sources()));
+    }
+
+    public record Page(List<Summary> content, int page, int size, long totalElements, long totalPages, boolean hasNext) {}
+
+    public record Detail(long suggestionId, Long planId, String suggestionType, String triggerType,
+                         String status, String reason, Instant createdAt, Instant expiresAt, Integer baseVersion,
+                         boolean applicable, JsonNode proposedPlan, JsonNode sources) {}
 
     private PlannerConditions loadConditions(long memberId, Long conversationId) {
         if (conversationId == null) return null;
