@@ -3798,17 +3798,6 @@
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/PageParam"
-          },
-          {
-            "$ref": "#/components/parameters/SizeParam"
-          },
-          {
-            "$ref": "#/components/parameters/SortParam"
-          }
-        ],
         "x-api-id": "VST-001",
         "x-priority": "P0",
         "x-related-tables": [
@@ -3828,6 +3817,7 @@
           }
         },
         "responses": {
+          "200": { "description": "동일 요청 재시도. 저장된 인증 결과 반환" },
           "201": {
             "description": "성공",
             "content": {
@@ -9286,6 +9276,7 @@
           "latitude",
           "longitude",
           "accuracy",
+          "measuredAt",
           "requestKey"
         ],
         "properties": {
@@ -9294,7 +9285,7 @@
             "format": "int64",
             "description": "관광지 ID"
           },
-          "itemId": {
+          "planItemId": {
             "type": "integer",
             "format": "int64",
             "description": "여행 일정 항목 ID",
@@ -9318,13 +9309,21 @@
             "type": "number",
             "format": "double",
             "description": "GPS 정확도(m)",
-            "minimum": 0
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 100
+          },
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "최근 60초 내 위치 측정 시각. 미래 시각은 허용하지 않는다."
           },
           "requestKey": {
             "type": "string",
             "description": "멱등 요청 키",
             "minLength": 8,
-            "maxLength": 100
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
           }
         }
       },
@@ -9349,10 +9348,10 @@
             "format": "int64",
             "description": "관광지 ID"
           },
-          "attractionName": {
-            "type": "string",
-            "description": "관광지명"
-          },
+          "planItemId": { "type": "integer", "format": "int64", "nullable": true },
+          "accuracy": { "type": "number" },
+          "planVersion": { "type": "integer", "nullable": true },
+          "recordWritable": { "type": "boolean" },
           "distanceMeters": {
             "type": "number",
             "format": "double",
@@ -9368,7 +9367,16 @@
           },
           "reward": {
             "nullable": true,
-            "$ref": "#/components/schemas/RewardObject"
+            "type": "object",
+            "properties": {
+              "rewardHistoryId": { "type": "integer", "format": "int64" },
+              "memberObjectId": { "type": "integer", "format": "int64" },
+              "objectId": { "type": "integer", "format": "int64" },
+              "name": { "type": "string" },
+              "imageUrl": { "type": "string" },
+              "width": { "type": "integer" },
+              "height": { "type": "integer" }
+            }
           },
           "visitedAt": {
             "type": "string",

@@ -271,6 +271,8 @@ CREATE TABLE visit_records (
     distance_meters DECIMAL(10,2) NOT NULL,
     accuracy_meters DECIMAL(10,2) NOT NULL,
     request_key VARCHAR(100) NOT NULL,
+    request_hash CHAR(64),
+    response_snapshot JSON,
     visited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (visit_id),
     CONSTRAINT uq_visit_records_1 UNIQUE (member_id,request_key),
