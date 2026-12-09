@@ -61,6 +61,8 @@
 | `AI_CONVERSATION_CHANGED` | 409 | 다른 플래너 메시지가 먼저 저장됨 |
 | `AI_CONVERSATION_TYPE_UNSUPPORTED` | 422 | 조건 수집은 플래너 대화에서만 지원 |
 | `INVALID_PLANNER_CONDITIONS` | 422 | 여행 조건 값 오류 |
+| `AI_INSUFFICIENT_ATTRACTIONS` | 422 | 여행 날짜별 관광지 후보 부족 |
+| `AI_SUGGESTION_TYPE_UNSUPPORTED` | 422 | 새 일정 제안만 지원 |
 | `AI_SUGGESTION_NOT_FOUND` | 404 | AI 제안 없음 |
 | `AI_SUGGESTION_NOT_PENDING` | 409 | 대기 상태가 아닌 AI 제안 |
 | `AI_SUGGESTION_EXPIRED` | 410 | AI 제안 만료 |

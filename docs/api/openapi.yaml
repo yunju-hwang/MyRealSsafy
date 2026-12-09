@@ -3429,34 +3429,6 @@
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/PageParam"
-          },
-          {
-            "$ref": "#/components/parameters/SizeParam"
-          },
-          {
-            "$ref": "#/components/parameters/SortParam"
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "planId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
         "x-api-id": "AI-006",
         "x-priority": "P0",
         "x-related-tables": [
@@ -3501,6 +3473,9 @@
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
           },
+          "502": { "description": "모델 호출 실패 또는 유효하지 않은 일정" },
+          "503": { "description": "AI 모델 미설정" },
+          "504": { "description": "AI 모델 응답 시간 초과" },
           "500": {
             "$ref": "#/components/responses/InternalError"
           }
@@ -9227,41 +9202,54 @@
       },
       "AiSuggestionCreateRequest": {
         "type": "object",
-        "required": [
-          "suggestionType",
-          "prompt"
-        ],
+        "description": "새 여행 일정 제안을 만든다. 요청 값은 PLANNER 대화에 저장된 조건보다 우선한다. 대화 조건과 합쳐 지역·시작일·종료일·인원이 필요하며 최대 7일이다. planId는 생략하거나 null로 보낸다.",
         "properties": {
           "conversationId": {
             "type": "integer",
             "format": "int64",
-            "description": "AI 대화 ID",
-            "nullable": true
+            "minimum": 1
           },
           "planId": {
             "type": "integer",
             "format": "int64",
-            "description": "수정 대상 계획 ID",
             "nullable": true
           },
-          "suggestionType": {
-            "type": "string",
-            "enum": [
-              "CREATE",
-              "MODIFY",
-              "WEATHER_CHANGE",
-              "ROUTE_CHANGE"
-            ]
+          "regionId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
           },
-          "prompt": {
+          "startDate": {
             "type": "string",
-            "description": "요청 내용",
-            "minLength": 1,
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "travelerCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "budget": {
+            "type": "number",
+            "minimum": 0
+          },
+          "transportType": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "preferences": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "message": {
+            "type": "string",
             "maxLength": 10000
-          },
-          "constraints": {
-            "type": "object",
-            "additionalProperties": true
           }
         }
       },
