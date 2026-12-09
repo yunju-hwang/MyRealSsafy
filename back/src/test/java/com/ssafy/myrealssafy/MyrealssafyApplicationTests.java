@@ -574,6 +574,50 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.ai.mapper.AiConversationMapper aiConversations;
 
     @MockitoBean
+    private com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper aiSuggestions;
+
+    @Test
+    void createsPendingSuggestionFromSavedConditionsAndRejectsUnknownAttraction() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var time = java.time.Instant.EPOCH;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501,
+                        com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.PLANNER, null, time, time));
+        when(aiConversations.findLatestConditions(501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.SavedConditions(601, """
+                        {"regionId":26,"startDate":"2026-12-20","endDate":"2026-12-20","travelerCount":2}
+                        """));
+        when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.Region(26, null, "26", "부산", 1)));
+        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 30)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.RecommendationRow(42, "관광지", 12, null,
+                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, 0, 0)));
+        when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
+                .thenReturn("[[42]]", "[[999]]");
+        when(aiSuggestions.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.PendingSuggestion row = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(101, row.memberId);
+            row.suggestionId = 701L;
+            return 1;
+        });
+        String request = """
+                {"conversationId":501,"travelerCount":3}
+                """;
+        mvc.perform(post("/api/v1/ai/plan-suggestions").header("Authorization", bearer)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.suggestionId").value(701))
+                .andExpect(jsonPath("$.data.triggerType").value("USER"))
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.proposedPlan.travelerCount").value(3))
+                .andExpect(jsonPath("$.data.proposedPlan.days[0].items[0].attractionId").value(42));
+        mvc.perform(post("/api/v1/ai/plan-suggestions").header("Authorization", bearer)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("AI_RESPONSE_INVALID"));
+        org.mockito.Mockito.verify(aiSuggestions).insert(org.mockito.ArgumentMatchers.any());
+    }
+
+    @MockitoBean
     private org.springframework.ai.chat.model.ChatModel plannerModel;
 
     @Test

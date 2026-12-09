@@ -84,7 +84,7 @@ public class AiPlannerMessageService {
                 conditions, savedPreferences, List.copyOf(missing.keySet()), questions, questions.isEmpty());
     }
 
-    private static void validate(PlannerConditions conditions, List<AttractionCatalogMapper.Region> regions) {
+    static void validate(PlannerConditions conditions, List<AttractionCatalogMapper.Region> regions) {
         if (conditions.regionId() != null && regions.stream().noneMatch(region -> region.regionId() == conditions.regionId())) {
             throw new ApiException(HttpStatus.NOT_FOUND, "REGION_NOT_FOUND", "여행 지역을 찾을 수 없습니다.");
         }

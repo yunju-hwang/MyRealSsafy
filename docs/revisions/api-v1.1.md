@@ -1235,11 +1235,7 @@ POST /api/v1/ai/plan-suggestions
 }
 ```
 
-기존 여행 계획을 수정하는 경우 planId와 expectedVersion을 전달한다.
-
-신규 일정 생성의 경우 planId는 NULL로 관리하거나 생략한다.
-
-신규 제안의 plan_id NULL 허용 여부는 기존 DDL과 대조한다.
+새 제안은 `planId`를 생략하거나 null로 보낸다. 로그인 회원의 PLANNER 대화 조건을 재사용할 수 있고, 요청에서 보낸 값이 우선한다. 합쳐진 조건에는 지역·시작일·종료일·인원이 있어야 한다. 초기 생성 범위는 1~7일, 하루 1~3곳이다. 방문 시각과 날씨는 후속 기능에서 다룬다.
 
 #### Response Data
 
@@ -1247,7 +1243,7 @@ POST /api/v1/ai/plan-suggestions
 {
   "suggestionId": 701,
   "planId": null,
-  "triggerType": "USER_REQUEST",
+  "triggerType": "USER",
   "status": "PENDING",
   "baseVersion": null,
   "reason": "사용자의 여행 조건을 반영한 일정입니다.",
@@ -1262,9 +1258,8 @@ POST /api/v1/ai/plan-suggestions
         "items": [
           {
             "attractionId": 101,
-            "visitOrder": 1,
-            "startTime": "12:00:00",
-            "endTime": "13:00:00"
+            "name": "관광지 이름",
+            "visitOrder": 1
           }
         ]
       }
