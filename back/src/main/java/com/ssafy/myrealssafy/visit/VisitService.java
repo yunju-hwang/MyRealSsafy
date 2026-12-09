@@ -38,6 +38,23 @@ public class VisitService {
     }
 
     @Transactional(readOnly = true)
+    public RewardPreview rewardPreview(long memberId, long attractionId) {
+        var attraction = mapper.findAttraction(attractionId);
+        if (attraction == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "관광지를 찾을 수 없습니다.");
+        }
+        boolean firstVisit = !mapper.hasVisit(memberId, attractionId);
+        // 지급에 쓰는 규칙과 조회 조건을 공유하고, 방문 인증 시점에 지급 가능 여부를 다시 판단한다.
+        var rule = mapper.previewReward(attractionId, attraction.typeId());
+        var reward = rule == null ? null : new PreviewObject(rule.objectId(), rule.name(), rule.imageUrl());
+        return new RewardPreview(attractionId, firstVisit, firstVisit && reward != null, reward);
+    }
+
+    public record RewardPreview(long attractionId, boolean firstVisit, boolean rewardAvailable, PreviewObject reward) {}
+
+    public record PreviewObject(long objectId, String name, String imageUrl) {}
+
+    @Transactional(readOnly = true)
     public Statistics statistics(long memberId) {
         // Mapper에서 재방문을 관광지 한 행으로 묶고, 그 횟수를 합산해 전체 방문 수를 구한다.
         var markers = mapper.findMapMarkers(memberId);

@@ -18,6 +18,35 @@ class VisitServiceTests {
     private final VisitService service = new VisitService(mapper, plans, new JsonMapper(), mock(com.ssafy.myrealssafy.notification.NotificationMapper.class));
 
     @Test
+    void previewsRewardForFirstVisitAndShowsCandidateWithoutEligibilityOnRepeatVisit() {
+        when(mapper.findAttraction(101)).thenReturn(new VisitMapper.Attraction(BigDecimal.ZERO, BigDecimal.ZERO, 12));
+        when(mapper.hasVisit(7, 101)).thenReturn(false, true);
+        when(mapper.previewReward(101, 12)).thenReturn(new VisitMapper.RewardRule(2, 3, "조개", "/shell.png", 1, 1, true));
+
+        var first = service.rewardPreview(7, 101);
+        assertTrue(first.firstVisit());
+        assertTrue(first.rewardAvailable());
+        assertEquals(3, first.reward().objectId());
+
+        var repeat = service.rewardPreview(7, 101);
+        assertFalse(repeat.firstVisit());
+        assertFalse(repeat.rewardAvailable());
+        assertEquals(first.reward(), repeat.reward());
+    }
+
+    @Test
+    void previewsFirstVisitWithoutARewardRule() {
+        when(mapper.findAttraction(101)).thenReturn(new VisitMapper.Attraction(BigDecimal.ZERO, BigDecimal.ZERO, 12));
+        assertEquals(new VisitService.RewardPreview(101, true, false, null), service.rewardPreview(7, 101));
+    }
+
+    @Test
+    void returnsNotFoundWhenAttractionCannotBeVisited() {
+        assertThrows(ApiException.class, () -> service.rewardPreview(7, 101));
+        verify(mapper, never()).hasVisit(7, 101);
+    }
+
+    @Test
     void countsRevisitsWithoutDuplicatingAttractionsOrRegions() {
         var now = Instant.parse("2026-12-09T00:00:00Z");
         var markers = List.of(

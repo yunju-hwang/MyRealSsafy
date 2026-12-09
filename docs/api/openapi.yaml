@@ -4196,7 +4196,7 @@
         ],
         "summary": "관광지 보상 미리보기",
         "operationId": "rwd_002",
-        "description": "권한: USER · 우선순위: P1 · 관련 저장소: attraction_rewards, island_objects",
+        "description": "로그인 회원의 첫 방문 여부와 보상 후보를 조회한다. 활성 보상이 없으면 reward는 null이며, 실제 지급은 GPS 방문 인증 시 결정한다.",
         "security": [
           {
             "bearerAuth": []
@@ -4225,7 +4225,46 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "attractionId": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "firstVisit": {
+                          "type": "boolean"
+                        },
+                        "rewardAvailable": {
+                          "type": "boolean"
+                        },
+                        "reward": {
+                          "type": "object",
+                          "properties": {
+                            "objectId": {
+                              "type": "integer",
+                              "format": "int64"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "imageUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "nullable": true
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

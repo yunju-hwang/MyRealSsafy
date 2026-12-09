@@ -50,14 +50,19 @@ interface VisitMapper {
     @Update("UPDATE travel_plan_items SET status = 'VISITED' WHERE item_id = #{itemId} AND status = 'PLANNED'")
     int markVisited(long itemId);
 
-    @Select("""
+    String REWARD_RULE = """
             SELECT r.reward_id, o.object_id, o.name, o.image_url, o.width, o.height, o.is_active AS active
             FROM attraction_rewards r JOIN island_objects o ON o.object_id = r.object_id
             WHERE r.is_active = TRUE AND o.is_active = TRUE AND r.condition_type = 'FIRST_VISIT'
                 AND (r.attraction_id = #{attractionId} OR r.type_id = #{typeId})
-            ORDER BY (r.attraction_id IS NOT NULL) DESC LIMIT 1 FOR SHARE
-            """)
+            ORDER BY (r.attraction_id IS NOT NULL) DESC LIMIT 1
+            """;
+
+    @Select(REWARD_RULE + " FOR SHARE")
     RewardRule findReward(@Param("attractionId") long attractionId, @Param("typeId") int typeId);
+
+    @Select(REWARD_RULE)
+    RewardRule previewReward(@Param("attractionId") long attractionId, @Param("typeId") int typeId);
 
     @Insert("INSERT INTO member_objects (member_id, object_id) VALUES (#{memberId}, #{objectId})")
     @Options(useGeneratedKeys = true, keyProperty = "memberObjectId", keyColumn = "member_object_id")
