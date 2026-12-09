@@ -53,8 +53,18 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <select id="findVisibleMessages" resultMap="message">
-        SELECT m.message_id, m.role, m.content, m.created_at
+    <resultMap id="historyRow" type="com.ssafy.myrealssafy.ai.mapper.AiConversationMapper$HistoryRow">
+        <constructor>
+            <idArg column="message_id" javaType="_long"/>
+            <arg column="role" javaType="string"/>
+            <arg column="content" javaType="string"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="sources" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findVisibleMessages" resultMap="historyRow">
+        SELECT m.message_id, m.role, m.content, m.created_at, m.sources
         FROM ai_messages m JOIN ai_conversations c ON c.conversation_id = m.conversation_id
         WHERE c.member_id = #{memberId} AND c.conversation_id = #{conversationId}
           AND m.role IN ('USER', 'ASSISTANT')

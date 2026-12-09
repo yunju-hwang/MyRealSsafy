@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.ai.dto.AiConversationView.Create;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Message;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
+import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -19,7 +20,7 @@ public interface AiConversationMapper {
     List<Summary> listOwned(@Param("memberId") long memberId, @Param("type") Type type,
             @Param("descending") boolean descending, @Param("size") int size, @Param("offset") long offset);
 
-    List<Message> findVisibleMessages(@Param("memberId") long memberId,
+    List<HistoryRow> findVisibleMessages(@Param("memberId") long memberId,
                                       @Param("conversationId") long conversationId);
 
     List<Message> findRecentVisibleMessages(@Param("memberId") long memberId,
@@ -32,6 +33,8 @@ public interface AiConversationMapper {
     int insertMessage(InsertMessage message);
 
     void touch(@Param("conversationId") long conversationId);
+
+    record HistoryRow(long messageId, String role, String content, Instant createdAt, String metadata) {}
 
     record SavedConditions(long messageId, String conditionsJson) {}
 
