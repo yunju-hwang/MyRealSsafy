@@ -1154,7 +1154,9 @@ POST /api/v1/ai/conversations/{conversationId}/messages
 }
 ```
 
-#### Response Data
+#### CHATBOT 응답
+
+로그인 회원은 자신이 생성한 CHATBOT 대화에 `message`를 보낸다.
 
 ```json
 {
@@ -1162,35 +1164,17 @@ POST /api/v1/ai/conversations/{conversationId}/messages
   "conversationType": "CHATBOT",
   "messageId": 602,
   "role": "ASSISTANT",
-  "content": "부산의 실내 관광지를 추천해 드립니다.",
-  "recommendedAttractions": [
-    {
-      "attractionId": 101,
-      "name": "실내 관광지",
-      "environmentType": "INDOOR"
-    }
-  ],
-  "sources": [
-    {
-      "type": "ATTRACTION_DATABASE",
-      "resourceId": 101,
-      "title": "관광지 상세 정보"
-    }
-  ],
-  "actions": [
-    {
-      "type": "OPEN_ATTRACTION",
-      "resourceId": 101
-    }
-  ]
+  "content": "비 오는 날에는 실내 전시관이나 박물관을 고려해보세요."
 }
 ```
+
+최근 메시지 최대 6개를 문맥에 포함한다. 응답 생성이 성공하면 질문과 답변을 함께 저장한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용하며, 초과 시 `429 RATE_LIMIT_EXCEEDED`를 반환한다. 관광지 DB, 실시간 날씨, 추천 출처 제공은 Tool 연동 단계에서 추가한다.
 
 #### 플래너 조건 수집
 
 PLANNER 응답의 `conditions`에는 여러 메시지에서 수집한 지역 ID, 시작일, 종료일, 인원, 예산, 이동수단, 취향이 누적된다. 지역·시작일·종료일·인원이 모두 있으면 `ready=true`를 반환한다. 조건이 부족하면 `missingFields`와 `questions`가 채워진다. 요청에 취향이 없으면 `savedPreferences`에 회원의 저장된 취향을 제공한다.
 
-일반 메시지로는 여행 조건을 수집한다. 챗봇 응답은 별도 구현 단계로 다룬다.
+일반 메시지로는 여행 조건을 수집한다.
 
 #### 승인 전 일정 수정
 

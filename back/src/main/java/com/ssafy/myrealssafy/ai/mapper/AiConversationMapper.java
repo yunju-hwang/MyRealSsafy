@@ -22,6 +22,9 @@ public interface AiConversationMapper {
     List<Message> findVisibleMessages(@Param("memberId") long memberId,
                                       @Param("conversationId") long conversationId);
 
+    List<Message> findRecentVisibleMessages(@Param("memberId") long memberId,
+            @Param("conversationId") long conversationId, @Param("limit") int limit);
+
     Long lockOwned(@Param("memberId") long memberId, @Param("conversationId") long conversationId);
 
     SavedConditions findLatestConditions(@Param("conversationId") long conversationId);

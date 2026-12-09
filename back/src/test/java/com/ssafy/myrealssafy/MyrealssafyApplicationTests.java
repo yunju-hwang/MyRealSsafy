@@ -817,6 +817,47 @@ class MyrealssafyApplicationTests {
     private org.springframework.ai.chat.model.ChatModel plannerModel;
 
     @Test
+    void answersOwnedChatbotAndLimitsRepeatedRequests() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.EPOCH;
+        var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, null, now, now));
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
+        var priorAnswer = new com.ssafy.myrealssafy.ai.dto.AiConversationView.Message(
+                600, "ASSISTANT", "부산 여행을 이야기하고 있어요.", now);
+        when(aiConversations.findRecentVisibleMessages(101, 501, 6)).thenReturn(java.util.List.of(priorAnswer));
+        when(aiConversations.findRecentVisibleMessages(101, 501, 1)).thenReturn(java.util.List.of(priorAnswer));
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L, 11L);
+        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.messages.Message[].class)))
+                .thenReturn("우산과 방수 신발을 챙겨보세요.");
+        var ids = new java.util.concurrent.atomic.AtomicLong(600);
+        when(aiConversations.insertMessage(ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage row = invocation.getArgument(0);
+            row.setMessageId(ids.incrementAndGet());
+            return 1;
+        });
+
+        String path = "/api/v1/ai/conversations/501/messages";
+        String request = """
+                {"message":"비 오는 날 여행 준비물 알려줘."}
+                """;
+        mvc.perform(post(path).contentType("application/json").content(request)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/ai/conversations/999/messages").header("Authorization", bearer)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.conversationType").value("CHATBOT"))
+                .andExpect(jsonPath("$.data.messageId").value(602))
+                .andExpect(jsonPath("$.data.content").value("우산과 방수 신발을 챙겨보세요."));
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+        org.mockito.Mockito.verify(plannerModel).call(ArgumentMatchers.any(org.springframework.ai.chat.messages.Message[].class));
+        org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.times(2)).insertMessage(ArgumentMatchers.any());
+    }
+
+    @Test
     void accumulatesPlannerConditionsAndAsksForMissingFields() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var now = java.time.Instant.parse("2026-12-08T00:00:00Z");

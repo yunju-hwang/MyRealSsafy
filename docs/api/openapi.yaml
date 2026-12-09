@@ -3330,7 +3330,7 @@
         ],
         "summary": "AI 메시지 전송 및 동기 응답",
         "operationId": "ai_005",
-        "description": "플래너 대화에 자연어 메시지를 전송하고 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
+        "description": "CHATBOT 대화는 일반 여행 답변(content)을 반환하며, 회원당 첫 요청부터 60초 동안 최대 10회까지 허용한다. PLANNER 대화는 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -3409,11 +3409,12 @@
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
           },
+          "429": { "description": "챗봇 요청 제한 초과" },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
           "502": { "description": "외부 모델 호출 실패 또는 AI 응답 형식 오류" },
-          "503": { "description": "AI 모델 미설정" },
+          "503": { "description": "AI 모델 미설정 또는 챗봇 요청 제한 저장소 장애" },
           "504": { "description": "외부 모델 응답 시간 초과" }
         }
       }
