@@ -4807,7 +4807,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["createdAt,desc", "createdAt,asc"], "default": "createdAt,desc" }
           }
         ],
         "x-api-id": "REC-002",
@@ -4859,7 +4860,7 @@
         "summary": "여행 일기 상세 조회",
         "operationId": "rec_003",
         "description": "권한: PUBLIC · 우선순위: P1 · 관련 저장소: travel_records, travel_photos",
-        "security": [],
+        "security": [{}, { "bearerAuth": [] }],
         "parameters": [
           {
             "name": "recordId",
@@ -4945,7 +4946,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecordWriteRequest"
+                "$ref": "#/components/schemas/RecordPatchRequest"
               }
             }
           }
@@ -9672,53 +9673,27 @@
           }
         }
       },
-      "RecordWriteRequest": {
+      "RecordPatchRequest": {
         "type": "object",
-        "required": [
-          "title",
-          "content"
-        ],
+        "anyOf": [{ "required": ["title"] }, { "required": ["content"] }, { "required": ["visibility"] }],
         "properties": {
-          "title": {
-            "type": "string",
-            "description": "일기 제목",
-            "maxLength": 150
-          },
-          "content": {
-            "type": "string",
-            "description": "일기 내용",
-            "maxLength": 10000
-          },
-          "isPublic": {
-            "type": "boolean",
-            "description": "공개 여부"
-          },
-          "photoUrls": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "type": "string",
-              "description": "사진 URL",
-              "format": "uri"
-            }
-          }
+          "title": { "type": "string", "maxLength": 150 },
+          "content": { "type": "string", "maxLength": 10000 },
+          "visibility": { "type": "string", "enum": ["PRIVATE", "PUBLIC"] }
         }
+      },
+      "RecordWriteRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RecordPatchRequest" },
+          { "type": "object", "required": ["title", "content"] }
+        ]
       },
       "PhotoCreateRequest": {
         "type": "object",
-        "required": [
-          "imageUrl"
-        ],
+        "required": ["imageUrl"],
         "properties": {
-          "imageUrl": {
-            "type": "string",
-            "description": "사진 URL",
-            "format": "uri"
-          },
-          "displayOrder": {
-            "type": "integer",
-            "minimum": 0
-          }
+          "imageUrl": { "type": "string", "maxLength": 500, "description": "HTTP(S) URL 또는 /로 시작하는 서비스 내부 경로" },
+          "displayOrder": { "type": "integer", "minimum": 0, "default": 0 }
         }
       },
       "HotPlaceWriteRequest": {
