@@ -1164,11 +1164,17 @@ POST /api/v1/ai/conversations/{conversationId}/messages
   "conversationType": "CHATBOT",
   "messageId": 602,
   "role": "ASSISTANT",
-  "content": "비 오는 날에는 실내 전시관이나 박물관을 고려해보세요."
+  "content": "실내 박물관을 추천해요.",
+  "recommendedAttractions": [
+    {"attractionId": 42, "name": "실내 박물관", "address": "부산", "environmentType": "INDOOR"}
+  ],
+  "sources": [
+    {"type": "ATTRACTION_DATABASE", "resourceId": 42, "title": "실내 박물관"}
+  ]
 }
 ```
 
-최근 메시지 최대 6개를 문맥에 포함한다. 응답 생성이 성공하면 질문과 답변을 함께 저장한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용하며, 초과 시 `429 RATE_LIMIT_EXCEEDED`를 반환한다. 관광지 DB, 실시간 날씨, 추천 출처 제공은 Tool 연동 단계에서 추가한다.
+최근 메시지 최대 6개를 문맥에 포함한다. 응답 생성이 성공하면 질문과 답변을 함께 저장한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용하며, 초과 시 `429 RATE_LIMIT_EXCEEDED`를 반환한다. 관광지 검색은 활성 관광지 DB에서 최대 5개를 조회한다. `recommendedAttractions`와 `sources`에 DB 결과 및 출처를 반환하며, 조회 결과가 없으면 빈 배열이다. 실시간 날씨 도구는 후속 기능으로 다룬다.
 
 #### 플래너 조건 수집
 

@@ -1,6 +1,9 @@
 package com.ssafy.myrealssafy.ai.service;
 
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Message;
+import com.ssafy.myrealssafy.ai.service.ChatbotAttractionSearchTool.Attraction;
+import com.ssafy.myrealssafy.ai.service.ChatbotAttractionSearchTool.Query;
+import com.ssafy.myrealssafy.ai.service.ChatbotAttractionSearchTool.SearchResult;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper;
 import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage;
@@ -10,10 +13,15 @@ import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
@@ -23,6 +31,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class AiChatbotMessageService {
@@ -34,6 +43,9 @@ public class AiChatbotMessageService {
 
     private static final String INSTRUCTIONS = """
             한국어 여행 도우미로서 여행 준비와 일반 여행 질문에 간결하게 답한다.
+            구체적인 관광지 추천이나 검색 요청에는 searchAttractions를 사용한다.
+            도구 결과의 관광지만 추천하고 결과가 없거나 지역이 모호하면 조건을 물어본다.
+            관광지 정보는 도구 결과에 나온 범위로 설명한다.
             실시간 날씨, 영업시간, 가격, 교통 상황은 확인할 수 없으므로 확인한 것처럼 말하지 않는다.
             이 대화에는 일정 저장이나 수정 기능이 없다. 사용자가 요청하면 앱의 AI 여행 플래너로 안내한다.
             여행과 관련 없는 질문은 여행 질문으로 안내한다.
@@ -44,15 +56,21 @@ public class AiChatbotMessageService {
     private final StringRedisTemplate redis;
     private final String keyPrefix;
     private final TransactionTemplate transaction;
+    private final ChatbotAttractionSearchTool attractionSearch;
+    private final ToolCallingManager toolManager;
+    private final JsonMapper json;
 
     public AiChatbotMessageService(AiConversationMapper conversations, ObjectProvider<ChatModel> models,
             StringRedisTemplate redis, @Value("${app.auth.redis-key-prefix}") String keyPrefix,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager, ChatbotAttractionSearchTool attractionSearch, JsonMapper json) {
         this.conversations = conversations;
         this.models = models;
         this.redis = redis;
         this.keyPrefix = keyPrefix;
         this.transaction = new TransactionTemplate(manager);
+        this.attractionSearch = attractionSearch;
+        this.toolManager = ToolCallingManager.builder().build();
+        this.json = json;
     }
 
     public Reply send(long memberId, long conversationId, String question) {
@@ -62,7 +80,9 @@ public class AiChatbotMessageService {
         }
         checkRateLimit(memberId);
         var history = conversations.findRecentVisibleMessages(memberId, conversationId, 6);
-        String answer = ask(model, history, question.strip());
+        Answer answer = ask(model, history, question.strip());
+        var sources = answer.attractions().stream().map(item ->
+                new Source("ATTRACTION_DATABASE", item.attractionId(), item.name())).toList();
         // 모델을 기다리는 동안 대화 잠금을 보유하지 않는다. 저장 시 최신 메시지를 확인한다.
         long messageId = Objects.requireNonNull(transaction.execute(status -> {
             if (conversations.lockOwned(memberId, conversationId) == null) {
@@ -71,12 +91,13 @@ public class AiChatbotMessageService {
             if (latestId(history) != latestId(conversations.findRecentVisibleMessages(memberId, conversationId, 1))) {
                 throw new ApiException(HttpStatus.CONFLICT, "AI_CONVERSATION_CHANGED", "대화가 변경됐습니다. 다시 시도해 주세요.");
             }
-            save(conversationId, "USER", question.strip());
-            long replyId = save(conversationId, "ASSISTANT", answer);
+            save(conversationId, "USER", question.strip(), null);
+            long replyId = save(conversationId, "ASSISTANT", answer.content(),
+                    sources.isEmpty() ? null : json.writeValueAsString(sources));
             conversations.touch(conversationId);
             return replyId;
         }));
-        return new Reply(conversationId, Type.CHATBOT, messageId, "ASSISTANT", answer);
+        return new Reply(conversationId, Type.CHATBOT, messageId, "ASSISTANT", answer.content(), answer.attractions(), sources);
     }
 
     private void checkRateLimit(long memberId) {
@@ -94,7 +115,7 @@ public class AiChatbotMessageService {
         }
     }
 
-    private String ask(ChatModel model, List<Message> history, String question) {
+    private Answer ask(ChatModel model, List<Message> history, String question) {
         var prompt = new ArrayList<org.springframework.ai.chat.messages.Message>();
         prompt.add(new SystemMessage(INSTRUCTIONS));
         for (int i = history.size() - 1; i >= 0; i--) {
@@ -105,9 +126,34 @@ public class AiChatbotMessageService {
             prompt.add("USER".equals(message.role()) ? new UserMessage(excerpt) : new AssistantMessage(excerpt));
         }
         prompt.add(new UserMessage(question));
+        var result = new AtomicReference<SearchResult>(new SearchResult("NOT_USED", List.of()));
+        var callback = FunctionToolCallback.builder(ChatbotAttractionSearchTool.NAME, (Query query) -> {
+                    var found = attractionSearch.search(query);
+                    result.set(found);
+                    return found;
+                })
+                .description("활성 관광지를 지역명, 관광지 이름 키워드, 실내외 유형으로 검색한다. 지역 또는 키워드는 필수다.")
+                .inputType(Query.class).build();
         String answer;
         try {
-            answer = model.call(prompt.toArray(org.springframework.ai.chat.messages.Message[]::new));
+            var request = new Prompt(prompt, OpenAiChatOptions.builder().toolCallbacks(callback)
+                    .parallelToolCalls(false).maxRetries(0).timeout(java.time.Duration.ofSeconds(15)).build());
+            var response = model.call(request);
+            if (response != null && response.hasToolCalls()) {
+                var calls = response.getResult().getOutput().getToolCalls();
+                // 허용된 조회 도구를 한 번만 호출하고, 후속 모델 응답에는 도구를 제공하지 않는다.
+                if (calls.size() != 1 || !ChatbotAttractionSearchTool.NAME.equals(calls.get(0).name())
+                        || calls.get(0).arguments() == null || calls.get(0).arguments().length() > 500) {
+                    throw invalidAnswer();
+                }
+                var execution = toolManager.executeToolCalls(request, response);
+                response = model.call(new Prompt(execution.conversationHistory(),
+                        OpenAiChatOptions.builder().maxRetries(0).timeout(java.time.Duration.ofSeconds(15)).build()));
+            }
+            answer = response == null || response.hasToolCalls() || response.getResult() == null
+                    ? null : response.getResult().getOutput().getText();
+        } catch (ApiException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
                 if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException) {
@@ -117,13 +163,17 @@ public class AiChatbotMessageService {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "AI 모델 응답을 받지 못했습니다.");
         }
         if (answer == null || answer.isBlank() || answer.length() > 10000) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_INVALID", "AI 답변을 처리할 수 없습니다.");
+            throw invalidAnswer();
         }
-        return answer.strip();
+        return new Answer(answer.strip(), result.get().attractions());
     }
 
-    private long save(long conversationId, String role, String content) {
-        var row = new InsertMessage(conversationId, role, content, null);
+    private static ApiException invalidAnswer() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_INVALID", "AI 답변을 처리할 수 없습니다.");
+    }
+
+    private long save(long conversationId, String role, String content, String metadata) {
+        var row = new InsertMessage(conversationId, role, content, metadata);
         if (conversations.insertMessage(row) != 1 || row.getMessageId() == null) {
             throw new IllegalStateException("AI 대화 메시지를 저장하지 못했습니다.");
         }
@@ -134,5 +184,10 @@ public class AiChatbotMessageService {
         return messages.isEmpty() ? 0 : messages.get(0).messageId();
     }
 
-    public record Reply(long conversationId, Type conversationType, long messageId, String role, String content) {}
+    private record Answer(String content, List<Attraction> attractions) {}
+
+    public record Source(String type, long resourceId, String title) {}
+
+    public record Reply(long conversationId, Type conversationType, long messageId, String role, String content,
+                        List<Attraction> recommendedAttractions, List<Source> sources) {}
 }
