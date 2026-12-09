@@ -5522,33 +5522,6 @@
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/PageParam"
-          },
-          {
-            "$ref": "#/components/parameters/SizeParam"
-          },
-          {
-            "$ref": "#/components/parameters/SortParam"
-          },
-          {
-            "name": "boardType",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "keyword",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "x-api-id": "COM-001",
         "x-priority": "P1",
         "x-related-tables": [
@@ -5770,7 +5743,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PostWriteRequest"
+                "$ref": "#/components/schemas/PostPatchRequest"
               }
             }
           }
@@ -6049,7 +6022,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommentWriteRequest"
+                "$ref": "#/components/schemas/CommentPatchRequest"
               }
             }
           }
@@ -6144,122 +6117,41 @@
         }
       }
     },
-    "/posts/{postId}/like": {
-      "post": {
-        "tags": [
-          "Community"
-        ],
-        "summary": "게시글 좋아요",
-        "operationId": "com_010",
-        "description": "권한: USER · 우선순위: P1 · 관련 저장소: post_likes",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "postId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "x-api-id": "COM-010",
-        "x-priority": "P1",
-        "x-related-tables": [
-          "post_likes"
-        ],
+    "/posts/{postId}/likes/me": {
+      "parameters": [{ "name": "postId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+      "put": {
+        "tags": ["Community"], "summary": "게시글 좋아요 등록", "operationId": "com_010",
+        "security": [{ "bearerAuth": [] }],
         "responses": {
-          "201": {
-            "description": "성공",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
+          "200": { "description": "좋아요 상태와 개수 반환" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       },
       "delete": {
-        "tags": [
-          "Community"
-        ],
-        "summary": "게시글 좋아요 취소",
-        "operationId": "com_011",
-        "description": "권한: USER · 우선순위: P1 · 관련 저장소: post_likes",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "postId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "x-api-id": "COM-011",
-        "x-priority": "P1",
-        "x-related-tables": [
-          "post_likes"
-        ],
+        "tags": ["Community"], "summary": "게시글 좋아요 취소", "operationId": "com_011",
+        "security": [{ "bearerAuth": [] }],
         "responses": {
-          "204": {
-            "description": "성공 - 응답 본문 없음"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
+          "200": { "description": "좋아요 상태와 개수 반환" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/posts/{postId}/accepted-answer": {
+      "patch": {
+        "tags": ["Community"], "summary": "여행 Q&A 답변 채택", "operationId": "accept_qna_answer",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "postId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["commentId"], "properties": { "commentId": { "type": "integer", "format": "int64", "minimum": 1 } }
+        } } } },
+        "responses": {
+          "200": { "description": "채택된 답변 반환" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
@@ -9730,48 +9622,28 @@
         }
       },
       "PostWriteRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/PostPatchRequest" },
+          { "type": "object", "required": ["boardType", "title", "content"] }
+        ]
+      },
+      "PostPatchRequest": {
         "type": "object",
-        "required": [
-          "boardType",
-          "title",
-          "content"
-        ],
         "properties": {
-          "boardType": {
-            "type": "string",
-            "enum": [
-              "FREE",
-              "REVIEW",
-              "COURSE",
-              "ISLAND",
-              "QNA"
-            ]
-          },
-          "recordId": {
-            "type": "integer",
-            "format": "int64",
-            "description": "공유 여행 기록 ID",
-            "nullable": true
-          },
-          "title": {
-            "type": "string",
-            "description": "제목",
-            "maxLength": 200
-          },
-          "content": {
-            "type": "string",
-            "description": "내용"
-          },
+          "boardType": { "type": "string", "enum": ["FREE", "REVIEW", "COURSE", "ISLAND", "QNA"] },
+          "planId": { "type": "integer", "format": "int64", "minimum": 1, "description": "본인의 공개 여행 계획 ID" },
+          "islandId": { "type": "integer", "format": "int64", "minimum": 1, "description": "본인의 공개 여행섬 ID" },
+          "title": { "type": "string", "maxLength": 200 },
+          "content": { "type": "string", "maxLength": 10000 },
           "imageUrls": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "type": "string",
-              "description": "이미지 URL",
-              "format": "uri"
-            }
+            "type": "array", "maxItems": 10, "description": "수정 시 제공하면 전체 이미지 목록을 교체한다.",
+            "items": { "type": "string", "maxLength": 500 }
           }
         }
+      },
+      "CommentPatchRequest": {
+        "type": "object", "required": ["content"],
+        "properties": { "content": { "type": "string", "minLength": 1, "maxLength": 2000 } }
       },
       "CommentWriteRequest": {
         "type": "object",
