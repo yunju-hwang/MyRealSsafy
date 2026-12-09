@@ -6,6 +6,7 @@ import com.ssafy.myrealssafy.ai.dto.AiConversationView.Page;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.service.AiConversationService;
+import com.ssafy.myrealssafy.ai.service.AiChatbotMessageService;
 import com.ssafy.myrealssafy.ai.service.AiPlannerMessageService;
 import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
@@ -36,12 +37,14 @@ public class AiConversationController {
     private final AiPlannerMessageService messages;
 
     private final AiPlanSuggestionService suggestions;
+    private final AiChatbotMessageService chatbot;
 
     public AiConversationController(AiConversationService conversations, AiPlannerMessageService messages,
-            AiPlanSuggestionService suggestions) {
+            AiPlanSuggestionService suggestions, AiChatbotMessageService chatbot) {
         this.conversations = conversations;
         this.messages = messages;
         this.suggestions = suggestions;
+        this.chatbot = chatbot;
     }
 
     @PostMapping
@@ -76,8 +79,10 @@ public class AiConversationController {
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 일정 수정 제안 완료",
                     suggestions.revise(session.memberId(), conversationId, request.suggestionId(), request.message())));
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료",
-                messages.send(session.memberId(), conversationId, request.message())));
+        Object reply = conversations.findOwned(session.memberId(), conversationId).conversationType() == Type.CHATBOT
+                ? chatbot.send(session.memberId(), conversationId, request.message())
+                : messages.send(session.memberId(), conversationId, request.message());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료", reply));
     }
 
     public record MessageRequest(@NotBlank @Size(max = 10000) String message, @Positive Long suggestionId) {}

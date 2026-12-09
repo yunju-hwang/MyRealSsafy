@@ -53,7 +53,7 @@ public class AiConversationService {
                 conversation.createdAt(), conversation.updatedAt(), mapper.findVisibleMessages(memberId, conversationId));
     }
 
-    private Summary findOwned(long memberId, long conversationId) {
+    public Summary findOwned(long memberId, long conversationId) {
         var conversation = mapper.findOwned(memberId, conversationId);
         if (conversation == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
