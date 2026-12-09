@@ -1273,7 +1273,7 @@ AI가 생성한 제안은 사용자가 승인하기 전까지 실제 여행 계�
 ### 11.2 AI-007 변경 제안 목록 조회
 
 ```http
-GET /api/v1/ai/plan-suggestions?planId=201&status=PENDING&triggerType=WEATHER_CHANGE
+GET /api/v1/ai/plan-suggestions?planId=201&status=PENDING&triggerType=SCHEDULER&suggestionType=WEATHER_CHANGE
 ```
 
 #### Query Parameter
@@ -1282,7 +1282,9 @@ GET /api/v1/ai/plan-suggestions?planId=201&status=PENDING&triggerType=WEATHER_CH
 |---|---|---|---|
 | planId | Long | N | 여행 계획 ID |
 | status | String | N | 제안 상태 |
-| triggerType | String | N | 제안 생성 유형 |
+| triggerType | String | N | 생성 주체 USER 또는 SCHEDULER |
+| suggestionType | String | N | CREATE, MODIFY, WEATHER_CHANGE, ROUTE_CHANGE |
+| sort | String | N | createdAt,desc(기본) 또는 createdAt,asc |
 | page | Integer | N | 페이지 |
 | size | Integer | N | 조회 개수 |
 
@@ -1294,7 +1296,8 @@ GET /api/v1/ai/plan-suggestions?planId=201&status=PENDING&triggerType=WEATHER_CH
     {
       "suggestionId": 702,
       "planId": 201,
-      "triggerType": "WEATHER_CHANGE",
+      "triggerType": "SCHEDULER",
+      "suggestionType": "WEATHER_CHANGE",
       "status": "PENDING",
       "reason": "방문 예정 시간의 강수확률이 80%로 증가했습니다.",
       "createdAt": "2026-12-18T10:00:00+09:00",
@@ -1315,63 +1318,29 @@ GET /api/v1/ai/plan-suggestions?planId=201&status=PENDING&triggerType=WEATHER_CH
 GET /api/v1/ai/plan-suggestions/{suggestionId}
 ```
 
+본인의 제안만 조회할 수 있다. 없거나 다른 회원의 제안이면 404를 반환한다. `applicable`은 승인 대기 중이며 만료되지 않은 제안에만 참이다. 기존 계획에 연결된 제안은 계획이 삭제되지 않았고 버전이 일치해야 한다.
+
 #### Response Data
 
 ```json
 {
-  "suggestionId": 702,
-  "planId": 201,
-  "triggerType": "WEATHER_CHANGE",
+  "suggestionId": 701,
+  "planId": null,
+  "suggestionType": "CREATE",
+  "triggerType": "USER",
   "status": "PENDING",
-  "baseVersion": 8,
+  "baseVersion": null,
   "applicable": true,
-  "reason": "실외 관광지 방문 예정 시간에 강수 위험이 감지되었습니다.",
-  "weatherEvidence": {
-    "riskType": "RAIN",
-    "threshold": 70,
-    "affectedItems": [
-      {
-        "itemId": 401,
-        "attractionId": 101,
-        "forecastAt": "2026-12-20T12:00:00+09:00",
-        "previousProbability": 30,
-        "currentProbability": 80,
-        "environmentType": "OUTDOOR"
-      }
-    ],
-    "detectedAt": "2026-12-18T10:00:00+09:00"
+  "proposedPlan": {
+    "title": "부산 여행",
+    "regionId": 26,
+    "days": [{"travelDate": "2026-12-20", "items": [{"attractionId": 101, "visitOrder": 1}]}]
   },
-  "changes": [
-    {
-      "changeType": "REPLACE",
-      "itemId": 401,
-      "before": {
-        "attractionId": 101,
-        "name": "해운대",
-        "environmentType": "OUTDOOR",
-        "startTime": "12:00:00",
-        "endTime": "13:00:00"
-      },
-      "after": {
-        "attractionId": 102,
-        "name": "실내 관광지",
-        "environmentType": "INDOOR",
-        "startTime": "12:00:00",
-        "endTime": "13:00:00"
-      }
-    }
-  ],
-  "createdAt": "2026-12-18T10:00:00+09:00",
-  "expiresAt": "2026-12-20T12:00:00+09:00"
+  "sources": [{"type": "ATTRACTION_DATABASE", "resourceId": 101, "title": "관광지 이름"}],
+  "createdAt": "2026-12-18T01:00:00Z",
+  "expiresAt": null
 }
 ```
-
-#### 제안 유형
-
-| 값 | 설명 |
-|---|---|
-| USER_REQUEST | 사용자 요청 |
-| WEATHER_CHANGE | 날씨 위험 기반 제안 |
 
 #### 제안 상태
 
