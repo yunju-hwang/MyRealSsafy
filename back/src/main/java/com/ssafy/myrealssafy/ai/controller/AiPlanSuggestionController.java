@@ -11,7 +11,11 @@ import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Request;
 import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Result;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
+import com.ssafy.myrealssafy.ai.service.AiSuggestionDecisionService;
+import com.ssafy.myrealssafy.ai.service.AiSuggestionDecisionService.Approval;
+import com.ssafy.myrealssafy.ai.service.AiSuggestionDecisionService.Rejection;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
@@ -30,7 +34,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiPlanSuggestionController {
     private final AiPlanSuggestionService suggestions;
 
-    public AiPlanSuggestionController(AiPlanSuggestionService suggestions) {
+    private final AiSuggestionDecisionService decisions;
+
+    public AiPlanSuggestionController(AiPlanSuggestionService suggestions, AiSuggestionDecisionService decisions) {
+        this.decisions = decisions;
         this.suggestions = suggestions;
     }
 
@@ -60,4 +67,20 @@ public class AiPlanSuggestionController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 일정 제안 상세 조회 완료",
                 suggestions.detail(session.memberId(), suggestionId)));
     }
+
+    @PostMapping("/api/v1/ai/plan-suggestions/{suggestionId}/approve")
+    public ApiResponse<Approval> approve(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("suggestionId") @Positive long suggestionId,
+            @Valid @RequestBody(required = false) ApproveRequest request) {
+        return ApiResponse.success("AI 일정 제안 승인 완료",
+                decisions.approve(session.memberId(), suggestionId, request == null ? null : request.expectedVersion()));
+    }
+
+    @PostMapping("/api/v1/ai/plan-suggestions/{suggestionId}/reject")
+    public ApiResponse<Rejection> reject(@AuthenticationPrincipal AccessSession session,
+            @PathVariable("suggestionId") @Positive long suggestionId) {
+        return ApiResponse.success("AI 일정 제안 거절 완료", decisions.reject(session.memberId(), suggestionId));
+    }
+
+    public record ApproveRequest(@PositiveOrZero Integer expectedVersion) {}
 }

@@ -577,6 +577,56 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper aiSuggestions;
 
     @Test
+    void approvesNewSuggestionAndRejectsAlreadyProcessedOrExpiredSuggestions() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        var draft = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
+        when(aiSuggestions.lockOwned(101, 701)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(null, null, "CREATE", "PENDING", false, """
+                        {"title":"부산 여행","regionId":26,"startDate":"2026-12-20","endDate":"2026-12-20",
+                         "travelerCount":2,"days":[{"travelDate":"2026-12-20","items":[{"attractionId":42,"visitOrder":1}]}]}
+                        """),
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(201L, null, "CREATE", "APPROVED", false, "{}"));
+        when(aiSuggestions.lockOwned(101, 702)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(null, null, "CREATE", "PENDING", true, "{}"));
+        when(aiSuggestions.lockOwned(101, 703)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(null, null, "CREATE", "PENDING", false, "{}"));
+        when(travelPlans.regionExists(26)).thenReturn(true);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanInsert row = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertFalse(row.getRequest().isPublic());
+            row.setPlanId(201L);
+            return null;
+        }).when(travelPlans).insertPlan(org.mockito.ArgumentMatchers.any());
+        when(travelPlans.insertDays(eq(201L), anyList())).thenReturn(1);
+        when(travelPlans.findDays(201)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(301, 1, date, null)));
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0, draft));
+        when(travelPlans.containsDay(201, 301)).thenReturn(true);
+        when(travelPlans.activeAttractionExists(42)).thenReturn(true);
+        when(travelPlans.insertItem(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemInsert row = invocation.getArgument(0);
+            row.setItemId(401L);
+            return 1;
+        });
+        when(travelPlans.advanceVersion(201, 0)).thenReturn(1);
+        when(aiSuggestions.approve(eq(101L), eq(701L), eq(201L), eq(1), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+        when(aiSuggestions.reject(eq(101L), eq(703L), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+
+        mvc.perform(post("/api/v1/ai/plan-suggestions/701/approve").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.planId").value(201))
+                .andExpect(jsonPath("$.data.planVersion").value(1));
+        mvc.perform(post("/api/v1/ai/plan-suggestions/701/approve").header("Authorization", bearer))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("AI_SUGGESTION_NOT_PENDING"));
+        mvc.perform(post("/api/v1/ai/plan-suggestions/702/reject").header("Authorization", bearer))
+                .andExpect(status().isGone());
+        mvc.perform(post("/api/v1/ai/plan-suggestions/703/reject").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REJECTED"));
+        org.mockito.Mockito.verify(travelPlans).insertPlan(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void listsAndReadsOnlyOwnedSuggestions() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var filter = new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Filter(null,

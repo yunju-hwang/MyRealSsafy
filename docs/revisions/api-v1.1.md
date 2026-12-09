@@ -1381,7 +1381,7 @@ POST /api/v1/ai/plan-suggestions/{suggestionId}/approve
 }
 ```
 
-신규 계획 생성 승인의 경우 expectedVersion은 생략하거나 NULL로 전달한다.
+신규 계획 생성 승인의 경우 요청 본문을 생략하거나 expectedVersion을 null로 전달한다. 현재 승인 API는 CREATE 제안을 비공개 DRAFT 계획으로 생성한다. 기존 계획 변경 제안의 적용은 후속 기능에서 구현한다.
 
 #### Response Data
 
@@ -1412,25 +1412,25 @@ POST /api/v1/ai/plan-suggestions/{suggestionId}/approve
 
 클라이언트는 승인 요청에 수정된 전체 AI 일정 데이터를 전달하지 않는다.
 
-서버에 저장된 제안 데이터를 기준으로 승인 처리한다.
+서버에 저장된 제안 데이터를 기준으로 승인 처리하며, 응답의 planVersion은 일정까지 등록한 최종 버전이다.
 
 #### 예외
 
 | HTTP | Error Code |
 |---|---|
 | 403 | ACCESS_DENIED |
-| 404 | RESOURCE_NOT_FOUND |
-| 409 | VERSION_CONFLICT |
-| 409 | SUGGESTION_ALREADY_PROCESSED |
-| 409 | SUGGESTION_EXPIRED |
-| 422 | VISITED_ITEM_MODIFICATION |
-| 422 | AI_RESPONSE_INVALID |
+| 404 | AI_SUGGESTION_NOT_FOUND |
+| 409 | AI_SUGGESTION_NOT_PENDING |
+| 410 | AI_SUGGESTION_EXPIRED |
+| 422 | AI_SUGGESTION_INVALID |
 
 ### 11.5 AI-010 변경 제안 거절
 
 ```http
 POST /api/v1/ai/plan-suggestions/{suggestionId}/reject
 ```
+
+요청 본문과 버전 없이 처리한다. 제안이 승인 대기 중이고 만료되지 않았는지 확인한다.
 
 #### Response Data
 

@@ -66,6 +66,7 @@
 | `AI_SUGGESTION_NOT_FOUND` | 404 | AI 제안 없음 |
 | `AI_SUGGESTION_NOT_PENDING` | 409 | 대기 상태가 아닌 AI 제안 |
 | `AI_SUGGESTION_EXPIRED` | 410 | AI 제안 만료 |
+| `AI_SUGGESTION_INVALID` | 422 | 저장된 제안 일정의 형식 또는 범위 오류 |
 | `AI_RESPONSE_INVALID` | 502 | AI 응답 구조 오류 |
 | `INVALID_LOCATION` | 400 | 위도·경도 형식 오류 |
 | `GPS_ACCURACY_LOW` | 422 | GPS 정확도 기준 미달 |
