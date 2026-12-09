@@ -46,7 +46,7 @@ class ChatbotAttractionSearchTool {
         return value == null ? "" : value.strip();
     }
 
-    private static String shortRegion(String value) {
+    static String shortRegion(String value) {
         return value.replaceFirst("(특별자치도|특별자치시|광역시|특별시|도)$", "");
     }
 

@@ -3209,7 +3209,7 @@
         ],
         "summary": "AI 대화 및 메시지 조회",
         "operationId": "ai_003",
-        "description": "본인 대화의 질문과 답변을 조회한다. CHATBOT 답변에서 저장된 recommendedAttractions, sources, weatherEvidence를 제공한다. 데이터가 없으면 배열은 비어 있고 예보 근거는 null이다.",
+        "description": "본인 대화의 질문과 답변을 조회한다. CHATBOT 답변에서 저장된 recommendedAttractions, sources, weatherEvidence, actions를 제공한다. 데이터가 없으면 배열은 비어 있고 예보 근거는 null이다.",
         "security": [
           {
             "bearerAuth": []
@@ -3331,7 +3331,7 @@
         ],
         "summary": "AI 메시지 전송 및 동기 응답",
         "operationId": "ai_005",
-        "description": "CHATBOT 대화는 일반 여행 답변(content)을 반환한다. 관광지 검색 시 DB 결과 최대 5개를 recommendedAttractions와 sources로 제공한다. 관광지 방문 날짜의 예보 조회에 성공하면 weatherEvidence와 WEATHER_FORECAST 출처를 반환한다. 챗봇은 요청당 조회 도구 하나를 최대 한 번 호출한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용한다. PLANNER 대화는 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
+        "description": "CHATBOT 대화는 일반 여행 답변(content)을 반환한다. 관광지 검색 시 DB 결과 최대 5개를 recommendedAttractions와 sources로 제공한다. 관광지 방문 날짜의 예보 조회에 성공하면 weatherEvidence와 WEATHER_FORECAST 출처를 반환한다. 챗봇은 요청당 도구 하나를 최대 한 번 호출한다. 일정 생성 의도에는 actions의 OPEN_PLANNER로 확인된 여행 조건을, 추천 관광지에는 ADD_ATTRACTION_TO_PLAN으로 실제 관광지 ID를 제공한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용한다. PLANNER 대화는 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
         "security": [
           {
             "bearerAuth": []

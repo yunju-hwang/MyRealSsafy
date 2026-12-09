@@ -19,7 +19,7 @@ public final class AiConversationView {
     public record Message(long messageId, String role, String content, Instant createdAt) {}
 
     public record HistoryMessage(long messageId, String role, String content, Instant createdAt,
-                                 JsonNode recommendedAttractions, JsonNode sources, JsonNode weatherEvidence) {}
+                                 JsonNode recommendedAttractions, JsonNode sources, JsonNode weatherEvidence, JsonNode actions) {}
 
     public record Detail(long conversationId, Type conversationType, String title,
                          Instant createdAt, Instant updatedAt, List<HistoryMessage> messages) {}
