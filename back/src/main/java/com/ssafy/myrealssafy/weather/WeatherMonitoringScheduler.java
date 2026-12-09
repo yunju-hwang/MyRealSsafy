@@ -35,8 +35,10 @@ class WeatherMonitoringScheduler {
     private final JsonMapper json;
     private final OpenWeatherForecastClient provider;
     private final String prefix;
+    private final WeatherSuggestionService suggestions;
 
     WeatherMonitoringScheduler(WeatherMonitoringMapper mapper, StringRedisTemplate redis, JsonMapper json,
+            WeatherSuggestionService suggestions,
             @Value("${app.weather.api-key}") String key, @Value("${app.weather.redis-key-prefix}") String prefix) {
         if (key.isBlank()) throw new IllegalArgumentException("날씨 모니터링에는 WEATHER_API_KEY 설정이 필요합니다.");
         this.mapper = mapper;
@@ -44,6 +46,7 @@ class WeatherMonitoringScheduler {
         this.json = json;
         this.provider = new OpenWeatherForecastClient(key.strip());
         this.prefix = prefix;
+        this.suggestions = suggestions;
     }
 
     @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
@@ -87,19 +90,24 @@ class WeatherMonitoringScheduler {
         var forecast = selectForecast(batch.forecasts(), visitAt);
         if (forecast.isEmpty()) return;
         String key = prefix + ":weather:previous:" + target.planId() + ":" + target.itemId();
-        var current = new Snapshot(target.attractionId(), visitAt, batch.fetchedAt(), forecast.get());
         String value = redis.opsForValue().get(key);
         var previous = value == null ? null : json.readValue(value, Snapshot.class);
-        if (previous != null && previous.attractionId() == current.attractionId()
-                && previous.visitAt().equals(visitAt) && !previous.fetchedAt().isBefore(current.fetchedAt())) return;
+        boolean sameVisit = previous != null && previous.attractionId() == target.attractionId()
+                && previous.visitAt().equals(visitAt);
+        if (sameVisit && !previous.fetchedAt().isBefore(batch.fetchedAt())) return;
 
-        BigDecimal pop = current.forecast().precipitationProbability();
-        BigDecimal previousPop = previous == null || previous.attractionId() != current.attractionId()
-                || !previous.visitAt().equals(visitAt) ? null : previous.forecast().precipitationProbability();
-        if ("OUTDOOR".equals(target.indoorType()) && pop.compareTo(RAIN_THRESHOLD) >= 0) {
-            log.info("실외 관광지 일정 변경 검토: planId={}, itemId={}, 이전 강수확률={}, 최신 강수확률={}",
-                    target.planId(), target.itemId(), previousPop, pop);
+        BigDecimal pop = forecast.get().precipitationProbability();
+        boolean risky = "OUTDOOR".equals(target.indoorType()) && pop.compareTo(RAIN_THRESHOLD) >= 0;
+        String episode = null;
+        if (risky) {
+            episode = sameVisit && previous.riskEpisode() != null ? previous.riskEpisode() : batch.fetchedAt().toString();
         }
+        boolean uncertainEpisode = risky && (!sameVisit || previous.uncertainEpisode()
+                || (previous.riskEpisode() == null
+                    && previous.forecast().precipitationProbability().compareTo(RAIN_THRESHOLD) >= 0));
+        var current = new Snapshot(target.attractionId(), visitAt, batch.fetchedAt(), forecast.get(), episode,
+                uncertainEpisode);
+        if (risky) suggestions.propose(target, current, uncertainEpisode);
         redis.opsForValue().set(key, json.writeValueAsString(current), Duration.ofHours(48));
     }
 
@@ -110,6 +118,7 @@ class WeatherMonitoringScheduler {
     }
 
     record ForecastBatch(Instant fetchedAt, List<Forecast> forecasts) {}
-    record Snapshot(long attractionId, Instant visitAt, Instant fetchedAt, Forecast forecast) {}
+    record Snapshot(long attractionId, Instant visitAt, Instant fetchedAt, Forecast forecast, String riskEpisode,
+                    boolean uncertainEpisode) {}
     private record Location(BigDecimal latitude, BigDecimal longitude) {}
 }

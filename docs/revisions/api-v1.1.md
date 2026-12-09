@@ -1367,7 +1367,7 @@ GET /api/v1/ai/plan-suggestions/{suggestionId}
 
 changes는 프론트엔드 비교 화면에 필요한 구조화된 변경 정보이다.
 
-MySQL의 proposed_plan 및 weather_evidence를 활용하여 생성하며 중복 저장 여부는 구현 단계에서 결정한다.
+날씨 제안의 교체 정보는 `proposedPlan.changes`에 저장한다. 항목 식별자와 날짜, 기존·대체 관광지 ID 및 이름을 제공한다. 예보 시각과 강수확률 근거는 실제 DDL의 `sources` JSON에 `WEATHER_FORECAST` 항목으로 저장한다.
 
 ### 11.4 AI-009 변경 제안 승인
 
