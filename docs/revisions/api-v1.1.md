@@ -1654,6 +1654,8 @@ COMMIT
 GET /api/v1/rewards/history
 ```
 
+본인 보상 이력만 조회한다. `page`는 0부터 시작하고 `size`는 기본 20, 최대 100이다. 기본 정렬은 `grantedAt,desc`이고 `grantedAt,asc`도 지원한다. 응답의 `data`는 `content`, `page`, `size`, `totalElements`, `totalPages`, `hasNext`를 포함한다.
+
 #### Response Item
 
 ```json
@@ -1665,6 +1667,7 @@ GET /api/v1/rewards/history
   "memberObjectId": 1001,
   "objectId": 11,
   "objectName": "해운대 오브젝트",
+  "imageUrl": "/objects/haeundae.png",
   "grantedAt": "2026-12-20T12:00:03+09:00"
 }
 ```
