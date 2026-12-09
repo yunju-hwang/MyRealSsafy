@@ -53,9 +53,9 @@ interface VisitMapper {
     @Select("""
             SELECT r.reward_id, o.object_id, o.name, o.image_url, o.width, o.height, o.is_active AS active
             FROM attraction_rewards r JOIN island_objects o ON o.object_id = r.object_id
-            WHERE r.is_active = TRUE AND r.condition_type = 'FIRST_VISIT'
+            WHERE r.is_active = TRUE AND o.is_active = TRUE AND r.condition_type = 'FIRST_VISIT'
                 AND (r.attraction_id = #{attractionId} OR r.type_id = #{typeId})
-            ORDER BY (r.attraction_id IS NOT NULL) DESC LIMIT 1
+            ORDER BY (r.attraction_id IS NOT NULL) DESC LIMIT 1 FOR SHARE
             """)
     RewardRule findReward(@Param("attractionId") long attractionId, @Param("typeId") int typeId);
 

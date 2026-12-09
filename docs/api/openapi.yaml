@@ -6813,7 +6813,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["createdAt,desc", "createdAt,asc"], "default": "createdAt,desc" }
           }
         ],
         "x-api-id": "ADM-006",
@@ -6962,7 +6963,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ObjectWriteRequest"
+                "$ref": "#/components/schemas/ObjectPatchRequest"
               }
             }
           }
@@ -7023,7 +7024,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["createdAt,desc", "createdAt,asc"], "default": "createdAt,desc" }
           }
         ],
         "x-api-id": "ADM-009",
@@ -7172,7 +7174,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RewardRuleWriteRequest"
+                "$ref": "#/components/schemas/RewardRulePatchRequest"
               }
             }
           }
@@ -9723,15 +9725,13 @@
         }
       },
       "ObjectWriteRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ObjectPatchRequest" },
+          { "type": "object", "required": ["objectCode", "name", "category", "imageUrl", "width", "height"] }
+        ]
+      },
+      "ObjectPatchRequest": {
         "type": "object",
-        "required": [
-          "objectCode",
-          "name",
-          "category",
-          "imageUrl",
-          "width",
-          "height"
-        ],
         "properties": {
           "objectCode": {
             "type": "string",
@@ -9782,11 +9782,13 @@
         }
       },
       "RewardRuleWriteRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RewardRulePatchRequest" },
+          { "type": "object", "required": ["objectId", "conditionType"] }
+        ]
+      },
+      "RewardRulePatchRequest": {
         "type": "object",
-        "required": [
-          "objectId",
-          "conditionType"
-        ],
         "properties": {
           "attractionId": {
             "type": "integer",
