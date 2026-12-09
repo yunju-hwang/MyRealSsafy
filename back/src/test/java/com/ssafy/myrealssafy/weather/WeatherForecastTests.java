@@ -8,11 +8,34 @@ import java.util.List;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Optional;
+import static org.mockito.Mockito.*;
+import com.ssafy.myrealssafy.global.api.ApiException;
 import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 class WeatherForecastTests {
+    @Test
+    void filtersForecastsByKoreanDate() {
+        var service = spy(new WeatherForecastService(null, new JsonMapper(), "", "test"));
+        var date = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1);
+        var start = date.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
+        var previous = new OpenWeatherForecastClient.Forecast(start.minusSeconds(1), "Rain", null, null, null);
+        var requested = new OpenWeatherForecastClient.Forecast(start, "Clear", null, null, null);
+        doReturn(Optional.of(new WeatherForecastService.ForecastBatch(start, List.of(previous, requested))))
+                .when(service).forecasts(any());
+
+        var result = service.dailyForecast(BigDecimal.ZERO, BigDecimal.ZERO, date);
+
+        assertEquals(date, result.date());
+        assertEquals(List.of(start), result.forecasts().stream().map(WeatherForecastService.Reading::forecastAt).toList());
+        assertThrows(ApiException.class, () -> service.dailyForecast(BigDecimal.ZERO, BigDecimal.ZERO, date.plusDays(5)));
+        verify(service, times(1)).forecasts(any());
+    }
+
     @Test
     void normalizesProbabilityAndLeavesMissingForecastSlotsEmpty() {
         var response = new JsonMapper().readTree("""
