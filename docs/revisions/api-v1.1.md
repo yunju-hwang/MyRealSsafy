@@ -1387,7 +1387,7 @@ POST /api/v1/ai/plan-suggestions/{suggestionId}/approve
 }
 ```
 
-신규 계획 생성 승인의 경우 요청 본문을 생략하거나 expectedVersion을 null로 전달한다. 현재 승인 API는 CREATE 제안을 비공개 DRAFT 계획으로 생성한다. 기존 계획 변경 제안의 적용은 후속 기능에서 구현한다.
+신규 계획 생성 승인의 경우 요청 본문을 생략하거나 expectedVersion을 null로 전달한다. CREATE를 승인하면 비공개 DRAFT 계획을 생성한다. WEATHER_CHANGE를 승인할 때는 expectedVersion이 필수이며, 저장된 단일 REPLACE 변경을 적용한다. 기존 일정의 ID·날짜·시간·순서와 연결된 경비 기록을 유지한다.
 
 #### Response Data
 
@@ -1424,9 +1424,9 @@ POST /api/v1/ai/plan-suggestions/{suggestionId}/approve
 
 | HTTP | Error Code |
 |---|---|
-| 403 | ACCESS_DENIED |
-| 404 | AI_SUGGESTION_NOT_FOUND |
-| 409 | AI_SUGGESTION_NOT_PENDING |
+| 400 | VALIDATION_FAILED |
+| 404 | AI_SUGGESTION_NOT_FOUND, PLAN_NOT_FOUND |
+| 409 | AI_SUGGESTION_NOT_PENDING, PLAN_VERSION_CONFLICT, AI_SUGGESTION_PLAN_STATE_CONFLICT, AI_SUGGESTION_ITEM_STATE_CONFLICT |
 | 410 | AI_SUGGESTION_EXPIRED |
 | 422 | AI_SUGGESTION_INVALID |
 

@@ -69,6 +69,9 @@ public interface TravelPlanMapper {
 
     boolean hasVisitRecord(@Param("itemId") long itemId);
 
+    int replaceWithIndoorAttraction(@Param("itemId") long itemId, @Param("beforeId") long beforeId,
+                                    @Param("afterId") long afterId);
+
     int deleteItem(@Param("itemId") long itemId);
 
     void shiftOrdersAfterDelete(@Param("dayId") long dayId, @Param("visitOrder") int visitOrder);

@@ -5,6 +5,7 @@ import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
+import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
 import com.ssafy.myrealssafy.plan.service.TravelPlanService;
 import jakarta.validation.Validator;
@@ -14,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
@@ -36,9 +38,12 @@ public class AiSuggestionDecisionService {
     @Transactional
     public Approval approve(long memberId, long suggestionId, Integer expectedVersion) {
         var row = lockPending(memberId, suggestionId);
+        if ("WEATHER_CHANGE".equals(row.suggestionType())) {
+            return approveWeatherChange(memberId, suggestionId, expectedVersion, row);
+        }
         if (!"CREATE".equals(row.suggestionType()) || row.planId() != null || row.baseVersion() != null) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_SUGGESTION_TYPE_UNSUPPORTED",
-                    "현재는 새 여행 일정 제안만 승인할 수 있습니다.");
+                    "신규 여행 일정 또는 날씨 변경 제안만 승인할 수 있습니다.");
         }
         if (expectedVersion != null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "새 여행 계획에는 expectedVersion이 필요하지 않습니다.");
@@ -66,12 +71,81 @@ public class AiSuggestionDecisionService {
                                 null, version)).version();
             }
         }
-        Instant at = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        if (suggestions.approve(memberId, suggestionId, created.planId(), version, at) != 1) {
-            throw notPending();
-        }
-        return new Approval(suggestionId, created.planId(), "APPROVED", version, at);
+        return markApproved(memberId, suggestionId, created.planId(), version);
     }
+
+    private Approval approveWeatherChange(long memberId, long suggestionId, Integer expectedVersion, DecisionRow row) {
+        if (expectedVersion == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "날씨 변경 제안에는 expectedVersion이 필요합니다.");
+        }
+        if (row.planId() == null || row.baseVersion() == null) throw invalidProposal();
+
+        long planId = row.planId();
+        var plan = planMapper.lockPlan(planId);
+        if (plan == null || plan.memberId() != memberId) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
+        }
+        if (plan.version() != row.baseVersion() || plan.version() != expectedVersion) throw versionConflict();
+        if (plan.status() != Status.CONFIRMED && plan.status() != Status.IN_PROGRESS) {
+            throw new ApiException(HttpStatus.CONFLICT, "AI_SUGGESTION_PLAN_STATE_CONFLICT", "현재 여행 상태에서는 날씨 제안을 적용할 수 없습니다.");
+        }
+
+        var change = readReplacement(row.proposedPlan());
+        if (planMapper.lockItem(planId, change.itemId()) == null) throw invalidProposal();
+        var items = planMapper.findItems(planId);
+        var item = items.stream().filter(candidate -> candidate.itemId() == change.itemId()).findFirst()
+                .orElseThrow(AiSuggestionDecisionService::invalidProposal);
+        if (!"PLANNED".equals(item.status()) || planMapper.hasVisitRecord(item.itemId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "AI_SUGGESTION_ITEM_STATE_CONFLICT", "방문 예정 상태의 일정만 변경할 수 있습니다.");
+        }
+        if (item.attractionId() != change.beforeId()
+                || items.stream().anyMatch(candidate -> candidate.attractionId() == change.afterId())) {
+            throw invalidProposal();
+        }
+
+        // 기존 일정 행의 관광지 ID만 바꿔 방문 순서와 연결된 경비 정보를 유지한다.
+        if (planMapper.replaceWithIndoorAttraction(item.itemId(), change.beforeId(), change.afterId()) != 1) {
+            throw invalidProposal();
+        }
+        if (planMapper.advanceVersion(planId, plan.version()) != 1) throw versionConflict();
+        return markApproved(memberId, suggestionId, planId, plan.version() + 1);
+    }
+
+    private Replacement readReplacement(String stored) {
+        JsonNode proposal;
+        try {
+            proposal = json.readTree(stored);
+        } catch (JacksonException ex) {
+            throw invalidProposal();
+        }
+        if (proposal == null) throw invalidProposal();
+        var changes = proposal.path("changes");
+        if (!changes.isArray() || changes.size() != 1) throw invalidProposal();
+        var change = changes.get(0);
+        if (!"REPLACE".equals(change.path("type").asString())) throw invalidProposal();
+        long itemId = positiveId(change.path("itemId"));
+        long beforeId = positiveId(change.path("before").path("attractionId"));
+        long afterId = positiveId(change.path("after").path("attractionId"));
+        if (beforeId == afterId) throw invalidProposal();
+        return new Replacement(itemId, beforeId, afterId);
+    }
+
+    private static long positiveId(JsonNode value) {
+        if (!value.isIntegralNumber() || !value.canConvertToLong() || value.asLong() <= 0) throw invalidProposal();
+        return value.asLong();
+    }
+
+    private Approval markApproved(long memberId, long suggestionId, long planId, int version) {
+        Instant at = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        if (suggestions.approve(memberId, suggestionId, planId, version, at) != 1) throw notPending();
+        return new Approval(suggestionId, planId, "APPROVED", version, at);
+    }
+
+    private static ApiException versionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "PLAN_VERSION_CONFLICT", "계획이 변경됐습니다. 다시 조회해 주세요.");
+    }
+
+    private record Replacement(long itemId, long beforeId, long afterId) {}
 
     @Transactional
     public Rejection reject(long memberId, long suggestionId) {

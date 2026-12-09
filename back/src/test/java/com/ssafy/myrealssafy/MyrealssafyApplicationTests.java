@@ -627,6 +627,49 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void approvesWeatherReplacementOnlyForCurrentUnvisitedPlan() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        String path = "/api/v1/ai/plan-suggestions/704/approve";
+        var date = java.time.LocalDate.of(2026, 12, 20);
+        when(aiSuggestions.lockOwned(101, 704)).thenReturn(
+                new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(
+                        201L, 4, "WEATHER_CHANGE", "PENDING", false, """
+                        {"changes":[{"type":"REPLACE","itemId":401,"before":{"attractionId":42},
+                        "after":{"attractionId":43}}]}
+                        """));
+        when(travelPlans.lockPlan(201)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 4,
+                        com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.CONFIRMED));
+        when(travelPlans.lockItem(201, 401)).thenReturn(
+                new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.ItemPosition(301, 2));
+        when(travelPlans.findItems(201)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item(401, 301, 42, "원본", "OUTDOOR",
+                        2, null, null, null, null, null, "PLANNED")));
+        when(travelPlans.hasVisitRecord(401)).thenReturn(true, false);
+        when(travelPlans.replaceWithIndoorAttraction(401, 42, 43)).thenReturn(1);
+        when(travelPlans.advanceVersion(201, 4)).thenReturn(1);
+        when(aiSuggestions.approve(eq(101L), eq(704L), eq(201L), eq(5), org.mockito.ArgumentMatchers.any())).thenReturn(1);
+
+        mvc.perform(post(path).header("Authorization", bearer))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":3}
+                                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_VERSION_CONFLICT"));
+        String request = """
+                {"expectedVersion":4}
+                """;
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AI_SUGGESTION_ITEM_STATE_CONFLICT"));
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.planId").value(201))
+                .andExpect(jsonPath("$.data.status").value("APPROVED")).andExpect(jsonPath("$.data.planVersion").value(5));
+        org.mockito.Mockito.verify(travelPlans).replaceWithIndoorAttraction(401, 42, 43);
+    }
+
+    @Test
     void listsAndReadsOnlyOwnedSuggestions() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var filter = new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.Filter(null,
