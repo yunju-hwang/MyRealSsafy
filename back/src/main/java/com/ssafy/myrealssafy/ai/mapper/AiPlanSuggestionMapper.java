@@ -26,6 +26,9 @@ public interface AiPlanSuggestionMapper {
 
     DecisionRow lockOwned(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId);
 
+    DecisionRow findRevisionSource(@Param("memberId") long memberId, @Param("conversationId") long conversationId,
+                                   @Param("suggestionId") long suggestionId, @Param("lock") boolean lock);
+
     int approve(@Param("memberId") long memberId, @Param("suggestionId") long suggestionId,
                 @Param("planId") long planId, @Param("version") int version, @Param("at") Instant at);
 

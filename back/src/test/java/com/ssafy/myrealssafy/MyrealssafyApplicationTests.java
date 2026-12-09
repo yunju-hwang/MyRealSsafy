@@ -694,6 +694,58 @@ class MyrealssafyApplicationTests {
         org.mockito.Mockito.verify(aiSuggestions).insert(org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void revisesPendingSuggestionThroughPlannerMessage() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var time = java.time.Instant.EPOCH;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501,
+                        com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.PLANNER, null, time, time));
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
+        var source = new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(
+                null, null, "CREATE", "PENDING", false, """
+                {"title":"부산 여행","regionId":26,"startDate":"2026-12-20","endDate":"2026-12-20",
+                 "travelerCount":2,"days":[{"travelDate":"2026-12-20","items":[{"attractionId":42,"name":"원본","visitOrder":1}]}]}
+                """);
+        when(aiSuggestions.findRevisionSource(101, 501, 701, false)).thenReturn(source);
+        when(aiSuggestions.findRevisionSource(101, 501, 701, true)).thenReturn(source);
+        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 30)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.RecommendationRow(42, "원본", 12, null,
+                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, 0, 0),
+                new AttractionCatalogMapper.RecommendationRow(43, "수정", 12, null,
+                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, 0, 0)));
+        when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
+                .thenReturn("[[43]]");
+        when(aiSuggestions.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.PendingSuggestion row = invocation.getArgument(0);
+            row.suggestionId = 702L;
+            return 1;
+        });
+        var messageIds = new java.util.concurrent.atomic.AtomicLong(600);
+        when(aiConversations.insertMessage(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage row = invocation.getArgument(0);
+            row.setMessageId(messageIds.incrementAndGet());
+            return 1;
+        });
+        String path = "/api/v1/ai/conversations/501/messages";
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"suggestionId":701,"message":"첫 관광지를 바꿔줘."}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sourceSuggestionId").value(701))
+                .andExpect(jsonPath("$.data.suggestion.suggestionId").value(702))
+                .andExpect(jsonPath("$.data.suggestion.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.suggestion.proposedPlan.travelerCount").value(2))
+                .andExpect(jsonPath("$.data.suggestion.proposedPlan.days[0].items[0].attractionId").value(43));
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json")
+                        .content("""
+                                {"suggestionId":999,"message":"첫 관광지를 바꿔줘."}
+                                """))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AI_SUGGESTION_NOT_FOUND"));
+        org.mockito.Mockito.verify(aiSuggestions).insert(org.mockito.ArgumentMatchers.any());
+    }
+
     @MockitoBean
     private org.springframework.ai.chat.model.ChatModel plannerModel;
 
