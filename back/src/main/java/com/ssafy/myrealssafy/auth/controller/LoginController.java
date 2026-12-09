@@ -96,6 +96,10 @@ public class LoginController {
     }
 
     private ResponseCookie refreshCookie(String refreshToken, Duration ttl) {
+        return refreshCookie(refreshToken, ttl, secureCookie);
+    }
+
+    static ResponseCookie refreshCookie(String refreshToken, Duration ttl, boolean secureCookie) {
         return ResponseCookie.from("refreshToken", refreshToken)
                 .httpOnly(true)
                 .secure(secureCookie)

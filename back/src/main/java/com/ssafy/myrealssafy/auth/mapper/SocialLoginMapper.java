@@ -1,0 +1,26 @@
+package com.ssafy.myrealssafy.auth.mapper;
+
+import java.util.Map;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+@Mapper
+public interface SocialLoginMapper {
+    @Select("SELECT member_id FROM social_accounts WHERE provider = #{provider} AND provider_user_id = #{subject}")
+    Long findMemberId(@Param("provider") String provider, @Param("subject") String subject);
+
+    @Select("SELECT member_id, nickname, role, status FROM members WHERE member_id = #{id} FOR SHARE")
+    Member lockMember(@Param("id") long id);
+
+    @Insert("INSERT INTO members (email, nickname, email_verified) VALUES (#{email}, #{nickname}, #{emailVerified})")
+    @Options(useGeneratedKeys = true, keyProperty = "memberId", keyColumn = "member_id")
+    int insertMember(Map<String, Object> member);
+
+    @Insert("INSERT INTO social_accounts (member_id, provider, provider_user_id) VALUES (#{memberId}, #{provider}, #{subject})")
+    int insertAccount(@Param("memberId") long memberId, @Param("provider") String provider, @Param("subject") String subject);
+
+    record Member(long memberId, String nickname, String role, String status) {}
+}
