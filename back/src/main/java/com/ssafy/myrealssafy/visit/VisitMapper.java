@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy.visit;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -69,6 +70,20 @@ interface VisitMapper {
             """)
     @Options(useGeneratedKeys = true, keyProperty = "rewardHistoryId", keyColumn = "reward_history_id")
     int insertReward(RewardInsert row);
+
+    long countHistory(@Param("memberId") long memberId, @Param("filter") HistoryFilter filter);
+
+    List<HistoryRow> listHistory(@Param("memberId") long memberId, @Param("filter") HistoryFilter filter,
+            @Param("descending") boolean descending, @Param("size") int size, @Param("offset") long offset);
+
+    HistoryRow findOwnedHistory(@Param("memberId") long memberId, @Param("visitId") long visitId);
+
+    record HistoryFilter(Long regionId, Long attractionId, Instant from, Instant until) {}
+
+    record HistoryRow(long visitId, long attractionId, String attractionName, long regionId, String regionName,
+                      Long planItemId, BigDecimal distanceMeters, BigDecimal accuracy, Instant visitedAt,
+                      boolean firstVisit, Long rewardHistoryId, Long memberObjectId, Long objectId,
+                      String objectName, String imageUrl, Integer width, Integer height) {}
 
     record ExistingVisit(String requestHash, String responseJson) {}
     record Attraction(BigDecimal latitude, BigDecimal longitude, int typeId) {}

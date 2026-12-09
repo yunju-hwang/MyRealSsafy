@@ -9,8 +9,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +81,50 @@ public class VisitService {
         return new Outcome(result, false);
     }
 
+    @Transactional(readOnly = true)
+    public HistoryPage history(long memberId, Long regionId, Long attractionId, LocalDate startDate,
+            LocalDate endDate, int page, int size, String sort) {
+        boolean descending = switch (sort) {
+            case "visitedAt,desc" -> true;
+            case "visitedAt,asc" -> false;
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 방문 기록 정렬 방식입니다.");
+        };
+        if ((startDate != null && (startDate.getYear() < 1000 || startDate.getYear() > 9999))
+                || (endDate != null && (endDate.getYear() < 1000 || endDate.getYear() > 9999))
+                || (startDate != null && endDate != null && startDate.isAfter(endDate))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "방문 기록 조회 날짜를 확인해 주세요.");
+        }
+        var zone = ZoneId.of("Asia/Seoul");
+        // 종료일 다음 날 0시를 제외 경계로 잡아 종료일의 방문 기록을 모두 포함한다.
+        var filter = new VisitMapper.HistoryFilter(regionId, attractionId,
+                startDate == null ? null : startDate.atStartOfDay(zone).toInstant(),
+                endDate == null || endDate.equals(LocalDate.of(9999, 12, 31))
+                        ? null : endDate.plusDays(1).atStartOfDay(zone).toInstant());
+        long total = mapper.countHistory(memberId, filter);
+        long offset = (long) page * size;
+        List<History> content = offset < total
+                ? mapper.listHistory(memberId, filter, descending, size, offset).stream().map(VisitService::toHistory).toList()
+                : List.of();
+        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        return new HistoryPage(content, page, size, total, totalPages, (long) page + 1 < totalPages);
+    }
+
+    @Transactional(readOnly = true)
+    public History detail(long memberId, long visitId) {
+        var row = mapper.findOwnedHistory(memberId, visitId);
+        if (row == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "방문 기록을 찾을 수 없습니다.");
+        }
+        return toHistory(row);
+    }
+
+    private static History toHistory(VisitMapper.HistoryRow row) {
+        var reward = row.rewardHistoryId() == null ? null : new Reward(row.rewardHistoryId(), row.memberObjectId(),
+                row.objectId(), row.objectName(), row.imageUrl(), row.width(), row.height());
+        return new History(row.visitId(), row.attractionId(), row.attractionName(), row.regionId(), row.regionName(),
+                row.planItemId(), row.distanceMeters(), row.accuracy(), row.visitedAt(), row.firstVisit(), reward != null, reward);
+    }
+
     private VisitMapper.PlanItem requirePlanItem(long memberId, VisitRequest request) {
         var item = mapper.lockPlanItem(request.planItemId());
         if (item == null) throw new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "여행 일정을 찾을 수 없습니다.");
@@ -130,6 +177,12 @@ public class VisitService {
     private static IllegalStateException writeFailure() {
         return new IllegalStateException("방문 또는 보상 정보를 저장하지 못했습니다.");
     }
+
+    public record HistoryPage(List<History> content, int page, int size, long totalElements, long totalPages, boolean hasNext) {}
+
+    public record History(long visitId, long attractionId, String attractionName, long regionId, String regionName,
+                          Long planItemId, BigDecimal distanceMeters, BigDecimal accuracy, Instant visitedAt,
+                          boolean firstVisit, boolean rewardGranted, Reward reward) {}
 
     public record Outcome(Result result, boolean replayed) {}
     public record Result(long visitId, long attractionId, Long planItemId, BigDecimal distanceMeters, BigDecimal accuracy,

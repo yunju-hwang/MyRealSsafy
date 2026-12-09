@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ssafy.myrealssafy.visit.VisitMapper">
+    <resultMap id="history" type="com.ssafy.myrealssafy.visit.VisitMapper$HistoryRow">
+        <constructor>
+            <idArg column="visit_id" javaType="_long"/>
+            <arg column="attraction_id" javaType="_long"/>
+            <arg column="attraction_name" javaType="string"/>
+            <arg column="region_id" javaType="_long"/>
+            <arg column="region_name" javaType="string"/>
+            <arg column="item_id" javaType="java.lang.Long"/>
+            <arg column="distance_meters" javaType="java.math.BigDecimal"/>
+            <arg column="accuracy_meters" javaType="java.math.BigDecimal"/>
+            <arg column="visited_at" javaType="java.time.Instant"/>
+            <arg column="first_visit" javaType="_boolean"/>
+            <arg column="reward_history_id" javaType="java.lang.Long"/>
+            <arg column="member_object_id" javaType="java.lang.Long"/>
+            <arg column="object_id" javaType="java.lang.Long"/>
+            <arg column="object_name" javaType="string"/>
+            <arg column="image_url" javaType="string"/>
+            <arg column="width" javaType="java.lang.Integer"/>
+            <arg column="height" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="historyColumns">
+        v.visit_id, v.attraction_id, a.title AS attraction_name, r.region_id, r.region_name,
+        v.item_id, v.distance_meters, v.accuracy_meters, v.visited_at,
+        NOT EXISTS (
+            SELECT 1 FROM visit_records earlier
+            WHERE earlier.member_id = v.member_id AND earlier.attraction_id = v.attraction_id
+              AND earlier.visit_id &lt; v.visit_id
+        ) AS first_visit,
+        h.reward_history_id, h.member_object_id, h.object_id, o.name AS object_name, o.image_url, o.width, o.height
+    </sql>
+
+    <sql id="visitRelations">
+        FROM visit_records v
+        JOIN attractions a ON a.attraction_id = v.attraction_id
+        JOIN regions r ON r.region_id = a.region_id
+    </sql>
+
+    <sql id="historyFilters">
+        WHERE v.member_id = #{memberId}
+        <if test="filter.regionId != null">
+            AND (r.region_id = #{filter.regionId} OR r.parent_region_id = #{filter.regionId})
+        </if>
+        <if test="filter.attractionId != null">
+            AND v.attraction_id = #{filter.attractionId}
+        </if>
+        <if test="filter.from != null">
+            AND v.visited_at &gt;= #{filter.from}
+        </if>
+        <if test="filter.until != null">
+            AND v.visited_at &lt; #{filter.until}
+        </if>
+    </sql>
+
+    <sql id="rewardRelations">
+        LEFT JOIN reward_histories h ON h.visit_id = v.visit_id
+        LEFT JOIN island_objects o ON o.object_id = h.object_id
+    </sql>
+
+    <select id="countHistory" resultType="long">
+        SELECT COUNT(*) <include refid="visitRelations"/> <include refid="historyFilters"/>
+    </select>
+
+    <select id="listHistory" resultMap="history">
+        SELECT <include refid="historyColumns"/>
+        <include refid="visitRelations"/>
+        <include refid="rewardRelations"/>
+        <include refid="historyFilters"/>
+        ORDER BY
+        <choose>
+            <when test="descending">v.visited_at DESC, v.visit_id DESC</when>
+            <otherwise>v.visited_at ASC, v.visit_id ASC</otherwise>
+        </choose>
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="findOwnedHistory" resultMap="history">
+        SELECT <include refid="historyColumns"/>
+        <include refid="visitRelations"/>
+        <include refid="rewardRelations"/>
+        WHERE v.member_id = #{memberId} AND v.visit_id = #{visitId}
+    </select>
+</mapper>

@@ -1636,6 +1636,14 @@ COMMIT
 
 ---
 
+### 12.2 방문 기록 목록 및 상세
+
+- `GET /api/v1/visits`는 본인 방문 기록을 `content`, `page`, `size`, `totalElements`, `totalPages`, `hasNext`로 반환한다.
+- 목록은 `regionId`(해당 지역 및 바로 아래 지역), `attractionId`, `startDate`, `endDate`로 검색할 수 있다. 날짜는 선택 입력이며 한국 시간 기준 양끝 날짜를 포함한다.
+- 정렬은 `visitedAt,desc`(기본) 또는 `visitedAt,asc`다. 페이지는 0부터 시작하며 기본 크기는 20, 최대 100이다.
+- `GET /api/v1/visits/{visitId}`는 목록 항목 한 건과 같은 형식으로 관광지명·지역·방문 시각·거리·GPS 정확도·연결된 일정·최초 방문 여부·지급 보상을 반환한다. 보상이 없으면 `reward`는 null이다. 타인의 기록과 없는 기록은 404를 반환한다.
+- 최초 방문 여부는 필터에 걸린 목록 순서가 아닌, 해당 회원이 그 관광지에서 최초로 저장한 방문을 기준으로 계산한다.
+
 ## 13. 보상 및 인벤토리 API
 
 ### 13.1 RWD-001 보상 이력 조회

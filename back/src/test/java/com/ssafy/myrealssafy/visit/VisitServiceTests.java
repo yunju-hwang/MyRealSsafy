@@ -81,6 +81,25 @@ class VisitServiceTests {
         verify(mapper, never()).insertReward(any());
     }
 
+    @Test
+    void filtersHistoryByKoreanDateAndMapsReward() {
+        var date = java.time.LocalDate.of(2026, 12, 9);
+        var filter = new VisitMapper.HistoryFilter(26L, 101L,
+                Instant.parse("2026-12-08T15:00:00Z"), Instant.parse("2026-12-09T15:00:00Z"));
+        var row = new VisitMapper.HistoryRow(801, 101, "해운대", 26, "부산", null,
+                BigDecimal.TEN, BigDecimal.TEN, Instant.parse("2026-12-09T01:00:00Z"),
+                true, 1001L, 901L, 7L, "조개", "/shell.png", 2, 2);
+        when(mapper.countHistory(11, filter)).thenReturn(1L);
+        when(mapper.listHistory(11, filter, true, 20, 0)).thenReturn(java.util.List.of(row));
+        when(mapper.findOwnedHistory(11, 801)).thenReturn(row);
+        var list = service.history(11, 26L, 101L, date, date, 0, 20, "visitedAt,desc");
+        assertEquals(1, list.totalElements());
+        assertEquals(901L, list.content().get(0).reward().memberObjectId());
+        assertTrue(service.detail(11, 801).firstVisit());
+        assertThrows(ApiException.class, () -> service.detail(12, 801));
+        assertThrows(ApiException.class, () -> service.history(11, null, null, date, date.minusDays(1), 0, 20, "visitedAt,desc"));
+    }
+
     private static VisitRequest request(Instant measuredAt, String accuracy) {
         return new VisitRequest(101L, 401L, BigDecimal.valueOf(35), BigDecimal.valueOf(129),
                 new BigDecimal(accuracy), measuredAt, "visit-key-101");
