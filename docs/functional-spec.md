@@ -1954,13 +1954,13 @@ AI 플래너와 챗봇의 대화 유형을 구분하여 관리한다.
 | 관련 요구사항 | ISL-028~030, REC-011 |
 | 사용자 | 회원 |
 | 우선순위 | P0 |
-| 관련 API | GET /api/v1/islands/me/placements/{placementId}/memory |
+| 관련 API | GET /api/v1/inventory/objects/{memberObjectId} |
 | 관련 테이블 | island_placements, member_objects, reward_histories, visit_records, travel_records, travel_photos, attractions |
 
 **처리 흐름**
 
 1. 사용자가 여행섬에 배치된 오브젝트를 선택한다.
-2. 해당 배치 정보 및 개별 오브젝트 ID를 조회한다.
+2. 개별 보유 오브젝트 ID로 소유권을 검증한다.
 3. 오브젝트의 보상 지급 이력을 조회한다.
 4. 연결된 관광지 및 방문 기록을 조회한다.
 5. 해당 방문 기록의 여행 일기를 조회한다.
@@ -1969,7 +1969,7 @@ AI 플래너와 챗봇의 대화 유형을 구분하여 관리한다.
 
 **출력:** 오브젝트 정보, 획득 관광지, 방문 날짜, 여행 일기, 사진
 
-**예외 처리:** 배치 정보 미존재, 접근 권한 부족
+**예외 처리:** 보유 오브젝트 미존재 또는 접근 권한 부족 시 404
 
 여행 일기가 없는 경우 방문 기록만 표시하고 일기 작성 기능으로 연결한다.
 
