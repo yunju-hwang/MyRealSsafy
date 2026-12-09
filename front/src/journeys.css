@@ -1,0 +1,89 @@
+.journeys-view { --journey-border: #dce7f6; --journey-blue: #315eaa; --journey-soft: #edf4fc; color: #142747; }
+.journeys-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin: 0 0 20px; }
+.journeys-heading h1 { outline:none; }
+.journeys-kicker { display:block; color:var(--journey-blue); font-weight:750; letter-spacing:.025em; }
+.journeys-heading :is(.primary,.secondary) { min-height:46px; margin:0; }
+.journeys-tabs { display:flex; gap:19px; margin-bottom:15px; border-bottom:1px solid var(--journey-border); }
+.journeys-tabs button { min-height:44px; padding:0 0 2px; border-bottom:2px solid transparent; }
+.journeys-tabs button[aria-pressed=true] { color:var(--journey-blue); border-color:#4b77d2; outline:none; font-weight:800; }
+.journeys-tabs button:focus-visible { outline:2px solid #236dd0; outline-offset:2px; }
+.journeys-card { background:#fff; border:1px solid var(--journey-border); border-radius:16px; margin-bottom:12px; }
+.journeys-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 15px; flex-wrap:wrap; }
+.journeys-date { display:grid; place-items:center; min-height:59px; background:#eaf2fd; border-radius:11px; color:#335a9c; line-height:1.15; padding:4px; }
+.journeys-date strong { font-size:23px; }
+.journeys-name { display:grid; gap:3px; color:#506784; min-width:0; overflow-wrap:anywhere; }
+.journeys-name strong { font-size:clamp(16px,2vw,21px); letter-spacing:-.035em; color:#142747; }
+.journeys-status { color:var(--journey-blue); font-weight:750; white-space:nowrap; }
+.journeys-more { position:relative; }
+.journeys-more summary { display:grid; place-items:center; width:36px; height:42px; font-size:23px; cursor:pointer; list-style:none; }
+.journeys-more summary::-webkit-details-marker { display:none; }
+.journeys-more button { position:absolute; z-index:2; right:0; white-space:nowrap; }
+.journeys-preview { display:grid; gap:14px; padding:16px; border-top:1px solid var(--journey-border); }
+.journeys-preview p { margin-top:4px; }
+.journeys-stops { display:flex; flex-wrap:wrap; gap:6px; margin-top:5px; }
+.journeys-stops span { border-radius:18px; padding:4px 9px; color:#3c5b8a; background:var(--journey-soft); font-weight:700; }
+.journeys-empty, .journeys-confirm { padding:16px; }
+.journeys-confirm .actions { margin-top:10px; }
+.journeys-editor { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,3fr); align-items:stretch; background:#fff; border:1px solid var(--journey-border); border-radius:20px; min-height:480px; }
+.journeys-column { min-width:0; display:grid; align-content:start; gap:13px; padding:clamp(13px,1.6vw,20px); }
+.journeys-column + .journeys-column { border-left:1px solid var(--journey-border); }
+.journeys-column h2 { font-size:clamp(17px,2vw,23px); }
+.journeys-column .field :is(input,select) { width:100%; }
+.journeys-selectors { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.journeys-place { width:100%; display:grid; grid-template-columns:54px minmax(0,1fr); align-items:center; gap:8px; padding:7px 8px; border:1px solid transparent; border-radius:10px; text-align:left; }
+.journeys-place:hover, .journeys-view button[aria-pressed=true].journeys-place { border-color:#c3d9fb; background:#eff5fd; outline:none; }
+.journeys-place .tp-art { width:100%; }
+.journeys-place .tp-art-object { font-size:22px; }
+.journeys-place small { display:block; font-size:12px; margin-top:2px; }
+.journeys-placeholder, .journeys-detail { padding:17px; background:#f3f7fc; border-radius:14px; }
+.journeys-placeholder { display:grid; min-height:170px; text-align:center; place-items:center; }
+.journeys-detail { display:grid; gap:10px; }
+.journeys-detail .tp-art { width:120px; max-width:100%; }
+.journeys-detail h3 { margin:0; }
+.journeys-day { border:1px solid var(--journey-border); border-radius:12px; padding:8px; }
+.journeys-day.is-active { background:#e9f2fd; border-color:#a0bff3; }
+.journeys-day-heading { display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px; min-height:42px; color:var(--journey-blue); text-align:left; }
+.journeys-day-tools { display:flex; align-items:center; gap:8px; }
+.journeys-view .journeys-remove { color:#b42338; white-space:nowrap; min-height:36px; }
+.journeys-view .journeys-day-heading[aria-pressed=true] { outline:none; }
+.journeys-view :is(.journeys-place,.journeys-day-heading):focus-visible { outline:2px solid #236dd0; }
+.journeys-stop { padding:6px 0; border-top:1px solid var(--journey-border); }
+.journeys-stop-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(3,auto); align-items:center; gap:2px; }
+.journeys-stop-row span { overflow-wrap:anywhere; }
+.journeys-stop-row button { min-width:28px; min-height:36px; color:var(--journey-blue); }
+.journeys-stop .field select { min-height:36px; padding:4px 8px; }
+@media (max-width:950px) {
+  .journeys-editor { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .journeys-column.journeys-schedule { grid-column:1/-1; border-left:0; border-top:1px solid var(--journey-border); }
+}
+@media (max-width:600px) {
+  .journeys-editor { grid-template-columns:minmax(0,1fr); }
+  .journeys-column + .journeys-column { border-left:0; border-top:1px solid var(--journey-border); }
+  .journeys-more summary { width:22px; }
+  .journeys-status { font-size:11px; }
+}
+
+.journeys-tabs { flex-wrap:wrap; gap:6px 16px; }
+.journeys-tabs button { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+.journeys-filter-count { font-size:12px; color:#4a5d7a; }
+.journeys-tabs button[aria-pressed=true] .journeys-filter-count { color:currentColor; }
+.journeys-card-info { display:flex; align-items:center; gap:9px; min-width:0; flex:1 1 220px; }
+.journeys-card-info .journeys-date { width:46px; padding:4px; flex:none; }
+.journeys-card-info .journeys-name { flex:1; }
+.journeys-card-info h2 { font-size:clamp(16px,2vw,21px); letter-spacing:-.035em; color:#142747; line-height:1.25; }
+.journeys-status { font-size:12px; white-space:nowrap; }
+.journeys-card-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:5px; margin-left:auto; }
+.journeys-preview-toggle { min-height:44px; padding:5px 8px; color:#214db5; font-weight:700; }
+.journeys-preview-toggle:focus-visible { outline:2px solid #236dd0; outline-offset:2px; border-radius:8px; }
+.journeys-card-actions .journeys-more summary { min-width:29px; }
+.journeys-editor-tools { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; color:#405978; }
+.journeys-editor h2[id] { scroll-margin-top:12px; }
+.journeys-editor h2[id]:focus { outline:none; }
+@media (max-width:600px) {
+  .journeys-row { gap:4px; padding:9px 11px; }
+  .journeys-card-info { flex-basis:100%; }
+  .journeys-card-actions { width:100%; }
+  .journeys-card-actions .secondary, .journeys-preview-toggle { min-height:42px; }
+  .journeys-card-info .journeys-date { width:38px; min-height:43px; }
+  .journeys-card-info .journeys-date strong { font-size:17px; }
+}

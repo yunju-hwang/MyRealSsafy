@@ -1,0 +1,120 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { plusDays } from './data'
+import { candidatesFor, durationLabel, money, optimizeStops, transferMinutes } from './itinerary'
+import ChoiceArt from './ChoiceArt.vue'
+
+const props = defineProps({
+  trip: { type: Object, required: true }, profile: { type: Object, required: true },
+  saved: Boolean,
+})
+const itinerary = defineModel({ type: Array, required: true })
+const emit = defineEmits(['edit', 'regenerate', 'save'])
+const dayIndex = ref(0)
+const dragging = ref(null)
+const adding = ref(false)
+const notice = ref('')
+const active = computed(() => itinerary.value[dayIndex.value])
+const pool = computed(() => candidatesFor(props.trip.region))
+const available = computed(() => pool.value.filter(stop => !active.value.stops.some(item => item.id === stop.id)))
+const indoor = computed(() => available.value.find(stop => stop.kind === '실내'))
+const total = computed(() => itinerary.value.flatMap(day => day.stops).reduce((sum, stop) => sum + stop.cost, 0) * props.trip.people)
+const transfer = computed(() => active.value.stops.slice(1).reduce((total, stop, index) => total + transferMinutes(active.value.stops[index], stop, props.trip.transport), 0))
+const symbols = { 관광: '🏯', 미식: '🍜', 사진: '📷', 실내: '🏛️', 휴식: '🌿', 체험: '🥾' }
+const recommendation = { 관광: '지역의 대표 풍경과 이야기를 한 번에 둘러볼 수 있어요.', 미식: '현지 먹거리를 일정 속에 자연스럽게 넣을 수 있어요.', 사진: '여행의 분위기를 사진으로 남기기 좋은 곳이에요.', 실내: '비가 와도 실내에서 여행을 이어갈 수 있어요.', 휴식: '일정 사이에 여유를 갖기 좋아요.', 체험: '가볍게 움직이며 지역을 체험할 수 있어요.' }
+
+watch(() => itinerary.value.length, length => { dayIndex.value = Math.min(dayIndex.value, length - 1) })
+function dayLabel(index) {
+  return props.trip.start ? plusDays(props.trip.start, index) : (index + 1) + '일차'
+}
+function selectDay(index) {
+  dayIndex.value = index
+  adding.value = false
+  notice.value = ''
+}
+function move(from, to) {
+  if (!Number.isInteger(from) || from === to || to < 0 || to >= active.value.stops.length) return
+  const [stop] = active.value.stops.splice(from, 1)
+  active.value.stops.splice(to, 0, stop)
+  dragging.value = null
+}
+function replace(index) {
+  const current = active.value.stops[index]
+  const next = available.value.find(item => item.kind === current.kind) || available.value[0]
+  if (!next) { notice.value = '이 일차에 추가할 다른 예시 관광지가 없습니다.'; return }
+  active.value.stops.splice(index, 1, next)
+  notice.value = next.name + '(으)로 바꿨어요.'
+}
+function applyRain() {
+  if (!indoor.value) return
+  const index = active.value.stops.findIndex(stop => stop.kind !== '실내')
+  if (index < 0) active.value.stops.push(indoor.value)
+  else active.value.stops.splice(index, 1, indoor.value)
+  notice.value = '실내 중심 대체 일정을 반영했어요.'
+}
+function reasonFor(stop) {
+  const matched = {
+    관광: ['역사·문화', '랜드마크 수집', '관광'],
+    미식: ['먹방', '음식'],
+    사진: ['인생샷', '사진'],
+    실내: ['전시·박물관', '역사·문화'],
+    휴식: ['힐링', '휴식', '숲', '바다'],
+    체험: ['모험', '체험', '액티비티', '자연 탐방'],
+  }[stop.kind]?.find(tag => props.profile.tags.includes(tag))
+  return matched ? '선택한 ‘' + matched + '’ 취향에 어울려요. ' + recommendation[stop.kind] : recommendation[stop.kind]
+}
+
+const artwork = import.meta.env.BASE_URL + 'travel-island.svg'
+</script>
+
+<template>
+  <section class="tp-result-cover">
+    <div class="tp-block">
+      <span class="tp-kicker">ITINERARY</span>
+      <h1>{{ trip.region }}에서 보내는 {{ durationLabel(trip.days) }}</h1>
+      <p>{{ profile.name }} · {{ trip.people }}명 · {{ trip.transport }}</p>
+      <p v-if="trip.tags.length">{{ trip.tags.join(' · ') }}</p>
+      <p v-if="trip.notes">기타 요청 · {{ trip.notes }} (시연 일정에 자동 반영되지 않습니다)</p>
+      <div class="tp-row">
+        <button v-if="!saved" class="tp-button tp-primary" @click="emit('save')">일정 저장</button>
+        <RouterLink v-else class="tp-button tp-primary" to="/trips">저장한 일정 열기 →</RouterLink>
+        <button class="tp-button tp-outline" @click="emit('edit')">여행 조건 수정</button>
+        <button class="tp-button tp-outline" @click="emit('regenerate')">전체 일정 재생성</button>
+      </div>
+    </div>
+    <img :src="artwork" alt="">
+  </section>
+  <div class="tp-result-layout">
+    <section class="tp-panel tp-block">
+      <div class="tp-between tp-wrap"><h2>일차별 여행 일정</h2><button class="tp-button tp-outline" @click="active.stops = optimizeStops(active.stops); notice = '개략 좌표 기준으로 방문 순서를 정리했어요.'">이동 동선 최적화</button></div>
+      <div class="tp-days" aria-label="여행 일차"><button v-for="(_, index) in itinerary" :key="index" class="tp-chip" :aria-pressed="dayIndex === index" @click="selectDay(index)">{{ dayLabel(index) }}</button></div>
+      <p class="tp-muted">순서를 드래그하거나 위·아래 버튼으로 바꿀 수 있어요.</p>
+      <div v-for="(stop, index) in active.stops" :key="stop.id" class="tp-stop-group" @dragover.prevent @drop.prevent="move(dragging, index)">
+        <p v-if="index" class="tp-transfer">↓ {{ trip.transport }} · 예상 {{ transferMinutes(active.stops[index - 1], stop, trip.transport) }}분</p>
+        <article class="tp-stop">
+          <button class="tp-icon tp-drag" type="button" draggable="true" :aria-label="stop.name + ' 순서 드래그'" @dragstart="dragging = index; $event.dataTransfer.setData('text/plain', String(index))" @dragend="dragging = null">⠿</button>
+          <ChoiceArt :symbol="symbols[stop.kind]" :tone="index"/>
+          <div class="tp-stop-copy"><small>{{ stop.kind }} · 체류 {{ stop.minutes }}분 · 1인 {{ money(stop.cost) }}</small><h3>{{ stop.name }}</h3><p>{{ stop.description }}</p><p><strong>추천 이유</strong> · {{ reasonFor(stop) }}</p><p v-if="stop.realIndex !== undefined">획득 후보 랜드마크 · {{ stop.name }}</p></div>
+          <div class="tp-stop-actions"><button class="tp-icon" :aria-label="stop.name + ' 위로'" :disabled="index === 0" @click="move(index, index - 1)">↑</button><button class="tp-icon" :aria-label="stop.name + ' 아래로'" :disabled="index === active.stops.length - 1" @click="move(index, index + 1)">↓</button><button class="tp-chip" @click="replace(index)">재추천</button><button class="tp-chip" :aria-label="stop.name + ' 삭제'" @click="active.stops.splice(index, 1)">삭제</button></div>
+        </article>
+      </div>
+      <p v-if="!active.stops.length">이 일차에 관광지가 없습니다.</p>
+      <button class="tp-button tp-outline" :aria-expanded="adding" @click="adding = !adding">{{ adding ? '관광지 목록 닫기' : '+ 관광지 추가' }}</button>
+      <div v-if="adding" class="tp-row"><button v-for="stop in available" :key="stop.id" class="tp-chip" @click="active.stops.push(stop)">{{ stop.name }}</button><p v-if="!available.length">추가할 관광지가 없습니다.</p></div>
+      <p v-if="notice" role="status">{{ notice }}</p>
+    </section>
+    <div class="tp-block">
+      <section class="tp-panel tp-block">
+        <h2>여행 경로</h2><p>{{ dayLabel(dayIndex) }} · 이동 약 {{ transfer }}분 · 개략도</p>
+        <div class="tp-route-map"><svg viewBox="0 0 100 100" role="img" aria-label="관광지 방문 순서 개략도"><path d="M1 80Q35 70 30 45T65 25T99 10M12 0Q20 20 68 37T91 100" fill="none" stroke="#fff" stroke-width="5"/><polyline :points="active.stops.map(stop => stop.x + ',' + stop.y).join(' ')" fill="none" stroke="#286bd8" stroke-width="2" stroke-dasharray="2 1"/><g v-for="(stop, index) in active.stops" :key="stop.id"><circle :cx="stop.x" :cy="stop.y" r="4.2" fill="#205bbb"/><text :x="stop.x" :y="stop.y + 1.4" fill="white" text-anchor="middle" font-size="4">{{ index + 1 }}</text></g></svg></div>
+      </section>
+      <section class="tp-panel tp-block"><h2>예상 관광 비용</h2><strong class="tp-amount">{{ money(total) }}</strong><p>{{ trip.people }}명 기준 · 예시 관광 예산입니다. 숙박·교통비는 포함되지 않습니다.</p><p v-if="trip.budget !== null && total > trip.budget" class="tp-error">예상 관광 비용이 선택한 전체 예산을 초과합니다.</p></section>
+      <section class="tp-panel tp-block">
+        <h2>날씨와 대체 일정</h2><p>{{ dayLabel(dayIndex) }} · 예시 날씨 {{ active.rain ? '비 ☔' : '맑음 ☀' }}</p>
+        <template v-if="active.rain && indoor"><p>실내 대안 · {{ indoor.name }}</p><button class="tp-button tp-outline" @click="applyRain">날씨 대체 일정 적용</button></template>
+        <p v-else-if="active.rain">추가로 적용할 실내 관광지가 없습니다.</p>
+      </section>
+    </div>
+  </div>
+  <div class="tp-panel tp-between tp-wrap tp-save"><div><strong>{{ saved ? '이 브라우저의 나의 여행 일정에 저장했어요.' : '여행이 마음에 드시나요?' }}</strong><p>랜드마크는 방문 인증 연동 후 수집할 수 있습니다.</p></div><div class="tp-row"><RouterLink class="tp-button tp-outline" to="/island">나의 여행 공간</RouterLink><RouterLink v-if="saved" class="tp-button tp-outline" to="/trips">나의 여행 일정 보기</RouterLink><button v-else class="tp-button tp-primary" @click="emit('save')">여행 일정 저장</button></div></div>
+</template>

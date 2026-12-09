@@ -1,0 +1,38 @@
+export const visitRadius = 200
+export const accuracyLimit = 100
+
+export const landmarks = [
+  { id: 'hallasan', name: '한라산', icon: '⛰️', region: '제주' },
+  { id: 'namsan', name: '남산타워', icon: '🗼', region: '서울' },
+  {
+    id: 'gwangan',
+    name: '광안대교',
+    icon: '🌉',
+    region: '부산',
+    // Demo reference point for Gwangalli Beach, not an official geofence.
+    visit: { name: '광안리해수욕장', latitude: 35.15417, longitude: 129.12056 },
+  },
+  {
+    id: 'harubang',
+    name: '돌하르방',
+    icon: '🗿',
+    region: '제주',
+    // Demo reference point for Seongsan Ilchulbong, not an official geofence.
+    visit: { name: '성산일출봉', latitude: 33.4585, longitude: 126.942 },
+  },
+]
+
+export function checkVisit(coords, target) {
+  const { latitude, longitude, accuracy } = coords
+  if (![latitude, longitude, accuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy <= 0) {
+    return { state: 'unavailable' }
+  }
+  const radians = degrees => degrees * Math.PI / 180
+  const latDelta = radians(target.latitude - latitude)
+  const lngDelta = radians(target.longitude - longitude)
+  const haversine = Math.sin(latDelta / 2) ** 2 +
+    Math.cos(radians(latitude)) * Math.cos(radians(target.latitude)) * Math.sin(lngDelta / 2) ** 2
+  const distance = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(haversine)))
+  const state = accuracy > accuracyLimit ? 'inaccurate' : distance > visitRadius ? 'too-far' : 'within-range'
+  return { state, distance, accuracy }
+}
