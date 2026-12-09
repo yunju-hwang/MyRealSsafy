@@ -2,6 +2,9 @@ package com.ssafy.myrealssafy.weather;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -26,5 +29,13 @@ class WeatherForecastTests {
                 .orElseThrow());
         assertTrue(WeatherMonitoringScheduler.selectForecast(forecasts, start.minusSeconds(1)).isEmpty());
         assertTrue(WeatherMonitoringScheduler.selectForecast(forecasts, start.plus(3, ChronoUnit.HOURS)).isEmpty());
+    }
+
+    @Test
+    void onlyAcceptsReplacementFromDatabaseCandidates() {
+        var approved = new WeatherSuggestionMapper.Candidate(42, "실내 명소", 14, 1200);
+        assertEquals(approved, WeatherSuggestionService.selectCandidate(List.of(approved), "42"));
+        assertThrows(IllegalArgumentException.class,
+                () -> WeatherSuggestionService.selectCandidate(List.of(approved), "999"));
     }
 }

@@ -1187,7 +1187,7 @@ AI 응답을 검증 없이 실제 여행 계획에 저장하지 않는다.
 | 관련 요구사항 | AI-021~025 |
 | 사용자 | 시스템 |
 | 우선순위 | P0 |
-| 관련 API | GET /api/v1/plans/{planId}/ai-suggestions |
+| 관련 API | GET /api/v1/ai/plan-suggestions?planId={planId}&suggestionType=WEATHER_CHANGE |
 | 관련 테이블 | travel_plans, travel_plan_items, attractions, ai_plan_suggestions, notifications |
 
 **처리 흐름**
