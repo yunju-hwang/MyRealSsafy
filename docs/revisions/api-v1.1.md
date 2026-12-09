@@ -1140,6 +1140,8 @@ GET /api/v1/ai/conversations/{conversationId}
 
 서버 내부 SYSTEM 메시지 및 TOOL 실행 상세정보는 일반 사용자에게 그대로 노출하지 않는다.
 
+챗봇 답변의 각 메시지에서 저장된 `recommendedAttractions`, `sources`, `weatherEvidence`를 제공한다. 이전에 출처만 저장된 답변에서는 `sources`만 복원한다. 데이터가 없는 배열은 비어 있고 예보 근거는 null이다.
+
 ### 10.5 AI-005 AI 메시지 전송
 
 ```http

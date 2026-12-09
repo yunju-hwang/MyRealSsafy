@@ -2,23 +2,30 @@ package com.ssafy.myrealssafy.ai.service;
 
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Create;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Detail;
+import com.ssafy.myrealssafy.ai.dto.AiConversationView.HistoryMessage;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Page;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Type;
 import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper;
 import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertConversation;
+import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.HistoryRow;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class AiConversationService {
     private final AiConversationMapper mapper;
 
-    public AiConversationService(AiConversationMapper mapper) {
+    private final JsonMapper json;
+
+    public AiConversationService(AiConversationMapper mapper, JsonMapper json) {
         this.mapper = mapper;
+        this.json = json;
     }
 
     @Transactional
@@ -50,7 +57,30 @@ public class AiConversationService {
         // 소유 대화를 찾은 뒤 화면에 공개할 수 있는 메시지만 읽는다.
         var conversation = findOwned(memberId, conversationId);
         return new Detail(conversationId, conversation.conversationType(), conversation.title(),
-                conversation.createdAt(), conversation.updatedAt(), mapper.findVisibleMessages(memberId, conversationId));
+                conversation.createdAt(), conversation.updatedAt(), mapper.findVisibleMessages(memberId, conversationId)
+                        .stream().map(row -> historyMessage(conversation.conversationType(), row)).toList());
+    }
+
+    private HistoryMessage historyMessage(Type type, HistoryRow row) {
+        JsonNode attractions = json.createArrayNode();
+        JsonNode sources = json.createArrayNode();
+        JsonNode weather = null;
+        if (type == Type.CHATBOT && "ASSISTANT".equals(row.role()) && row.metadata() != null) {
+            var stored = json.readTree(row.metadata());
+            // 기존 관광지 답변은 출처 배열만 저장했다. 새 답변은 조회 당시의 화면 데이터도 복원한다.
+            if (stored.isArray()) {
+                sources = stored;
+            } else {
+                attractions = arrayOrEmpty(stored.path("recommendedAttractions"));
+                sources = arrayOrEmpty(stored.path("sources"));
+                if (stored.path("weatherEvidence").isObject()) weather = stored.path("weatherEvidence");
+            }
+        }
+        return new HistoryMessage(row.messageId(), row.role(), row.content(), row.createdAt(), attractions, sources, weather);
+    }
+
+    private JsonNode arrayOrEmpty(JsonNode value) {
+        return value.isArray() ? value : json.createArrayNode();
     }
 
     public Summary findOwned(long memberId, long conversationId) {

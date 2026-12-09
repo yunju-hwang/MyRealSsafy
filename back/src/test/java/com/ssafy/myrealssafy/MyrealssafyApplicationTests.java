@@ -933,6 +933,33 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void restoresChatbotEvidenceFromNewAndLegacyHistoryRows() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.EPOCH;
+        var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, null, now, now));
+        when(aiConversations.findVisibleMessages(101, 501)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.HistoryRow(601, "USER", "추천해줘", now, null),
+                new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.HistoryRow(602, "ASSISTANT", "박물관", now, """
+                        [{"type":"ATTRACTION_DATABASE","resourceId":42,"title":"박물관"}]
+                        """),
+                new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.HistoryRow(603, "ASSISTANT", "해변", now, """
+                        {"recommendedAttractions":[{"attractionId":43,"name":"해변"}],
+                         "sources":[{"type":"WEATHER_FORECAST","resourceId":43}],
+                         "weatherEvidence":{"attractionId":43,"forecast":{"precipitationProbability":80}},
+                         "privateMetadata":"hidden"}
+                        """)));
+        mvc.perform(get("/api/v1/ai/conversations/501").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[0].sources.length()").value(0))
+                .andExpect(jsonPath("$.data.messages[1].sources[0].resourceId").value(42))
+                .andExpect(jsonPath("$.data.messages[2].recommendedAttractions[0].attractionId").value(43))
+                .andExpect(jsonPath("$.data.messages[2].weatherEvidence.forecast.precipitationProbability").value(80))
+                .andExpect(jsonPath("$.data.messages[2].privateMetadata").doesNotExist());
+    }
+
+    @Test
     void accumulatesPlannerConditionsAndAsksForMissingFields() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var now = java.time.Instant.parse("2026-12-08T00:00:00Z");

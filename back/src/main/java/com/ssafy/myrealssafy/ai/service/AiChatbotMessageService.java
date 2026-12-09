@@ -103,9 +103,10 @@ public class AiChatbotMessageService {
             save(conversationId, "USER", question.strip(), null);
             var metadata = json.createObjectNode();
             if (!sources.isEmpty()) metadata.set("sources", json.valueToTree(sources));
+            if (!answer.attractions().isEmpty()) metadata.set("recommendedAttractions", json.valueToTree(answer.attractions()));
             if (answer.weatherEvidence() != null) metadata.set("weatherEvidence", json.valueToTree(answer.weatherEvidence()));
             long replyId = save(conversationId, "ASSISTANT", answer.content(),
-                    sources.isEmpty() ? null : json.writeValueAsString(answer.weatherEvidence() == null ? sources : metadata));
+                    metadata.isEmpty() ? null : json.writeValueAsString(metadata));
             conversations.touch(conversationId);
             return replyId;
         }));
