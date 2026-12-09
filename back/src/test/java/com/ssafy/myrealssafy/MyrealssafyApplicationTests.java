@@ -1761,4 +1761,18 @@ class MyrealssafyApplicationTests {
                         .contentType("application/json").content(payload))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void memberModerationRequiresAdmin() throws Exception {
+        String path = "/api/v1/admin/members/7/status";
+        String payload = """
+                {"status":"SUSPENDED"}
+                """;
+        mvc.perform(patch(path).contentType("application/json").content(payload))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).header("Authorization", "Bearer " + activeAccessToken())
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isForbidden());
+    }
+
 }

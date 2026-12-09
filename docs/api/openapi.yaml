@@ -6462,7 +6462,28 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt,desc",
+                "createdAt,asc"
+              ],
+              "default": "createdAt,desc"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "SUSPENDED",
+                "WITHDRAWN"
+              ]
+            }
           }
         ],
         "x-api-id": "ADM-001",
@@ -6472,7 +6493,7 @@
         ],
         "responses": {
           "200": {
-            "description": "성공",
+            "description": "회원 목록. data.content 항목에는 memberId, nickname, role, status, createdAt, updatedAt을 반환한다.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6512,7 +6533,7 @@
         ],
         "summary": "회원 상태 변경",
         "operationId": "adm_002",
-        "description": "권한: ADMIN · 우선순위: P2 · 관련 저장소: members",
+        "description": "일반 회원의 정지·해제. 상태 변경 시 기존 세션을 폐기한다.",
         "security": [
           {
             "bearerAuth": []
@@ -6568,13 +6589,346 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/Conflict",
+            "description": "관리자·탈퇴 회원 또는 허용하지 않는 상태 변경 (MEMBER_STATUS_CONFLICT)"
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "세션 저장소 이용 불가"
+          }
+        }
+      }
+    },
+    "/admin/members/{memberId}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "관리자 회원 상세 조회",
+        "operationId": "admin_member_detail",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "회원 ID, 닉네임, 권한, 상태, 생성·수정 시각 반환"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/admin/posts": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "관리자 게시글 목록",
+        "operationId": "admin_post_list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "숨김 게시글을 포함한 페이지 반환"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageParam"
+          },
+          {
+            "$ref": "#/components/parameters/SizeParam"
+          }
+        ]
+      }
+    },
+    "/admin/posts/{postId}/status": {
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "게시글 숨김·복구",
+        "operationId": "admin_post_status",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "성공"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ACTIVE",
+                      "HIDDEN"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/comments": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "관리자 댓글 목록",
+        "operationId": "admin_comment_list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "삭제되지 않은 댓글 페이지 반환"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageParam"
+          },
+          {
+            "$ref": "#/components/parameters/SizeParam"
+          },
+          {
+            "name": "postId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/admin/comments/{commentId}": {
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "관리자 댓글 논리 삭제",
+        "operationId": "admin_comment_delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "성공"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/admin/hot-places": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "관리자 핫플레이스 목록",
+        "operationId": "admin_hot_place_list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공개 설정 isPublic과 별도 운영 숨김 상태 isHidden을 포함한 페이지 반환"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageParam"
+          },
+          {
+            "$ref": "#/components/parameters/SizeParam"
+          }
+        ]
+      }
+    },
+    "/admin/hot-places/{hotPlaceId}/hidden": {
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "핫플레이스 숨김·복구",
+        "operationId": "admin_hot_place_hidden",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "성공"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "hotPlaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "hidden"
+                ],
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -9697,7 +10051,8 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "변경할 상태"
+            "enum": ["ACTIVE", "SUSPENDED"],
+            "description": "일반 회원에게 적용할 상태"
           }
         }
       },

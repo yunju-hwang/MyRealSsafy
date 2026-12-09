@@ -119,6 +119,10 @@ public class SecurityConfig {
         var editAttraction = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/attractions/{attractionId}");
         var activateAttraction = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/attractions/{attractionId}/active");
         var syncAttractions = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/attractions/sync");
+        var changeMemberStatus = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/members/{memberId}/status");
+        var changePostStatus = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/posts/{postId}/status");
+        var moderateComment = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/admin/comments/{commentId}");
+        var hideHotPlace = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/hot-places/{hotPlaceId}/hidden");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
@@ -128,7 +132,8 @@ public class SecurityConfig {
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
                         readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,
-                        createAttraction, editAttraction, activateAttraction, syncAttractions))
+                        createAttraction, editAttraction, activateAttraction, syncAttractions,
+                        changeMemberStatus, changePostStatus, moderateComment, hideHotPlace))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
