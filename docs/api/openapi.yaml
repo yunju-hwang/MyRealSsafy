@@ -6172,7 +6172,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["createdAt,desc", "createdAt,asc"], "default": "createdAt,desc" }
           }
         ],
         "x-api-id": "NTC-001",
@@ -6296,7 +6297,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["createdAt,desc", "createdAt,asc"], "default": "createdAt,desc" }
           }
         ],
         "x-api-id": "NTF-001",
@@ -6369,16 +6371,7 @@
           "notifications"
         ],
         "responses": {
-          "200": {
-            "description": "성공",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            }
-          },
+          "204": { "description": "읽음 처리 완료" },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -6423,16 +6416,7 @@
           "notifications"
         ],
         "responses": {
-          "200": {
-            "description": "성공",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            }
-          },
+          "204": { "description": "읽음 처리 완료" },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -7326,7 +7310,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoticeWriteRequest"
+                "$ref": "#/components/schemas/NoticePatchRequest"
               }
             }
           }
@@ -9831,35 +9815,20 @@
           }
         }
       },
-      "NoticeWriteRequest": {
+      "NoticePatchRequest": {
         "type": "object",
-        "required": [
-          "title",
-          "content"
-        ],
+        "anyOf": [{ "required": ["title"] }, { "required": ["content"] }, { "required": ["isPinned"] }],
         "properties": {
-          "title": {
-            "type": "string",
-            "description": "제목",
-            "maxLength": 200
-          },
-          "content": {
-            "type": "string",
-            "description": "내용"
-          },
-          "isPinned": {
-            "type": "boolean",
-            "description": "상단 고정"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "DRAFT",
-              "PUBLISHED",
-              "HIDDEN"
-            ]
-          }
+          "title": { "type": "string", "maxLength": 200 },
+          "content": { "type": "string", "maxLength": 10000 },
+          "isPinned": { "type": "boolean" }
         }
+      },
+      "NoticeWriteRequest": {
+        "allOf": [
+          { "$ref": "#/components/schemas/NoticePatchRequest" },
+          { "required": ["title", "content"] }
+        ]
       },
       "RouteRequest": {
         "type": "object",

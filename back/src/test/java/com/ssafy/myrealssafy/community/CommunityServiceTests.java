@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 
 class CommunityServiceTests {
     private final CommunityMapper mapper = mock(CommunityMapper.class);
-    private final CommunityService service = new CommunityService(mapper);
+    private final CommunityService service = new CommunityService(mapper, mock(com.ssafy.myrealssafy.notification.NotificationMapper.class));
 
     @Test
     void rejectsSharingUnownedOrPrivatePlan() {

@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy.community;
 
 import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.notification.NotificationMapper;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -11,7 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 class CommunityService {
     private final CommunityMapper mapper;
 
-    CommunityService(CommunityMapper mapper) { this.mapper = mapper; }
+    private final NotificationMapper notifications;
+
+    CommunityService(CommunityMapper mapper, NotificationMapper notifications) {
+        this.mapper = mapper;
+        this.notifications = notifications;
+    }
 
     @Transactional
     public Detail create(long memberId, CommunityController.PostRequest request) {
@@ -79,12 +85,17 @@ class CommunityService {
 
     @Transactional
     public CommunityMapper.Comment addComment(long memberId, long postId, Long parentId, String content) {
-        lockPost(postId);
+        var post = lockPost(postId);
         if (parentId != null && requireComment(parentId).postId() != postId) {
             throw invalid("같은 게시글의 댓글에만 답글을 달 수 있습니다.");
         }
         var row = new CommunityMapper.NewComment(postId, memberId, parentId, content);
         if (mapper.insertComment(row) != 1 || row.id == null) throw new IllegalStateException("댓글을 저장하지 못했습니다.");
+        if (post.memberId() != memberId) {
+            boolean answer = post.boardType() == Board.QNA && parentId == null;
+            notifications.communityReply(post.memberId(), postId, answer ? "COMMUNITY_ANSWER" : "COMMUNITY_COMMENT",
+                    answer ? "여행 질문에 답변이 달렸습니다." : "게시글에 댓글이 달렸습니다.");
+        }
         return requireComment(row.id);
     }
 

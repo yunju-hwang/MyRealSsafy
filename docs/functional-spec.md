@@ -2326,8 +2326,8 @@ GPS 방문 인증은 선택이다. 지도에서 지정한 좌표로 등록하며
 |---|---|
 | AI_PLAN_SUGGESTION | AI 일정 변경 제안 |
 | REWARD_GRANTED | 오브젝트 보상 획득 |
-| COMMENT | 게시글 댓글 등록 |
-| ANSWER | Q&A 답변 등록 |
+| COMMUNITY_COMMENT | 게시글 댓글 등록 |
+| COMMUNITY_ANSWER | Q&A 답변 등록 |
 
 **처리 흐름**
 
@@ -2376,14 +2376,14 @@ GPS 방문 인증은 선택이다. 지도에서 지정한 좌표로 등록하며
 | 관련 API | POST /api/v1/admin/notices, PATCH, DELETE /api/v1/admin/notices/{noticeId} |
 | 관련 테이블 | notices |
 
-**입력:** 제목, 내용, 공개 여부, 고정 여부
+**입력:** 제목, 내용, 고정 여부
 
 **처리 흐름**
 
 1. 관리자 권한을 확인한다.
 2. 공지사항 입력값을 검증한다.
 3. 공지사항을 등록, 수정 또는 삭제한다.
-4. 공개 상태에 따라 사용자 조회 결과에 반영한다.
+4. 등록하면 즉시 공개되고, 고정한 공지는 목록 상단에 표시한다.
 
 ---
 

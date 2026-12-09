@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 class VisitServiceTests {
     private final VisitMapper mapper = mock(VisitMapper.class);
     private final TravelPlanMapper plans = mock(TravelPlanMapper.class);
-    private final VisitService service = new VisitService(mapper, plans, new JsonMapper());
+    private final VisitService service = new VisitService(mapper, plans, new JsonMapper(), mock(com.ssafy.myrealssafy.notification.NotificationMapper.class));
 
     @Test
     void verifiesAccuracyAndTimeBoundaries() {

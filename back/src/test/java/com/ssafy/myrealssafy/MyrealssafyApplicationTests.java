@@ -1749,4 +1749,16 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
     }
+
+    @Test
+    void rejectsNoticeCreationForUnauthenticatedAndNonAdminRequests() throws Exception {
+        var payload = """
+                {"title":"공지","content":"본문"}
+                """;
+        mvc.perform(post("/api/v1/admin/notices").contentType("application/json").content(payload))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/admin/notices").header("Authorization", "Bearer " + activeAccessToken())
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isForbidden());
+    }
 }
