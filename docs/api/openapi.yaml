@@ -4159,7 +4159,16 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["acquiredAt,desc", "acquiredAt,asc"], "default": "acquiredAt,desc" }
+          },
+          {
+            "name": "placed", "in": "query",
+            "schema": { "type": "boolean" }
+          },
+          {
+            "name": "category", "in": "query",
+            "schema": { "type": "string", "maxLength": 30 }
           }
         ],
         "x-api-id": "INV-001",
