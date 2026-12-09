@@ -2418,7 +2418,7 @@ GPS 방문 인증은 선택이다. 지도에서 지정한 좌표로 등록하며
 | 관련 요구사항 | ADM-008~009 |
 | 사용자 | 관리자 |
 | 우선순위 | P2 |
-| 관련 API | GET /api/v1/admin/attractions, POST /api/v1/admin/attractions/sync |
+| 관련 API | GET·POST /api/v1/admin/attractions, PATCH /api/v1/admin/attractions/{attractionId}, PATCH /api/v1/admin/attractions/{attractionId}/active, POST /api/v1/admin/attractions/sync |
 | 관련 테이블 | attractions, regions, attraction_types |
 
 **처리 흐름**
@@ -2427,7 +2427,8 @@ GPS 방문 인증은 선택이다. 지도에서 지정한 좌표로 등록하며
 2. 수집된 관광지 데이터 목록을 조회한다.
 3. 관리자가 관광지 데이터 갱신을 요청한다.
 4. 공공데이터 수집 기능을 실행한다.
-5. 수집 및 갱신 결과를 반환한다.
+5. 시도 코드와 페이지를 지정해 한 페이지를 수집하고 등록·갱신·실패 건수를 반환한다.
+6. 수동 수정 시 외부 콘텐츠 ID는 고정하고, 동기화 시 기존 활성 상태를 유지한다.
 
 ---
 
