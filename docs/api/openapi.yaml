@@ -4278,7 +4278,7 @@
         ],
         "summary": "내 여행섬 조회",
         "operationId": "isl_001",
-        "description": "권한: USER · 우선순위: P0 · 관련 저장소: islands, island_placements",
+        "description": "본인 여행섬의 격자, 공개 범위, 버전 및 배치 목록을 반환한다. 등록된 여행섬이 없는 회원은 404를 반환한다.",
         "security": [
           {
             "bearerAuth": []
@@ -4297,7 +4297,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "allOf": [
+                    { "$ref": "#/components/schemas/ApiResponse" },
+                    { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/IslandDetail" } } }
+                  ]
                 }
               }
             }
@@ -9438,6 +9441,37 @@
           "imageUrl": {
             "type": "string",
             "description": "이미지 URL"
+          }
+        }
+      },
+      "IslandDetail": {
+        "type": "object",
+        "properties": {
+          "islandId": { "type": "integer", "format": "int64" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "theme": { "type": "string" },
+          "visibility": { "type": "string", "enum": ["PRIVATE", "PUBLIC"] },
+          "version": { "type": "integer" },
+          "placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "placementId": { "type": "integer", "format": "int64" },
+                "memberObjectId": { "type": "integer", "format": "int64" },
+                "objectId": { "type": "integer", "format": "int64" },
+                "name": { "type": "string" },
+                "imageUrl": { "type": "string" },
+                "width": { "type": "integer" },
+                "height": { "type": "integer" },
+                "gridX": { "type": "integer" },
+                "gridY": { "type": "integer" },
+                "rotation": { "type": "integer", "enum": [0, 90, 180, 270] }
+              }
+            }
           }
         }
       },
