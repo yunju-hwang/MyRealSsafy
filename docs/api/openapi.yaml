@@ -4028,7 +4028,8 @@
             "$ref": "#/components/parameters/SizeParam"
           },
           {
-            "$ref": "#/components/parameters/SortParam"
+            "name": "sort", "in": "query",
+            "schema": { "type": "string", "enum": ["grantedAt,desc", "grantedAt,asc"], "default": "grantedAt,desc" }
           }
         ],
         "x-api-id": "RWD-001",
