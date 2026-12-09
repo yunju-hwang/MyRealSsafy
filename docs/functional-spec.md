@@ -2452,6 +2452,11 @@ GPS 방문 인증은 선택이다. 지도에서 지정한 좌표로 등록하며
 
 관리자에게도 비밀번호 해시, 인증 토큰 등 불필요한 민감정보를 제공하지 않는다.
 
+- 일반 회원만 `PATCH /api/v1/admin/members/{memberId}/status`로 정지(`SUSPENDED`)하거나 해제(`ACTIVE`)한다. 실제 상태 변경 시 기존 로그인 세션을 폐기한다.
+- 게시글은 `PATCH /api/v1/admin/posts/{postId}/status`로 숨김 또는 복구한다. 댓글은 `DELETE /api/v1/admin/comments/{commentId}`로 논리 삭제하며, 채택된 댓글이면 채택 상태를 함께 해제한다.
+- 핫플레이스는 `PATCH /api/v1/admin/hot-places/{hotPlaceId}/hidden`으로 운영 숨김을 변경한다. 운영 숨김 중에는 작성자도 조회·수정할 수 없으며, 복구하면 작성자의 기존 공개 설정이 적용된다.
+- 기존 MySQL 개발 DB에는 `docs/database/migrations/004-hot-place-moderation.sql`을 적용한 뒤 테스트한다.
+
 ---
 
 ### FUNC-ADM-006. 방문 인증 및 보상 내역 관리

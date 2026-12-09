@@ -16,7 +16,7 @@ import org.apache.ibatis.annotations.Update;
 interface HotPlaceMapper {
     String FROM_ACTIVE = """
             FROM hot_places h JOIN members m ON m.member_id = h.member_id
-            WHERE m.status = 'ACTIVE'
+            WHERE m.status = 'ACTIVE' AND h.is_hidden = FALSE
             """;
     String FILTERS = """
             <if test="memberId != null">AND h.member_id = #{memberId}</if>
@@ -44,7 +44,7 @@ interface HotPlaceMapper {
     @Select(COLUMNS + FROM_ACTIVE + " AND h.hot_place_id = #{id}")
     Place find(long id);
 
-    @Select("SELECT member_id FROM hot_places WHERE hot_place_id = #{id} FOR UPDATE")
+    @Select("SELECT member_id FROM hot_places WHERE hot_place_id = #{id} AND is_hidden = FALSE FOR UPDATE")
     Long lockOwner(long id);
 
     @Select("<script>SELECT COUNT(*) " + FROM_ACTIVE + FILTERS + "</script>")
