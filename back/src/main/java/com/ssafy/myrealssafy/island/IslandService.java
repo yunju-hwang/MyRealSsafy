@@ -27,10 +27,78 @@ class IslandService {
         }
         // 로그인 회원이 소유한 섬의 배치만 조회한다.
         var placements = mapper.findPlacements(memberId, island.islandId());
-        var visibility = island.isPublic() ? Visibility.PUBLIC : Visibility.PRIVATE;
+        var visibility = visibility(island.isPublic());
         return new Detail(island.islandId(), island.name(), island.description(), island.width(), island.height(),
                 island.theme(), visibility, island.version(), placements);
     }
+
+    @Transactional
+    public UpdatedInfo updateInfo(long memberId, IslandPatchRequest request) {
+        var island = mapper.lockOwned(memberId);
+        if (island == null) throw missingIsland();
+        if (island.version() != request.expectedVersion()) throw versionConflict();
+        if (request.name() == null && request.visibility() == null
+                || request.name() != null && request.name().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "여행섬 이름 또는 공개 범위를 확인해 주세요.");
+        }
+
+        String name = request.name() == null ? island.name() : request.name().strip();
+        var visibility = request.visibility() == null ? visibility(island.isPublic()) : request.visibility();
+        boolean publicIsland = visibility == Visibility.PUBLIC;
+        int version = island.version();
+        if (!name.equals(island.name()) || publicIsland != island.isPublic()) {
+            if (mapper.updateInfo(island.islandId(), memberId, name, publicIsland, version) != 1) throw versionConflict();
+            version++;
+        }
+        return new UpdatedInfo(island.islandId(), name, visibility, version);
+    }
+
+    @Transactional(readOnly = true)
+    public SharedDetail getById(long islandId, Long viewerId) {
+        return sharedDetail(mapper.findById(islandId), viewerId);
+    }
+
+    @Transactional(readOnly = true)
+    public SharedDetail getByMember(long memberId, Long viewerId) {
+        return sharedDetail(mapper.findByMember(memberId), viewerId);
+    }
+
+    private SharedDetail sharedDetail(IslandMapper.SharedIsland island, Long viewerId) {
+        if (island == null) throw missingIsland();
+        if (!island.isPublic() && (viewerId == null || viewerId != island.memberId())) throw privateIsland();
+
+        return new SharedDetail(island.islandId(), island.name(), island.description(), island.width(), island.height(),
+                island.theme(), visibility(island.isPublic()), island.version(),
+                mapper.findPlacements(island.memberId(), island.islandId()), mapper.findLikes(island.islandId(), viewerId));
+    }
+
+    @Transactional
+    public IslandMapper.Likes setLike(long islandId, long memberId, boolean liked) {
+        // 좋아요 변경과 섬 공개 범위 수정은 동일한 섬 행을 잠가 순서대로 처리한다.
+        var island = mapper.lockById(islandId);
+        if (island == null) throw missingIsland();
+        if (!island.isPublic()) throw privateIsland();
+        if (island.memberId() == memberId) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "다른 회원의 여행섬에만 좋아요를 표시할 수 있습니다.");
+        }
+        if (liked) mapper.addLike(islandId, memberId);
+        else mapper.removeLike(islandId, memberId);
+        return mapper.findLikes(islandId, memberId);
+    }
+
+    private static ApiException privateIsland() {
+        return new ApiException(HttpStatus.FORBIDDEN, "ISLAND_PRIVATE", "비공개 여행섬입니다.");
+    }
+
+    private static Visibility visibility(boolean isPublic) {
+        return isPublic ? Visibility.PUBLIC : Visibility.PRIVATE;
+    }
+
+    record UpdatedInfo(long islandId, String name, Visibility visibility, int version) {}
+
+    record SharedDetail(long islandId, String name, String description, int width, int height, String theme,
+                        Visibility visibility, int version, List<IslandMapper.Placement> placements,
+                        IslandMapper.Likes likes) {}
 
     @Transactional
     public SavedPlacements savePlacements(long memberId, PlacementSaveRequest request) {
