@@ -93,6 +93,7 @@
 | VST-001 | Visit | POST | `/visits` | GPS 방문 인증 및 최초 방문 보상 | USER | P0 | visit_records, attraction_rewards, reward_histories, member_objects |
 | VST-002 | Visit | GET | `/visits` | 내 방문 인증 목록 조회 | USER | P1 | visit_records |
 | VST-003 | Visit | GET | `/visits/{visitId}` | 방문 인증 상세 조회 | OWNER | P1 | visit_records |
+| VST-004 | Visit | GET | `/visits/statistics` | 내 방문 지도 및 통계 조회 | USER | P1 | visit_records, attractions, regions, member_objects |
 | RWD-001 | Reward | GET | `/rewards/history` | 내 보상 이력 조회 | USER | P1 | reward_histories, island_objects |
 | RWD-002 | Reward | GET | `/attractions/{attractionId}/reward` | 관광지 보상 미리보기 | USER | P1 | attraction_rewards, island_objects |
 | INV-001 | Inventory | GET | `/inventory/objects` | 내 오브젝트 인벤토리 조회 | USER | P0 | member_objects, island_objects, island_placements |

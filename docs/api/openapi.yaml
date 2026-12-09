@@ -3943,6 +3943,122 @@
         }
       }
     },
+    "/visits/statistics": {
+      "get": {
+        "tags": [
+          "Visit"
+        ],
+        "operationId": "visit_statistics",
+        "summary": "내 방문 지도 및 통계 조회",
+        "description": "인증 회원의 방문 기록과 보유 오브젝트를 집계한다. 재방문은 전체 방문 횟수에 포함하며 지도 마커는 관광지당 하나다.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-api-id": "VST-004",
+        "x-priority": "P1",
+        "responses": {
+          "200": {
+            "description": "성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "totalVisitCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "visitedAttractionCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "visitedRegionCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "acquiredObjectCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "regionId": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "regionName": {
+                                "type": "string"
+                              },
+                              "visitedAttractionCount": {
+                                "type": "integer",
+                                "format": "int64"
+                              }
+                            }
+                          }
+                        },
+                        "markers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "attractionId": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "attractionName": {
+                                "type": "string"
+                              },
+                              "regionId": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "regionName": {
+                                "type": "string"
+                              },
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              },
+                              "visitCount": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "lastVisitedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/visits/{visitId}": {
       "get": {
         "tags": [

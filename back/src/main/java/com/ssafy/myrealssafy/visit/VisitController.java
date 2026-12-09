@@ -41,6 +41,11 @@ class VisitController {
                 visits.history(session.memberId(), regionId, attractionId, startDate, endDate, page, size, sort));
     }
 
+    @GetMapping("/statistics")
+    ApiResponse<VisitService.Statistics> statistics(@AuthenticationPrincipal AccessSession session) {
+        return ApiResponse.success("방문 통계 조회 완료", visits.statistics(session.memberId()));
+    }
+
     @GetMapping("/{visitId}")
     ApiResponse<VisitService.History> detail(@AuthenticationPrincipal AccessSession session,
             @PathVariable("visitId") @Positive long visitId) {

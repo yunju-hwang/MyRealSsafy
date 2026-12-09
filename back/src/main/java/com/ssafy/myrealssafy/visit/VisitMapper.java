@@ -71,6 +71,24 @@ interface VisitMapper {
     @Options(useGeneratedKeys = true, keyProperty = "rewardHistoryId", keyColumn = "reward_history_id")
     int insertReward(RewardInsert row);
 
+    @Select("""
+            SELECT a.attraction_id, a.title AS attraction_name, r.region_id, r.region_name,
+                   a.latitude, a.longitude, totals.visit_count, totals.last_visited_at
+            FROM (
+                SELECT attraction_id, COUNT(*) AS visit_count, MAX(visited_at) AS last_visited_at
+                FROM visit_records
+                WHERE member_id = #{memberId}
+                GROUP BY attraction_id
+            ) totals
+            JOIN attractions a ON a.attraction_id = totals.attraction_id
+            JOIN regions r ON r.region_id = a.region_id
+            ORDER BY totals.last_visited_at DESC, a.attraction_id DESC
+            """)
+    List<VisitService.MapMarker> findMapMarkers(@Param("memberId") long memberId);
+
+    @Select("SELECT COUNT(*) FROM member_objects WHERE member_id = #{memberId}")
+    long countOwnedObjects(@Param("memberId") long memberId);
+
     long countHistory(@Param("memberId") long memberId, @Param("filter") HistoryFilter filter);
 
     List<HistoryRow> listHistory(@Param("memberId") long memberId, @Param("filter") HistoryFilter filter,

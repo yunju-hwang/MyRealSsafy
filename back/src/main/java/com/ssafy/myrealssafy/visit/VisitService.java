@@ -14,8 +14,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,31 @@ public class VisitService {
         this.json = json;
         this.notifications = notifications;
     }
+
+    @Transactional(readOnly = true)
+    public Statistics statistics(long memberId) {
+        // Mapper에서 재방문을 관광지 한 행으로 묶고, 그 횟수를 합산해 전체 방문 수를 구한다.
+        var markers = mapper.findMapMarkers(memberId);
+        var regionCounts = markers.stream().collect(Collectors.groupingBy(
+                marker -> new Region(marker.regionId(), marker.regionName()), Collectors.counting()));
+        var regions = regionCounts.entrySet().stream()
+                .map(entry -> new RegionStatistics(entry.getKey().id(), entry.getKey().name(), entry.getValue()))
+                .sorted(Comparator.comparingLong(RegionStatistics::regionId))
+                .toList();
+        long totalVisitCount = markers.stream().mapToLong(MapMarker::visitCount).sum();
+        return new Statistics(totalVisitCount, markers.size(), regions.size(), mapper.countOwnedObjects(memberId),
+                regions, markers);
+    }
+
+    public record Statistics(long totalVisitCount, long visitedAttractionCount, long visitedRegionCount,
+                             long acquiredObjectCount, List<RegionStatistics> regions, List<MapMarker> markers) {}
+
+    public record RegionStatistics(long regionId, String regionName, long visitedAttractionCount) {}
+
+    public record MapMarker(long attractionId, String attractionName, long regionId, String regionName,
+                            BigDecimal latitude, BigDecimal longitude, long visitCount, Instant lastVisitedAt) {}
+
+    private record Region(long id, String name) {}
 
     @Transactional
     public Outcome verify(long memberId, VisitRequest request) {

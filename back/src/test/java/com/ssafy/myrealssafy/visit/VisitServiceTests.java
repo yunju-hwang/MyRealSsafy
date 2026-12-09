@@ -8,6 +8,7 @@ import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -15,6 +16,33 @@ class VisitServiceTests {
     private final VisitMapper mapper = mock(VisitMapper.class);
     private final TravelPlanMapper plans = mock(TravelPlanMapper.class);
     private final VisitService service = new VisitService(mapper, plans, new JsonMapper(), mock(com.ssafy.myrealssafy.notification.NotificationMapper.class));
+
+    @Test
+    void countsRevisitsWithoutDuplicatingAttractionsOrRegions() {
+        var now = Instant.parse("2026-12-09T00:00:00Z");
+        var markers = List.of(
+                new VisitService.MapMarker(1, "관광지 A", 3, "지역 A", BigDecimal.ZERO, BigDecimal.ZERO, 3, now),
+                new VisitService.MapMarker(2, "관광지 B", 3, "지역 A", BigDecimal.ZERO, BigDecimal.ZERO, 1, now),
+                new VisitService.MapMarker(3, "관광지 C", 8, "지역 B", BigDecimal.ZERO, BigDecimal.ZERO, 1, now));
+        when(mapper.findMapMarkers(11)).thenReturn(markers);
+        when(mapper.countOwnedObjects(11)).thenReturn(2L);
+
+        var result = service.statistics(11);
+
+        assertEquals(5, result.totalVisitCount());
+        assertEquals(3, result.visitedAttractionCount());
+        assertEquals(2, result.visitedRegionCount());
+        assertEquals(2, result.acquiredObjectCount());
+        assertEquals(List.of(new VisitService.RegionStatistics(3, "지역 A", 2),
+                new VisitService.RegionStatistics(8, "지역 B", 1)), result.regions());
+        assertEquals(markers, result.markers());
+    }
+
+    @Test
+    void returnsEmptyMapWhenMemberHasNoVisits() {
+        when(mapper.findMapMarkers(11)).thenReturn(List.of());
+        assertEquals(new VisitService.Statistics(0, 0, 0, 0, List.of(), List.of()), service.statistics(11));
+    }
 
     @Test
     void verifiesAccuracyAndTimeBoundaries() {
