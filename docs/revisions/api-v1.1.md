@@ -1703,6 +1703,8 @@ GET /api/v1/attractions/{attractionId}/reward
 GET /api/v1/inventory/objects?placed=false&page=0&size=20
 ```
 
+로그인한 회원의 개별 보유 오브젝트를 페이지로 조회한다. `placed`를 생략하면 전체, `true`는 배치됨, `false`는 미배치만 조회한다. `category`로 종류를 검색할 수 있다. 정렬은 `acquiredAt,desc`(기본) 또는 `acquiredAt,asc`를 사용한다. 페이지는 0부터 시작하며 기본 크기는 20, 최대 100이다.
+
 #### Response Item
 
 ```json
@@ -1711,6 +1713,8 @@ GET /api/v1/inventory/objects?placed=false&page=0&size=20
   "objectId": 11,
   "name": "해운대 오브젝트",
   "imageUrl": "/objects/haeundae.png",
+  "category": "BUILDING",
+  "rotatable": true,
   "width": 2,
   "height": 2,
   "placed": false,

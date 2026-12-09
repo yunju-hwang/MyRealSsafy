@@ -1775,7 +1775,7 @@ AI 플래너와 챗봇의 대화 유형을 구분하여 관리한다.
 | 관련 요구사항 | ISL-007~008, ISL-019~020 |
 | 사용자 | 회원 |
 | 우선순위 | P0 |
-| 관련 API | GET /api/v1/members/me/objects |
+| 관련 API | GET /api/v1/inventory/objects |
 | 관련 테이블 | member_objects, island_objects, island_placements |
 
 **입력:** 배치 여부, 오브젝트 유형, 페이지 정보
