@@ -1762,6 +1762,12 @@ GET /api/v1/inventory/objects/{memberObjectId}
 
 여행섬 배치 저장 과정에서 placementId가 변경될 수 있으므로 추억 조회는 memberObjectId를 기준으로 수행한다.
 
+다른 회원의 보유 오브젝트와 조회할 수 없는 ID는 404를 반환한다. 보상 방문이 없으면 `visit`은 null이며 삭제된 일기는 제외한다.
+
+### 13.5 오브젝트 도감 조회
+
+`GET /api/v1/objects`는 로그인 회원에게 활성 오브젝트 종류별 획득 여부와 활성 보상 조건(`acquisitionConditions`)을 제공한다. 응답은 `content`, `collectedCount`, `totalCount`, `percentage`를 포함한다. 같은 종류를 여러 개 획득해도 수집률에는 한 번만 집계한다. 수집 대상이 없으면 수집률은 0이다.
+
 ---
 
 ## 14. 여행섬 API

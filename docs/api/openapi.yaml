@@ -4280,6 +4280,19 @@
         }
       }
     },
+    "/objects": {
+      "get": {
+        "tags": ["Inventory"],
+        "summary": "오브젝트 도감 조회",
+        "operationId": "object_catalog",
+        "description": "활성 오브젝트별 획득 여부와 보상 조건을 조회한다. data에 content, collectedCount, totalCount, percentage를 반환한다.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "도감과 수집률 반환" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
     "/islands/me": {
       "get": {
         "tags": [
