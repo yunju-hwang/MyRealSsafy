@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Progress;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
+import com.ssafy.myrealssafy.notification.NotificationMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -25,11 +26,13 @@ public class VisitService {
     private final VisitMapper mapper;
     private final TravelPlanMapper plans;
     private final JsonMapper json;
+    private final NotificationMapper notifications;
 
-    VisitService(VisitMapper mapper, TravelPlanMapper plans, JsonMapper json) {
+    VisitService(VisitMapper mapper, TravelPlanMapper plans, JsonMapper json, NotificationMapper notifications) {
         this.mapper = mapper;
         this.plans = plans;
         this.json = json;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -144,6 +147,7 @@ public class VisitService {
         var row = new VisitMapper.RewardInsert(visit.memberId, visit.attractionId, rule.rewardId(), visit.id, rule.objectId());
         if (mapper.insertObject(row) != 1 || row.memberObjectId == null
                 || mapper.insertReward(row) != 1 || row.rewardHistoryId == null) throw writeFailure();
+        notifications.rewardGranted(visit.memberId, row.rewardHistoryId);
         return new Reward(row.rewardHistoryId, row.memberObjectId, row.objectId, rule.name(), rule.imageUrl(), rule.width(), rule.height());
     }
 

@@ -2128,7 +2128,7 @@ GET /api/v1/notifications?page=0&size=20
 PATCH /api/v1/notifications/{notificationId}/read
 ```
 
-성공 응답: 204 No Content
+성공 응답: 204 No Content. 이미 읽은 알림은 다시 요청해도 성공하며, 본인 소유가 아니거나 없는 알림은 404를 반환한다.
 
 ### 16.3 NTF-003 전체 알림 읽음 처리
 
