@@ -1367,7 +1367,9 @@ GET /api/v1/ai/plan-suggestions/{suggestionId}
 
 changes는 프론트엔드 비교 화면에 필요한 구조화된 변경 정보이다.
 
-날씨 제안의 교체 정보는 `proposedPlan.changes`에 저장한다. 항목 식별자와 날짜, 기존·대체 관광지 ID 및 이름을 제공한다. 예보 시각과 강수확률 근거는 실제 DDL의 `sources` JSON에 `WEATHER_FORECAST` 항목으로 저장한다.
+날씨 제안의 `data.changes`에는 제안 당시의 교체 전후 관광지 ID 및 이름, 일정 ID, 여행 날짜, 방문 순서가 들어간다. 저장된 경우 `startTime`과 두 관광지 사이의 직선거리 `replacementDistanceMeters`도 제공한다.
+
+`data.weatherEvidence`에는 예보 시각과 최신 강수확률이 들어간다. 같은 방문 일정의 이전 관측값이 있을 때만 `previousPrecipitationProbability`를 제공한다. 이 배열은 기존 `sources`의 `WEATHER_FORECAST` 항목에서 가져온다. 기존 응답 필드는 유지하며, 신규 일정 제안의 두 배열은 비어 있다.
 
 ### 11.4 AI-009 변경 제안 승인
 

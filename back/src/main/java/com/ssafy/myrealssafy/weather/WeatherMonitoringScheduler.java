@@ -107,7 +107,10 @@ class WeatherMonitoringScheduler {
                     && previous.forecast().precipitationProbability().compareTo(RAIN_THRESHOLD) >= 0));
         var current = new Snapshot(target.attractionId(), visitAt, batch.fetchedAt(), forecast.get(), episode,
                 uncertainEpisode);
-        if (risky) suggestions.propose(target, current, uncertainEpisode);
+        if (risky) {
+            BigDecimal previousProbability = sameVisit ? previous.forecast().precipitationProbability() : null;
+            suggestions.propose(target, current, previousProbability, uncertainEpisode);
+        }
         redis.opsForValue().set(key, json.writeValueAsString(current), Duration.ofHours(48));
     }
 
