@@ -2197,6 +2197,10 @@ GET /api/v1/external/weather?latitude=35.16&longitude=129.16&date=2026-12-20
 
 Q&A는 게시글 유형을 이용하여 구분하는 방식을 기본안으로 한다.
 
+게시글 상세 응답은 `data.post`, `data.imageUrls`, `data.likes`를 포함한다. `planId`와 `islandId`는 본인의 공개 리소스만 연결할 수 있으며, 연결된 리소스가 비공개로 바뀌면 조회 응답에서 해당 ID는 null이다. 게시글 수정에서 `imageUrls`를 보내면 첨부 전체를 교체한다.
+
+좋아요는 `PUT /api/v1/posts/{postId}/likes/me`로 등록하고 같은 경로에 `DELETE`를 보내 취소한다. 두 요청 모두 `200`과 `likeCount`, `liked`를 반환한다.
+
 ### 18.1 Q&A 질문 등록
 
 ```http
@@ -2205,7 +2209,7 @@ POST /api/v1/posts
 
 ```json
 {
-  "postType": "QNA",
+  "boardType": "QNA",
   "title": "부산 여행 질문",
   "content": "부산에서 대중교통으로 갈 수 있는 관광지가 궁금합니다."
 }
@@ -2214,7 +2218,7 @@ POST /api/v1/posts
 ### 18.2 Q&A 질문 목록
 
 ```http
-GET /api/v1/posts?postType=QNA&page=0&size=20
+GET /api/v1/posts?boardType=QNA&page=0&size=20
 ```
 
 ### 18.3 Q&A 답변 등록
@@ -2245,9 +2249,9 @@ POST /api/v1/posts/{postId}/comments
 
 Q&A 필수 기능에 해당하는 API는 P0로 상향한다.
 
-기존 posts 테이블의 유형 컬럼과 허용값을 확인한 후 postType을 적용한다.
+게시판 유형은 OpenAPI와 DB에 맞춰 `boardType`으로 받는다.
 
-답변 채택 기능은 기존 ERD 지원 여부를 확인한 후 별도로 추가한다.
+Q&A 질문 작성자는 `PATCH /api/v1/posts/{postId}/accepted-answer`에 `commentId`를 보내 해당 질문의 최상위 답변을 채택할 수 있다. 다른 답변을 채택하면 이전 채택을 해제한다.
 
 ---
 
@@ -2638,8 +2642,8 @@ export const saveIslandPlacements = (payload) =>
 | AI 대화 및 메시지 조회 | GET /ai/conversations/{conversationId} |
 | 여행 일기 작성 | POST /visits/{visitId}/records |
 | 회원 공개 여행섬 | GET /members/{memberId}/island |
-| 게시글 좋아요 | POST /posts/{postId}/like |
-| 게시글 좋아요 취소 | DELETE /posts/{postId}/like |
+| 게시글 좋아요 | PUT /posts/{postId}/likes/me |
+| 게시글 좋아요 취소 | DELETE /posts/{postId}/likes/me |
 
 추가 정합성 확인 항목:
 
