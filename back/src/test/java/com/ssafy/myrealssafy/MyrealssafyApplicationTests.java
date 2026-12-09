@@ -817,7 +817,7 @@ class MyrealssafyApplicationTests {
     private org.springframework.ai.chat.model.ChatModel plannerModel;
 
     @Test
-    void answersOwnedChatbotAndLimitsRepeatedRequests() throws Exception {
+    void searchesAttractionsForOwnedChatbotAndLimitsRepeatedRequests() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var now = java.time.Instant.EPOCH;
         var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT;
@@ -830,8 +830,26 @@ class MyrealssafyApplicationTests {
         when(aiConversations.findRecentVisibleMessages(101, 501, 1)).thenReturn(java.util.List.of(priorAnswer));
         when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
                 eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L, 11L);
-        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.messages.Message[].class)))
-                .thenReturn("우산과 방수 신발을 챙겨보세요.");
+        when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.Region(26, null, "26", "부산광역시", 1)));
+        var query = new com.ssafy.myrealssafy.attraction.dto.AttractionSearch(26L, null, null,
+                com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType.INDOOR, false, 5, 0);
+        when(catalogMapper.count(query)).thenReturn(1L);
+        when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.attraction.dto.AttractionSummary(
+                        42, "실내 박물관", 14, "부산", null, null, "INDOOR", null, false)));
+        var search = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
+                "call_1", "function", "searchAttractions", """
+                        {"regionName":"부산","environmentType":"INDOOR"}
+                        """);
+        var toolRequest = org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .toolCalls(java.util.List.of(search)).build();
+        var finalReply = new org.springframework.ai.chat.messages.AssistantMessage("실내 박물관을 추천해요.");
+        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class)))
+                .thenReturn(new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(toolRequest))),
+                        new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(finalReply))));
         var ids = new java.util.concurrent.atomic.AtomicLong(600);
         when(aiConversations.insertMessage(ArgumentMatchers.any())).thenAnswer(invocation -> {
             com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage row = invocation.getArgument(0);
@@ -841,7 +859,7 @@ class MyrealssafyApplicationTests {
 
         String path = "/api/v1/ai/conversations/501/messages";
         String request = """
-                {"message":"비 오는 날 여행 준비물 알려줘."}
+                {"message":"부산에서 실내 관광지 추천해 줘."}
                 """;
         mvc.perform(post(path).contentType("application/json").content(request)).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/ai/conversations/999/messages").header("Authorization", bearer)
@@ -850,10 +868,14 @@ class MyrealssafyApplicationTests {
         mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.conversationType").value("CHATBOT"))
                 .andExpect(jsonPath("$.data.messageId").value(602))
-                .andExpect(jsonPath("$.data.content").value("우산과 방수 신발을 챙겨보세요."));
+                .andExpect(jsonPath("$.data.content").value("실내 박물관을 추천해요."))
+                .andExpect(jsonPath("$.data.recommendedAttractions[0].attractionId").value(42))
+                .andExpect(jsonPath("$.data.sources[0].resourceId").value(42));
         mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(request))
                 .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
-        org.mockito.Mockito.verify(plannerModel).call(ArgumentMatchers.any(org.springframework.ai.chat.messages.Message[].class));
+        org.mockito.Mockito.verify(plannerModel, org.mockito.Mockito.times(2))
+                .call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class));
+        org.mockito.Mockito.verify(catalogMapper).findPage(query, null);
         org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.times(2)).insertMessage(ArgumentMatchers.any());
     }
 
