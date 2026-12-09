@@ -91,3 +91,10 @@
 ### AI 플래너 메시지 검증
 
 `back/.env`에 `AI_CHAT_MODEL=openai`와 SSAFY의 `GMS_API_KEY`를 설정한 뒤 서버를 재시작한다. `openai`는 Spring AI의 호환 클라이언트를 선택하는 값이다. 호출 대상은 GMS OpenAI 호환 경로이며, 기본 `GMS_CHAT_MODEL`은 `gpt-4.1-mini`, 최대 응답은 256토큰이다. Swagger에서 로그인하고 PLANNER 대화를 생성한 후 메시지 요청을 보낸다. 필수 조건을 일부만 보내면 추가 질문이 나타나고, 나머지 조건을 이어서 보내면 `ready=true`인지 확인한다. 자동 테스트는 모델 응답을 대체한다.
+
+## 소셜 로그인
+
+- [ ] 카카오·네이버 개발자 콘솔에서 로그인과 이메일 제공을 설정하고 백엔드 콜백 URL을 등록한다.
+- [ ] `SOCIAL_KAKAO_CLIENT_ID`, `SOCIAL_KAKAO_CLIENT_SECRET`, `SOCIAL_KAKAO_CALLBACK_URL` 및 네이버의 `SOCIAL_NAVER_*` 변수에 환경별 값을 설정한다. 로컬에서 백엔드 포트가 8081이면 예시 콜백의 포트도 8081로 맞춘다.
+- [ ] 프론트와 백엔드의 쿠키 정책을 확인한다. 콜백 성공 후 프론트가 인증 쿠키를 포함해 `POST /api/v1/auth/refresh`를 호출하고 로그인 상태를 초기화하는지 확인한다.
+- [ ] 신규 가입, 재로그인, 인증 취소, 기존 회원과 동일한 이메일로 가입 시도, 동의 없이 신규 가입 시도를 각각 검증한다.

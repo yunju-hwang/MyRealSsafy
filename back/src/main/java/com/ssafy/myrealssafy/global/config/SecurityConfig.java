@@ -37,7 +37,12 @@ public class SecurityConfig {
                 .matcher(HttpMethod.POST, "/api/v1/auth/password/reset-request");
         var reset = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/auth/password/reset");
-        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail, resetRequest, reset);
+        var socialAuthorize = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/api/v1/auth/social/{provider}/authorize");
+        var socialCallback = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/api/v1/auth/social/{provider}/callback");
+        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail, resetRequest, reset,
+                socialAuthorize, socialCallback);
         var changePassword = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PATCH, "/api/v1/members/me/password");
         var withdraw = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/members/me");

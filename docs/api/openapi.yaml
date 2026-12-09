@@ -645,7 +645,7 @@
         ],
         "summary": "소셜 로그인 인가 URL 조회",
         "operationId": "auth_005",
-        "description": "권한: PUBLIC · 우선순위: P2 · 관련 저장소: social_accounts",
+        "description": "브라우저에 5분짜리 인증 쿠키를 설정하고 제공자 인가 URL을 반환한다. 신규 가입을 허용하려면 명시적 약관 동의를 받아 termsAgreed=true로 요청한다.",
         "security": [],
         "parameters": [
           {
@@ -656,9 +656,16 @@
               "type": "string",
               "enum": [
                 "KAKAO",
-                "NAVER",
-                "GOOGLE"
+                "NAVER"
               ]
+            }
+          },
+          {
+            "name": "termsAgreed",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -673,7 +680,24 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authorizationUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -698,6 +722,9 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "OAuth 설정 또는 Redis를 사용할 수 없음"
           }
         }
       }
@@ -709,7 +736,7 @@
         ],
         "summary": "소셜 로그인 콜백",
         "operationId": "auth_006",
-        "description": "권한: PUBLIC · 우선순위: P2 · 관련 저장소: members, social_accounts, Redis",
+        "description": "일회용 state 및 브라우저 쿠키를 검증한다. 성공 시 Refresh Token 쿠키를 설정하고 프론트의 /login?social=success로 이동한다. 기존 회원 이메일과 일치해도 자동 연결하지 않는다.",
         "security": [],
         "parameters": [
           {
@@ -720,9 +747,32 @@
               "type": "string",
               "enum": [
                 "KAKAO",
-                "NAVER",
-                "GOOGLE"
+                "NAVER"
               ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -734,12 +784,18 @@
           "Redis"
         ],
         "responses": {
-          "200": {
-            "description": "성공",
-            "content": {
-              "application/json": {
+          "303": {
+            "description": "프론트 로그인 완료 화면으로 이동",
+            "headers": {
+              "Location": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -757,13 +813,26 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "description": "기존 이메일 또는 소셜 계정 충돌",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableEntity"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "description": "제공자 토큰 또는 프로필 조회 실패"
+          },
+          "503": {
+            "description": "OAuth 설정 또는 Redis를 사용할 수 없음"
           }
         }
       }
