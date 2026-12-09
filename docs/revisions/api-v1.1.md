@@ -2019,7 +2019,8 @@ POST /api/v1/visits/{visitId}/records
 - 방문 기록 존재 여부 검증
 - 방문 기록 소유권 검증
 - 기존 일기 존재 여부 확인
-- 방문 기록당 하나의 일기만 생성
+- 방문 기록당 하나의 일기만 생성한다. 삭제된 일기도 방문당 유일성 검사에 포함한다.
+- 공개 범위를 생략하면 PRIVATE로 설정한다.
 - DB UNIQUE 제약조건 적용
 
 #### 예외
@@ -2042,7 +2043,7 @@ GET /api/v1/records?page=0&size=20
 GET /api/v1/records/{recordId}
 ```
 
-공개 일기는 비회원도 조회할 수 있으며 비공개 일기는 소유자만 조회할 수 있다.
+공개 일기는 비회원도 조회할 수 있으며 비공개 일기는 소유자만 조회할 수 있다. 비공개 일기에 접근할 권한이 없으면 404를 반환한다.
 
 ### 15.4 REC-004 여행 일기 수정
 
@@ -2072,27 +2073,9 @@ DELETE /api/v1/records/{recordId}
 POST /api/v1/records/{recordId}/photos
 ```
 
-기존 OpenAPI의 이미지 URL 등록 계약을 유지하는 경우:
+HTTP(S) 이미지 URL 또는 `/uploads/records/photo.jpg` 같은 서비스 내부 경로를 `imageUrl`에 전달한다. 사진은 일기당 최대 10장 등록할 수 있다. `displayOrder`는 선택이며 기본값은 0이다.
 
-```json
-{
-  "imageUrl": "/uploads/records/photo.jpg"
-}
-```
-
-직접 파일 업로드 방식으로 변경하는 경우:
-
-```http
-Content-Type: multipart/form-data
-```
-
-| 필드 | 자료형 | 필수 |
-|---|---|---|
-| files | MultipartFile[] | Y |
-
-두 방식을 동시에 확정하지 않는다.
-
-이미지 저장소 및 업로드 방식 결정 후 OpenAPI 계약을 통일한다.
+`DELETE /api/v1/records/{recordId}/photos/{photoId}`는 해당 일기의 사진 메타데이터를 삭제한다. 일기 삭제 시에도 연결된 사진 메타데이터를 함께 삭제한다.
 
 ---
 
