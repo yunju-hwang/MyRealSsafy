@@ -1578,6 +1578,8 @@ sequenceDiagram
 
 최초 방문이라도 지급 가능한 보상 규칙이 존재하지 않으면 rewardGranted는 false가 될 수 있다.
 
+연결된 일정이 있으면 인증 성공 응답의 `progress`와 여행 계획 상세의 `progress`에서 `visitedCount`, `totalCount`, `percentage`를 제공한다. `totalCount`는 방문 예정·완료 일정의 합이며 생략한 일정은 제외한다. 비율은 정수로 반올림하고 대상이 없으면 0을 반환한다. 일정 연결이 없는 인증 응답의 `progress`는 null이다. 재전송에는 저장된 최초 응답을 반환하므로 현재 진행률은 계획 상세에서 다시 조회한다.
+
 #### GPS 검증 정책
 
 | 검증 항목 | 기준 |

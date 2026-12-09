@@ -20,11 +20,12 @@ public final class TravelPlanView {
     public record Detail(long planId, long regionId, String regionName, String title, String description,
                          LocalDate startDate, LocalDate endDate, int travelerCount, BigDecimal budget,
                          String transportType, boolean isPublic, Status status, int version,
-                         List<Day> days, ExpenseTotals expenseTotals) {
+                         List<Day> days, ExpenseTotals expenseTotals, Progress progress) {
         public static Detail from(Summary plan, List<Day> days, ExpenseTotals totals) {
+            var items = days.stream().flatMap(day -> day.items().stream()).toList();
             return new Detail(plan.planId(), plan.regionId(), plan.regionName(), plan.title(), plan.description(),
                     plan.startDate(), plan.endDate(), plan.travelerCount(), plan.budget(), plan.transportType(),
-                    plan.isPublic(), plan.status(), plan.version(), days, totals);
+                    plan.isPublic(), plan.status(), plan.version(), days, totals, Progress.from(items));
         }
     }
 
@@ -33,6 +34,17 @@ public final class TravelPlanView {
     public record Item(long itemId, long dayId, long attractionId, String attractionName, String environmentType,
                        int visitOrder, LocalTime startTime, LocalTime endTime, Integer stayMinutes,
                        BigDecimal estimatedCost, String memo, String status) {}
+
+    public record Progress(long visitedCount, long totalCount, int percentage) {
+        public static Progress from(List<Item> items) {
+            long visited = items.stream().filter(item -> "VISITED".equals(item.status())).count();
+            long planned = items.stream().filter(item -> "PLANNED".equals(item.status())).count();
+            // 생략한 일정은 방문 대상에서 제외한다.
+            long total = visited + planned;
+            int percentage = total == 0 ? 0 : (int) Math.round(100.0 * visited / total);
+            return new Progress(visited, total, percentage);
+        }
+    }
 
     public record ExpenseTotals(BigDecimal estimatedTotal, BigDecimal actualTotal) {}
 }

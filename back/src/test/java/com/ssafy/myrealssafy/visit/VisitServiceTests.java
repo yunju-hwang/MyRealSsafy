@@ -33,6 +33,8 @@ class VisitServiceTests {
         when(mapper.lockPlanItem(401)).thenReturn(new VisitMapper.PlanItem(301, 11, 3, 101, "PLANNED"));
         when(mapper.markVisited(401)).thenReturn(1);
         when(plans.advanceVersion(301, 3)).thenReturn(1);
+        when(plans.findItems(301)).thenReturn(java.util.List.of(item(401, "VISITED"),
+                item(402, "PLANNED"), item(403, "SKIPPED")));
         when(mapper.findReward(101, 12)).thenReturn(new VisitMapper.RewardRule(6, 7, "조개", "/shell.png", 2, 2, true));
         var hash = new java.util.concurrent.atomic.AtomicReference<String>();
         when(mapper.insertVisit(any())).thenAnswer(call -> {
@@ -60,10 +62,13 @@ class VisitServiceTests {
         var created = service.verify(11, request);
         assertTrue(created.result().rewardGranted());
         assertEquals(4, created.result().planVersion());
+        assertEquals(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Progress(1, 2, 50), created.result().progress());
         when(mapper.findRequest(11, request.requestKey())).thenReturn(new VisitMapper.ExistingVisit(hash.get(), snapshot.get()));
         var replay = service.verify(11, request);
         assertTrue(replay.replayed());
         assertEquals(created.result().reward(), replay.result().reward());
+        assertEquals(created.result().progress(), replay.result().progress());
+        verify(plans).findItems(301);
         var changed = request(request.measuredAt(), "25.5");
         assertThrows(ApiException.class, () -> service.verify(11, changed));
         verify(mapper).insertVisit(any());
@@ -98,6 +103,11 @@ class VisitServiceTests {
         assertTrue(service.detail(11, 801).firstVisit());
         assertThrows(ApiException.class, () -> service.detail(12, 801));
         assertThrows(ApiException.class, () -> service.history(11, null, null, date, date.minusDays(1), 0, 20, "visitedAt,desc"));
+    }
+
+    private static com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item item(long id, String status) {
+        return new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Item(
+                id, 1, id, "관광지", "OUTDOOR", 1, null, null, null, null, null, status);
     }
 
     private static VisitRequest request(Instant measuredAt, String accuracy) {
