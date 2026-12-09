@@ -1693,6 +1693,8 @@ GET /api/v1/attractions/{attractionId}/reward
 }
 ```
 
+활성 보상 규칙 또는 오브젝트가 없으면 `reward`는 `null`이다. 이미 방문했다면 보상 후보는 표시할 수 있지만 `rewardAvailable`은 `false`다.
+
 미리보기 결과는 실제 지급을 보장하지 않는다.
 
 보상 지급은 GPS 방문 인증 트랜잭션에서 최종 결정한다.
