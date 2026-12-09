@@ -111,6 +111,10 @@ public class SecurityConfig {
         var createNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/notices");
         var editNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/notices/{noticeId}");
         var deleteNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/admin/notices/{noticeId}");
+        var createObject = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/objects");
+        var editObject = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/objects/{objectId}");
+        var createRewardRule = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/reward-rules");
+        var editRewardRule = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/reward-rules/{rewardId}");
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
@@ -118,7 +122,8 @@ public class SecurityConfig {
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
                         createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
-                        readNotification, readAllNotifications, createNotice, editNotice, deleteNotice))
+                        readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
+                        createObject, editObject, createRewardRule, editRewardRule))
                 .cors(cors -> cors.configurationSource(corsSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
