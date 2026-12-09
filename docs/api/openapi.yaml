@@ -3330,7 +3330,7 @@
         ],
         "summary": "AI 메시지 전송 및 동기 응답",
         "operationId": "ai_005",
-        "description": "CHATBOT 대화는 일반 여행 답변(content)을 반환한다. 관광지 검색 시 DB 결과 최대 5개를 recommendedAttractions와 sources로 제공한다. 조회 결과가 없으면 두 배열은 비어 있다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용한다. PLANNER 대화는 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
+        "description": "CHATBOT 대화는 일반 여행 답변(content)을 반환한다. 관광지 검색 시 DB 결과 최대 5개를 recommendedAttractions와 sources로 제공한다. 관광지 방문 날짜의 예보 조회에 성공하면 weatherEvidence와 WEATHER_FORECAST 출처를 반환한다. 챗봇은 요청당 조회 도구 하나를 최대 한 번 호출한다. 회원당 첫 요청부터 60초 동안 최대 10회까지 허용한다. PLANNER 대화는 누적 여행 조건과 추가 질문을 반환한다. suggestionId를 함께 보내면 같은 대화의 승인 대기 신규 일정 제안을 수정하며, data.sourceSuggestionId와 data.suggestion(새 PENDING 제안)을 반환한다.",
         "security": [
           {
             "bearerAuth": []

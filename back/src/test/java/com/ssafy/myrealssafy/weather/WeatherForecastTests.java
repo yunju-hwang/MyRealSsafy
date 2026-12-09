@@ -25,10 +25,10 @@ class WeatherForecastTests {
         assertEquals(0, BigDecimal.valueOf(70).compareTo(forecast.precipitationProbability()));
         assertEquals("Rain", forecast.weatherCondition());
         Instant start = forecast.forecastAt();
-        assertEquals(forecast, WeatherMonitoringScheduler.selectForecast(forecasts, start.plus(2, ChronoUnit.HOURS))
+        assertEquals(forecast, WeatherForecastService.selectForecast(forecasts, start.plus(2, ChronoUnit.HOURS))
                 .orElseThrow());
-        assertTrue(WeatherMonitoringScheduler.selectForecast(forecasts, start.minusSeconds(1)).isEmpty());
-        assertTrue(WeatherMonitoringScheduler.selectForecast(forecasts, start.plus(3, ChronoUnit.HOURS)).isEmpty());
+        assertTrue(WeatherForecastService.selectForecast(forecasts, start.minusSeconds(1)).isEmpty());
+        assertTrue(WeatherForecastService.selectForecast(forecasts, start.plus(3, ChronoUnit.HOURS)).isEmpty());
     }
 
     @Test

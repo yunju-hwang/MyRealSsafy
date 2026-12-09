@@ -879,6 +879,59 @@ class MyrealssafyApplicationTests {
         org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.times(2)).insertMessage(ArgumentMatchers.any());
     }
 
+    @MockitoBean
+    private com.ssafy.myrealssafy.weather.WeatherForecastService chatbotForecast;
+
+    @Test
+    void returnsWeatherEvidenceFromChatbotTool() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.EPOCH;
+        var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, null, now, now));
+        when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L);
+        var query = new com.ssafy.myrealssafy.attraction.dto.AttractionSearch(null, null, "해운대해수욕장", null,
+                false, 5, 0);
+        var lat = new java.math.BigDecimal("35.16");
+        var lon = new java.math.BigDecimal("129.16");
+        var visitAt = java.time.Instant.parse("2026-12-20T03:00:00Z");
+        when(catalogMapper.count(query)).thenReturn(1L);
+        when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(
+                new com.ssafy.myrealssafy.attraction.dto.AttractionSummary(
+                        42, "해운대해수욕장", 12, "부산", lat, lon, "OUTDOOR", null, false)));
+        when(chatbotForecast.forecast(lat, lon, visitAt)).thenReturn(java.util.Optional.of(
+                new com.ssafy.myrealssafy.weather.WeatherForecastService.Reading(visitAt, now, "Rain",
+                        java.math.BigDecimal.TEN, java.math.BigDecimal.valueOf(80))));
+        var search = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
+                "call_weather", "function", "getAttractionForecast", """
+                        {"attractionName":"해운대해수욕장","visitDate":"2026-12-20"}
+                        """);
+        var toolRequest = org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .toolCalls(java.util.List.of(search)).build();
+        var reply = new org.springframework.ai.chat.messages.AssistantMessage("강수확률은 80%예요.");
+        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class)))
+                .thenReturn(new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(toolRequest))),
+                        new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(reply))));
+        var ids = new java.util.concurrent.atomic.AtomicLong(600);
+        when(aiConversations.insertMessage(ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage row = invocation.getArgument(0);
+            row.setMessageId(ids.incrementAndGet());
+            return 1;
+        });
+        mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"message":"12월 20일 해운대해수욕장 날씨 알려줘."}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sources[0].type").value("WEATHER_FORECAST"))
+                .andExpect(jsonPath("$.data.weatherEvidence.attractionId").value(42))
+                .andExpect(jsonPath("$.data.weatherEvidence.forecast.precipitationProbability").value(80));
+        org.mockito.Mockito.verify(chatbotForecast).forecast(lat, lon, visitAt);
+    }
+
     @Test
     void accumulatesPlannerConditionsAndAsksForMissingFields() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
