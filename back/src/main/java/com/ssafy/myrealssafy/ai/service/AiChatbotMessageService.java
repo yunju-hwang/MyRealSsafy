@@ -10,6 +10,7 @@ import com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.InsertMessage;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -46,7 +47,9 @@ public class AiChatbotMessageService {
             구체적인 관광지 추천이나 검색 요청에는 searchAttractions를 사용한다.
             도구 결과의 관광지만 추천하고 결과가 없거나 지역이 모호하면 조건을 물어본다.
             관광지 정보는 도구 결과에 나온 범위로 설명한다.
-            실시간 날씨, 영업시간, 가격, 교통 상황은 확인할 수 없으므로 확인한 것처럼 말하지 않는다.
+            관광지의 날짜별 날씨는 getAttractionForecast를 사용하되 장소와 날짜가 불명확하면 먼저 물어본다.
+            도구 조회가 실패하거나 예보 범위를 벗어나면 기온이나 강수확률을 추정하지 않는다.
+            영업시간, 가격, 교통 상황은 확인할 수 없으므로 확인한 것처럼 말하지 않는다.
             이 대화에는 일정 저장이나 수정 기능이 없다. 사용자가 요청하면 앱의 AI 여행 플래너로 안내한다.
             여행과 관련 없는 질문은 여행 질문으로 안내한다.
             """;
@@ -57,18 +60,21 @@ public class AiChatbotMessageService {
     private final String keyPrefix;
     private final TransactionTemplate transaction;
     private final ChatbotAttractionSearchTool attractionSearch;
+    private final ChatbotWeatherTool weather;
     private final ToolCallingManager toolManager;
     private final JsonMapper json;
 
     public AiChatbotMessageService(AiConversationMapper conversations, ObjectProvider<ChatModel> models,
             StringRedisTemplate redis, @Value("${app.auth.redis-key-prefix}") String keyPrefix,
-            PlatformTransactionManager manager, ChatbotAttractionSearchTool attractionSearch, JsonMapper json) {
+            PlatformTransactionManager manager, ChatbotAttractionSearchTool attractionSearch,
+            ChatbotWeatherTool weather, JsonMapper json) {
         this.conversations = conversations;
         this.models = models;
         this.redis = redis;
         this.keyPrefix = keyPrefix;
         this.transaction = new TransactionTemplate(manager);
         this.attractionSearch = attractionSearch;
+        this.weather = weather;
         this.toolManager = ToolCallingManager.builder().build();
         this.json = json;
     }
@@ -81,8 +87,11 @@ public class AiChatbotMessageService {
         checkRateLimit(memberId);
         var history = conversations.findRecentVisibleMessages(memberId, conversationId, 6);
         Answer answer = ask(model, history, question.strip());
-        var sources = answer.attractions().stream().map(item ->
-                new Source("ATTRACTION_DATABASE", item.attractionId(), item.name())).toList();
+        var sources = new ArrayList<>(answer.attractions().stream().map(item ->
+                new Source("ATTRACTION_DATABASE", item.attractionId(), item.name())).toList());
+        if (answer.weatherEvidence() != null) {
+            sources.add(new Source("WEATHER_FORECAST", answer.weatherEvidence().attractionId(), answer.weatherEvidence().name()));
+        }
         // 모델을 기다리는 동안 대화 잠금을 보유하지 않는다. 저장 시 최신 메시지를 확인한다.
         long messageId = Objects.requireNonNull(transaction.execute(status -> {
             if (conversations.lockOwned(memberId, conversationId) == null) {
@@ -92,12 +101,15 @@ public class AiChatbotMessageService {
                 throw new ApiException(HttpStatus.CONFLICT, "AI_CONVERSATION_CHANGED", "대화가 변경됐습니다. 다시 시도해 주세요.");
             }
             save(conversationId, "USER", question.strip(), null);
+            var metadata = json.createObjectNode();
+            if (!sources.isEmpty()) metadata.set("sources", json.valueToTree(sources));
+            if (answer.weatherEvidence() != null) metadata.set("weatherEvidence", json.valueToTree(answer.weatherEvidence()));
             long replyId = save(conversationId, "ASSISTANT", answer.content(),
-                    sources.isEmpty() ? null : json.writeValueAsString(sources));
+                    sources.isEmpty() ? null : json.writeValueAsString(answer.weatherEvidence() == null ? sources : metadata));
             conversations.touch(conversationId);
             return replyId;
         }));
-        return new Reply(conversationId, Type.CHATBOT, messageId, "ASSISTANT", answer.content(), answer.attractions(), sources);
+        return new Reply(conversationId, Type.CHATBOT, messageId, "ASSISTANT", answer.content(), answer.attractions(), sources, answer.weatherEvidence());
     }
 
     private void checkRateLimit(long memberId) {
@@ -117,7 +129,7 @@ public class AiChatbotMessageService {
 
     private Answer ask(ChatModel model, List<Message> history, String question) {
         var prompt = new ArrayList<org.springframework.ai.chat.messages.Message>();
-        prompt.add(new SystemMessage(INSTRUCTIONS));
+        prompt.add(new SystemMessage(INSTRUCTIONS + "\n한국 기준 오늘 날짜: " + LocalDate.now(ChatbotWeatherTool.SEOUL)));
         for (int i = history.size() - 1; i >= 0; i--) {
             var message = history.get(i);
             String content = message.content();
@@ -134,15 +146,23 @@ public class AiChatbotMessageService {
                 })
                 .description("활성 관광지를 지역명, 관광지 이름 키워드, 실내외 유형으로 검색한다. 지역 또는 키워드는 필수다.")
                 .inputType(Query.class).build();
+        var weatherResult = new AtomicReference<ChatbotWeatherTool.Evidence>();
+        var weatherCallback = FunctionToolCallback.builder(ChatbotWeatherTool.NAME, (ChatbotWeatherTool.Query query) -> {
+                    var found = weather.lookup(query);
+                    weatherResult.set(found.evidence());
+                    return found;
+                })
+                .description("관광지 이름과 방문 날짜(YYYY-MM-DD)로 강수확률과 기온을 조회한다. 방문 시각(HH:mm)은 선택이다.")
+                .inputType(ChatbotWeatherTool.Query.class).build();
         String answer;
         try {
-            var request = new Prompt(prompt, OpenAiChatOptions.builder().toolCallbacks(callback)
+            var request = new Prompt(prompt, OpenAiChatOptions.builder().toolCallbacks(callback, weatherCallback)
                     .parallelToolCalls(false).maxRetries(0).timeout(java.time.Duration.ofSeconds(15)).build());
             var response = model.call(request);
             if (response != null && response.hasToolCalls()) {
                 var calls = response.getResult().getOutput().getToolCalls();
                 // 허용된 조회 도구를 한 번만 호출하고, 후속 모델 응답에는 도구를 제공하지 않는다.
-                if (calls.size() != 1 || !ChatbotAttractionSearchTool.NAME.equals(calls.get(0).name())
+                if (calls.size() != 1 || !List.of(ChatbotAttractionSearchTool.NAME, ChatbotWeatherTool.NAME).contains(calls.get(0).name())
                         || calls.get(0).arguments() == null || calls.get(0).arguments().length() > 500) {
                     throw invalidAnswer();
                 }
@@ -165,7 +185,7 @@ public class AiChatbotMessageService {
         if (answer == null || answer.isBlank() || answer.length() > 10000) {
             throw invalidAnswer();
         }
-        return new Answer(answer.strip(), result.get().attractions());
+        return new Answer(answer.strip(), result.get().attractions(), weatherResult.get());
     }
 
     private static ApiException invalidAnswer() {
@@ -184,10 +204,11 @@ public class AiChatbotMessageService {
         return messages.isEmpty() ? 0 : messages.get(0).messageId();
     }
 
-    private record Answer(String content, List<Attraction> attractions) {}
+    private record Answer(String content, List<Attraction> attractions, ChatbotWeatherTool.Evidence weatherEvidence) {}
 
     public record Source(String type, long resourceId, String title) {}
 
     public record Reply(long conversationId, Type conversationType, long messageId, String role, String content,
-                        List<Attraction> recommendedAttractions, List<Source> sources) {}
+                        List<Attraction> recommendedAttractions, List<Source> sources,
+                        ChatbotWeatherTool.Evidence weatherEvidence) {}
 }
