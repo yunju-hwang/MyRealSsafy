@@ -88,10 +88,10 @@ public class AiConversationController {
                     suggestions.revise(session.memberId(), conversationId, request.suggestionId(), request.message())));
         }
         Object reply = conversations.findOwned(session.memberId(), conversationId).conversationType() == Type.CHATBOT
-                ? chatbot.send(session.memberId(), conversationId, request.message())
+                ? chatbot.send(session.memberId(), conversationId, request.message(), Boolean.TRUE.equals(request.useDocuments()))
                 : messages.send(session.memberId(), conversationId, request.message());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료", reply));
     }
 
-    public record MessageRequest(@NotBlank @Size(max = 10000) String message, @Positive Long suggestionId) {}
+    public record MessageRequest(@NotBlank @Size(max = 10000) String message, @Positive Long suggestionId, Boolean useDocuments) {}
 }

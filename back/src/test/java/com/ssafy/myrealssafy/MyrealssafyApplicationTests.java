@@ -886,7 +886,7 @@ class MyrealssafyApplicationTests {
     private com.ssafy.myrealssafy.weather.WeatherForecastService chatbotForecast;
 
     @Test
-    void returnsWeatherEvidenceFromChatbotTool() throws Exception {
+    void chainsAttractionSearchAndWeatherAndReturnsBothSources() throws Exception {
         String bearer = "Bearer " + activeAccessToken();
         var now = java.time.Instant.EPOCH;
         var type = com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT;
@@ -907,6 +907,12 @@ class MyrealssafyApplicationTests {
         when(chatbotForecast.forecast(lat, lon, visitAt)).thenReturn(java.util.Optional.of(
                 new com.ssafy.myrealssafy.weather.WeatherForecastService.Reading(visitAt, now, "Rain",
                         java.math.BigDecimal.TEN, java.math.BigDecimal.valueOf(80))));
+        var attractionCall = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
+                "call_attraction", "function", "searchAttractions", """
+                        {"keyword":"해운대해수욕장"}
+                        """);
+        var firstTool = org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .toolCalls(java.util.List.of(attractionCall)).build();
         var search = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
                 "call_weather", "function", "getAttractionForecast", """
                         {"attractionName":"해운대해수욕장","visitDate":"2026-12-20"}
@@ -916,6 +922,8 @@ class MyrealssafyApplicationTests {
         var reply = new org.springframework.ai.chat.messages.AssistantMessage("강수확률은 80%예요.");
         when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class)))
                 .thenReturn(new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                                new org.springframework.ai.chat.model.Generation(firstTool))),
+                        new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
                                 new org.springframework.ai.chat.model.Generation(toolRequest))),
                         new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
                                 new org.springframework.ai.chat.model.Generation(reply))));
@@ -927,12 +935,48 @@ class MyrealssafyApplicationTests {
         });
         mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
                         .contentType("application/json").content("""
-                                {"message":"12월 20일 해운대해수욕장 날씨 알려줘."}
+                                {"message":"해운대해수욕장을 찾아서 12월 20일 날씨도 알려줘."}
                                 """))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sources[0].type").value("WEATHER_FORECAST"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sources[0].type").value("ATTRACTION_DATABASE"))
+                .andExpect(jsonPath("$.data.sources[1].type").value("WEATHER_FORECAST"))
+                .andExpect(jsonPath("$.data.recommendedAttractions[0].attractionId").value(42))
                 .andExpect(jsonPath("$.data.weatherEvidence.attractionId").value(42))
                 .andExpect(jsonPath("$.data.weatherEvidence.forecast.precipitationProbability").value(80));
+        var prompts = org.mockito.ArgumentCaptor.forClass(org.springframework.ai.chat.prompt.Prompt.class);
+        org.mockito.Mockito.verify(plannerModel, org.mockito.Mockito.times(3)).call(prompts.capture());
+        assertTrue(prompts.getAllValues().get(1).getInstructions().stream().anyMatch(
+                message -> message instanceof org.springframework.ai.chat.messages.ToolResponseMessage));
         org.mockito.Mockito.verify(chatbotForecast).forecast(lat, lon, visitAt);
+    }
+
+    @Test
+    void rejectsRepeatedToolCallsWithoutSavingAnIncompleteAnswer() throws Exception {
+        String bearer = "Bearer " + activeAccessToken();
+        var now = java.time.Instant.EPOCH;
+        when(aiConversations.findOwned(101, 501)).thenReturn(
+                new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501,
+                        com.ssafy.myrealssafy.ai.dto.AiConversationView.Type.CHATBOT, null, now, now));
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L);
+        var tool = new org.springframework.ai.chat.messages.AssistantMessage.ToolCall(
+                "call_repeat", "function", "searchAttractions", """
+                        {"regionName":"부산"}
+                        """);
+        var toolRequest = org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .toolCalls(java.util.List.of(tool)).build();
+        when(plannerModel.call(ArgumentMatchers.any(org.springframework.ai.chat.prompt.Prompt.class)))
+                .thenReturn(new org.springframework.ai.chat.model.ChatResponse(java.util.List.of(
+                        new org.springframework.ai.chat.model.Generation(toolRequest))));
+
+        mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
+                        .contentType("application/json").content("""
+                                {"message":"부산 관광지를 찾아 줘."}
+                                """))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("AI_RESPONSE_INVALID"));
+        org.mockito.Mockito.verify(catalogMapper).findRegions(null);
+        org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.never()).insertMessage(ArgumentMatchers.any());
     }
 
     @Test
