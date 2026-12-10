@@ -61,6 +61,7 @@
 | ATT-003 | Attraction | GET | `/attractions` | 관광지 검색 | PUBLIC | P0 | attractions, attraction_images, bookmarks |
 | ATT-004 | Attraction | GET | `/attractions/{attractionId}` | 관광지 상세 조회 | PUBLIC | P0 | attractions, attraction_images |
 | ATT-005 | Attraction | GET | `/attractions/nearby` | 주변 관광지 조회 | PUBLIC | P1 | attractions |
+| ATT-NEWS | Attraction | GET | `/tourism-news` | 관광 뉴스 목록 조회 | PUBLIC | P3 | tourism_news |
 | BMK-001 | Bookmark | GET | `/bookmarks` | 내 찜 목록 조회 | USER | P0 | bookmarks, attractions |
 | BMK-002 | Bookmark | POST | `/attractions/{attractionId}/bookmark` | 관광지 찜 | USER | P0 | bookmarks |
 | BMK-003 | Bookmark | DELETE | `/attractions/{attractionId}/bookmark` | 관광지 찜 해제 | USER | P0 | bookmarks |

@@ -116,6 +116,8 @@ public class SecurityConfig {
         var readAllNotifications = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/notifications/read-all");
         var createNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/notices");
         var editNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/notices/{noticeId}");
+        var uploadAiDocument = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/ai/documents");
+        var deleteAiDocument = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/ai/documents/{documentId}");
         var deleteNotice = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/admin/notices/{noticeId}");
         var createObject = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/admin/objects");
         var editObject = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/admin/objects/{objectId}");
@@ -136,7 +138,7 @@ public class SecurityConfig {
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
                         draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
-                        readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
+                        uploadAiDocument, deleteAiDocument, readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,
                         createAttraction, editAttraction, activateAttraction, syncAttractions,
                         changeMemberStatus, changePostStatus, moderateComment, hideHotPlace))
@@ -147,11 +149,18 @@ public class SecurityConfig {
                     response.setContentType("application/json;charset=UTF-8");
                     jsonMapper.writeValue(response.getOutputStream(),
                             ErrorResponse.of("UNAUTHORIZED", "인증이 필요합니다.", request.getRequestURI()));
-                }))
+                }).defaultAccessDeniedHandlerFor((request, response, exception) -> {
+                    response.setStatus(403);
+                    response.setContentType("application/json;charset=UTF-8");
+                    jsonMapper.writeValue(response.getOutputStream(),
+                            ErrorResponse.of("ACCESS_DENIED", "관리자 권한이 필요합니다.", request.getRequestURI()));
+                }, new OrRequestMatcher(
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/v1/ai/documents"),
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/v1/ai/documents/{documentId}"))))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(publicAuth).permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types",
+                        .requestMatchers("/api/v1/admin/**", "/api/v1/ai/documents", "/api/v1/ai/documents/{documentId}").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types", "/api/v1/tourism-news",
                                 "/api/v1/attractions", "/api/v1/attractions/nearby",
                                 "/api/v1/attractions/{attractionId:[0-9-]+}", "/api/v1/islands/{islandId:[0-9]+}",
                                 "/api/v1/members/{memberId:[0-9]+}/island", "/api/v1/records/{recordId:[0-9]+}", "/api/v1/hot-places",

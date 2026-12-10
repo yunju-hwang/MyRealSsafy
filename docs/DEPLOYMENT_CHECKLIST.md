@@ -98,3 +98,13 @@
 - [ ] `SOCIAL_KAKAO_CLIENT_ID`, `SOCIAL_KAKAO_CLIENT_SECRET`, `SOCIAL_KAKAO_CALLBACK_URL` 및 네이버의 `SOCIAL_NAVER_*` 변수에 환경별 값을 설정한다. 로컬에서 백엔드 포트가 8081이면 예시 콜백의 포트도 8081로 맞춘다.
 - [ ] 프론트와 백엔드의 쿠키 정책을 확인한다. 콜백 성공 후 프론트가 인증 쿠키를 포함해 `POST /api/v1/auth/refresh`를 호출하고 로그인 상태를 초기화하는지 확인한다.
 - [ ] 신규 가입, 재로그인, 인증 취소, 기존 회원과 동일한 이메일로 가입 시도, 동의 없이 신규 가입 시도를 각각 검증한다.
+
+
+## RAG 문서 검색
+
+- [ ] 기존 DB에는 `docs/database/migrations/005-rag-documents.sql`을 적용한다. 새 DB는 초기 스키마에 포함돼 있다.
+- [ ] `back/.env`에 `AI_EMBEDDING_MODEL=openai`, `GMS_API_KEY`, 필요 시 `AI_EMBEDDING_BASE_URL`과 `GMS_EMBEDDING_MODEL`을 설정한다. 임베딩 호출이 허용된 키인지 확인한다.
+- [ ] 관리자 계정으로 TXT·MD 가이드를 등록하고, 회원의 CHATBOT 대화에서 `useDocuments: true`로 근거 답변과 출처를 검증한다.
+- [ ] 문서 삭제 후 새 검색에서 해당 문서가 제외되는지 확인한다. 모델을 변경하면 기존 문서는 새 모델로 다시 등록한다.
+
+GMS 키를 갱신하기 전에는 MySQL과 테스트용 AI 모델을 연결해 문서 등록, 검색, 출처 저장과 삭제를 검증할 수 있다. 마이그레이션 적용 후 `back/`에서 로컬 환경변수를 불러오고 `RUN_RAG_MYSQL_TESTS=true ./gradlew test --tests '*RagMySqlIntegrationTests'`를 실행한다. 테스트는 트랜잭션으로 롤백하며 외부 AI API를 호출하지 않는다.
