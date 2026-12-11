@@ -58,7 +58,9 @@ class TravelPlanMySqlIntegrationTests {
 
         var listed = plans.list(memberId, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 0, 20, "startDate,desc");
         assertEquals(created.planId(), listed.content().get(0).planId());
+        assertEquals(code, listed.content().get(0).authorNickname());
         var detail = plans.detail(memberId, created.planId());
+        assertEquals(code, detail.authorNickname());
         assertEquals(3, detail.days().size());
         assertEquals(start, detail.days().get(0).travelDate());
         assertEquals(0, detail.expenseTotals().actualTotal().signum());
