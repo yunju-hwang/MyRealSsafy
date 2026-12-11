@@ -25,10 +25,12 @@ public class SignupService {
 
     private final SignupMapper mapper;
     private final PasswordEncoder passwordEncoder;
+    private final SignupEmailVerificationService verification;
 
-    public SignupService(SignupMapper mapper, PasswordEncoder passwordEncoder) {
+    public SignupService(SignupMapper mapper, PasswordEncoder passwordEncoder, SignupEmailVerificationService verification) {
         this.mapper = mapper;
         this.passwordEncoder = passwordEncoder;
+        this.verification = verification;
     }
 
     // 섬 저장에 실패하면 먼저 저장한 회원도 같은 트랜잭션에서 롤백된다.
@@ -56,6 +58,14 @@ public class SignupService {
             memberId = ((Number) member.get("memberId")).longValue();
         } catch (DuplicateKeyException exception) {
             throw duplicateMember(exception);
+        }
+
+        if (request.emailVerificationCode() != null) {
+            // 중복 회원 정보는 먼저 검사하고, 인증에 실패하면 가입 전체를 롤백한다.
+            verification.verify(request.email(), request.emailVerificationCode());
+            if (mapper.markEmailVerified(memberId) != 1) {
+                throw new IllegalStateException("이메일 인증 상태를 저장하지 못했습니다.");
+            }
         }
 
         Map<String, Object> island = new HashMap<>(Map.of(

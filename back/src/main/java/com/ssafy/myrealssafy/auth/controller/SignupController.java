@@ -4,6 +4,7 @@ import com.ssafy.myrealssafy.auth.dto.SignupRequest;
 import com.ssafy.myrealssafy.auth.dto.SignupResponse;
 import com.ssafy.myrealssafy.auth.service.SignupAvailabilityService;
 import com.ssafy.myrealssafy.auth.service.SignupService;
+import com.ssafy.myrealssafy.auth.service.SignupEmailVerificationService;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,9 +29,13 @@ public class SignupController {
 
     private final SignupAvailabilityService availability;
 
-    public SignupController(SignupService signupService, SignupAvailabilityService availability) {
+    private final SignupEmailVerificationService verification;
+
+    public SignupController(SignupService signupService, SignupAvailabilityService availability,
+                            SignupEmailVerificationService verification) {
         this.signupService = signupService;
         this.availability = availability;
+        this.verification = verification;
     }
 
     @PostMapping(path = "/api/v1/auth/signup", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -38,6 +43,15 @@ public class SignupController {
     public ApiResponse<SignupResponse> signup(@Valid @RequestBody SignupRequest request) {
         return ApiResponse.success("회원가입이 완료되었습니다.", signupService.signup(request));
     }
+
+    @PostMapping(path = "/api/v1/auth/signup/email-verification", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> requestEmailVerification(@Valid @RequestBody EmailVerificationRequest form,
+                                                         HttpServletRequest request) {
+        verification.request(form.email(), request.getRemoteAddr());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
+    }
+
+    public record EmailVerificationRequest(@NotBlank @Email @Size(max = 255) String email) {}
 
     @GetMapping("/api/v1/auth/check-id")
     public ResponseEntity<ApiResponse<AvailabilityResponse>> checkLoginId(

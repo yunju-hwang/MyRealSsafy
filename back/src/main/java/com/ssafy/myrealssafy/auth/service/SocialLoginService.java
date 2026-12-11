@@ -1,6 +1,9 @@
 package com.ssafy.myrealssafy.auth.service;
 
+import com.ssafy.myrealssafy.auth.mapper.SocialLoginMapper;
+import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.auth.service.SocialOAuthClient.Provider;
+import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.net.URI;
 import java.time.Duration;
@@ -21,43 +24,97 @@ public class SocialLoginService {
     private final SocialLoginAccounts accounts;
     private final StringRedisTemplate redis;
     private final String prefix;
+    private final SocialLoginMapper social;
+    private final MemberWithdrawalService withdrawals;
 
     SocialLoginService(SocialOAuthClient client, SocialLoginAccounts accounts, StringRedisTemplate redis,
+                       SocialLoginMapper social, MemberWithdrawalService withdrawals,
                        @Value("${app.auth.redis-key-prefix}") String prefix) {
         this.client = client;
         this.accounts = accounts;
         this.redis = redis;
         this.prefix = prefix;
+        this.social = social;
+        this.withdrawals = withdrawals;
     }
 
     public Authorization authorize(String providerName, boolean termsAgreed) {
         Provider provider = provider(providerName);
+        return begin(provider, Boolean.toString(termsAgreed), false);
+    }
+
+    public Authorization authorizeWithdrawal(String providerName, AccessSession session) {
+        Provider provider = provider(providerName);
+        if (!social.canWithdraw(session.memberId(), provider.name())) throw accountMismatch();
+        return begin(provider, "withdraw:" + session.memberId() + ":" + session.sessionId(), true);
+    }
+
+    private Authorization begin(Provider provider, String payload, boolean withdrawal) {
         String state = nonce();
         String browserKey = nonce();
-        URI url = client.authorize(provider, state);
-        try {
-            redis.opsForValue().set(redisKey(provider, state, browserKey), Boolean.toString(termsAgreed), STATE_TTL);
-        } catch (DataAccessException ex) {
-            throw sessionUnavailable();
-        }
+        URI url = withdrawal ? client.authorize(provider, state, true) : client.authorize(provider, state);
+        store(redisKey(provider, state, browserKey), payload);
         return new Authorization(url, browserKey);
     }
 
-    public String callback(String providerName, String state, String browserKey, String code, String error) {
+    public Callback callback(String providerName, String state, String browserKey, String code, String error) {
         Provider provider = provider(providerName);
         if (!validNonce(state) || !validNonce(browserKey)) throw invalidState();
-        String terms;
-        try {
-            // 원래 브라우저에만 있는 쿠키를 조합하고, 한 번 사용한 state는 즉시 폐기한다.
-            terms = redis.opsForValue().getAndDelete(redisKey(provider, state, browserKey));
-        } catch (DataAccessException ex) {
-            throw sessionUnavailable();
-        }
-        if (terms == null) throw invalidState();
+        // 브라우저와 제공자가 일치하는 state만 1회 소비한다.
+        String payload = consume(redisKey(provider, state, browserKey));
+        if (payload == null) throw invalidState();
         if (error != null || code == null || code.isBlank() || code.length() > 2048) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SOCIAL_AUTH_CANCELLED", "소셜 인증을 완료하지 못했습니다.");
         }
-        return accounts.login(provider.name(), client.exchange(provider, code, state), Boolean.parseBoolean(terms));
+        var identity = client.exchange(provider, code, state);
+        if (payload.startsWith("withdraw:")) {
+            String[] binding = payload.split(":", 3);
+            long memberId = Long.parseLong(binding[1]);
+            if (!Long.valueOf(memberId).equals(social.findMemberId(provider.name(), identity.subject()))) {
+                throw accountMismatch();
+            }
+            // 콜백에서는 삭제하지 않고 최초 요청 세션에 묶인 탈퇴 확인 증표만 발급한다.
+            String proof = nonce();
+            store(proofKey(memberId, binding[2], proof), provider.name() + ":" + identity.subject());
+            return new Callback(null, proof);
+        }
+        return new Callback(accounts.login(provider.name(), identity, Boolean.parseBoolean(payload)), null);
+    }
+
+    public void confirmWithdrawal(AccessSession session, String proof) {
+        if (!validNonce(proof)) throw invalidProof();
+        String boundIdentity = consume(proofKey(session.memberId(), session.sessionId(), proof));
+        if (boundIdentity == null) throw invalidProof();
+        String[] identity = boundIdentity.split(":", 2);
+        withdrawals.withdrawSocial(session.memberId(), identity[0], identity[1]);
+    }
+
+    private void store(String key, String value) {
+        try {
+            redis.opsForValue().set(key, value, STATE_TTL);
+        } catch (DataAccessException ex) {
+            throw sessionUnavailable();
+        }
+    }
+
+    private String consume(String key) {
+        try {
+            return redis.opsForValue().getAndDelete(key);
+        } catch (DataAccessException ex) {
+            throw sessionUnavailable();
+        }
+    }
+
+    private String proofKey(long memberId, String sessionId, String proof) {
+        return prefix + ":social:withdraw:" + memberId + ":" + sessionId + ":" + proof;
+    }
+
+    private static ApiException invalidProof() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_WITHDRAWAL_PROOF", "소셜 계정을 다시 확인해 주세요.");
+    }
+
+    private static ApiException accountMismatch() {
+        return new ApiException(HttpStatus.FORBIDDEN, "SOCIAL_ACCOUNT_MISMATCH", "이 회원의 연동된 소셜 계정으로 진행해 주세요.");
     }
 
     private String redisKey(Provider provider, String state, String browserKey) {
@@ -87,6 +144,8 @@ public class SocialLoginService {
     private static ApiException sessionUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "인증 서비스를 이용할 수 없습니다.");
     }
+
+    public record Callback(String refreshToken, String withdrawalProof) {}
 
     public record Authorization(URI authorizationUrl, String browserKey) {}
 }

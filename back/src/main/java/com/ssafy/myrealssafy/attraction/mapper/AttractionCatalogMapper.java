@@ -7,11 +7,15 @@ import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface AttractionCatalogMapper {
 
     List<Region> findRegions(@Param("parentRegionId") Long parentRegionId);
+
+    @Select("SELECT region_id, parent_region_id, region_code, region_name, region_level FROM regions WHERE region_id = #{regionId}")
+    Region findRegion(@Param("regionId") long regionId);
 
     List<AttractionType> findTypes();
 

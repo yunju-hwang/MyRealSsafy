@@ -6,6 +6,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,15 @@ class TourApiClient {
             filters.put("contentTypeId", type.toString());
         }
         return request("areaBasedList2", filters, page, size);
+    }
+
+    Page festivals(String province, String district, LocalDate from, LocalDate to, int page, int size) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        filters.put("eventStartDate", from.format(DateTimeFormatter.BASIC_ISO_DATE));
+        filters.put("eventEndDate", to.format(DateTimeFormatter.BASIC_ISO_DATE));
+        if (province != null) filters.put("lDongRegnCd", province);
+        if (district != null) filters.put("lDongSignguCd", district);
+        return request("searchFestival2", filters, page, size);
     }
 
     private Page request(String operation, Map<String, String> filters, int page, int size) {

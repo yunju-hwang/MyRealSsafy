@@ -56,6 +56,26 @@ class RefreshRedisIntegrationTests {
     private PasswordChangeService passwords;
 
     @Test
+    void withdrawsSocialOnlyMemberAndRevokesSession() {
+        String nickname = "social-test-" + UUID.randomUUID().toString().substring(0, 12);
+        jdbc.update("INSERT INTO members (email, nickname) VALUES (?, ?)", nickname + "@example.com", nickname);
+        long memberId = jdbc.queryForObject("SELECT member_id FROM members WHERE nickname = ?", Long.class, nickname);
+        jdbc.update("INSERT INTO social_accounts (member_id, provider, provider_user_id) VALUES (?, 'NAVER', ?)",
+                memberId, nickname);
+        var issued = tokens.issue(memberId, "USER");
+        try {
+            org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> tokens.authenticateAccessToken(issued.accessToken()));
+            // 확인된 소셜 계정 식별자를 조건으로 회원 정보와 세션을 정리한다.
+            withdrawals.withdrawSocial(memberId, "NAVER", nickname);
+            assertEquals("WITHDRAWN", jdbc.queryForObject("SELECT status FROM members WHERE member_id = ?", String.class, memberId));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM social_accounts WHERE member_id = ?", Integer.class, memberId));
+            assertThrows(ApiException.class, () -> tokens.refresh(issued.refreshToken()));
+        } finally {
+            tokens.revokeAll(memberId);
+        }
+    }
+
+    @Test
     void rotatesTokenOnceAndPreservesRedisTtl() {
         String loginId = "refresh-" + UUID.randomUUID().toString().substring(0, 12);
         String password = "Example1234!";

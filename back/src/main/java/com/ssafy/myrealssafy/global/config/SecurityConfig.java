@@ -27,6 +27,8 @@ public class SecurityConfig {
                                             JsonMapper jsonMapper, LoginTokenService tokens) throws Exception {
         // 회원가입과 로그인은 인증 쿠키를 요구하지 않는 공개 JSON API다.
         var signup = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/signup");
+        var signupEmailVerification = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/signup/email-verification");
         var login = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
         // 재발급의 쿠키와 허용 Origin은 컨트롤러 및 CORS 설정에서 검증한다.
         var refresh = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
@@ -41,10 +43,14 @@ public class SecurityConfig {
                 .matcher(HttpMethod.GET, "/api/v1/auth/social/{provider}/authorize");
         var socialCallback = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.GET, "/api/v1/auth/social/{provider}/callback");
-        var publicAuth = new OrRequestMatcher(signup, login, refresh, checkId, checkEmail, resetRequest, reset,
+        var publicAuth = new OrRequestMatcher(signup, signupEmailVerification, login, refresh, checkId, checkEmail, resetRequest, reset,
                 socialAuthorize, socialCallback);
         var changePassword = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PATCH, "/api/v1/members/me/password");
+        var authorizeSocialWithdrawal = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/social/{provider}/withdrawal/authorize");
+        var confirmSocialWithdrawal = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.DELETE, "/api/v1/auth/social/withdrawal");
         var withdraw = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/members/me");
         var updateProfile = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/members/me");
         var replacePreferences = PathPatternRequestMatcher.withDefaults()
@@ -134,7 +140,7 @@ public class SecurityConfig {
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, login, refresh, logout, changePassword, resetRequest, reset, withdraw, updateProfile, replacePreferences,
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
                         draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
@@ -160,7 +166,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(publicAuth).permitAll()
                         .requestMatchers("/api/v1/admin/**", "/api/v1/ai/documents", "/api/v1/ai/documents/{documentId}").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types", "/api/v1/tourism-news",
+                        .requestMatchers(HttpMethod.GET, "/api/v1/regions", "/api/v1/attraction-types", "/api/v1/tourism-news", "/api/v1/festivals",
                                 "/api/v1/attractions", "/api/v1/attractions/nearby",
                                 "/api/v1/attractions/{attractionId:[0-9-]+}", "/api/v1/islands/{islandId:[0-9]+}",
                                 "/api/v1/members/{memberId:[0-9]+}/island", "/api/v1/records/{recordId:[0-9]+}", "/api/v1/hot-places",

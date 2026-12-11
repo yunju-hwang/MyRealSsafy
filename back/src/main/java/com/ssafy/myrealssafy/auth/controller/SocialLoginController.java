@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy.auth.controller;
 
 import com.ssafy.myrealssafy.auth.service.LoginTokenService;
+import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.auth.service.SocialLoginService;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import java.net.URI;
@@ -11,16 +12,20 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @RestController
-@RequestMapping("/api/v1/auth/social/{provider}")
+@RequestMapping("/api/v1/auth/social")
 class SocialLoginController {
     private static final String STATE_COOKIE = "socialLoginBrowser";
+    private static final String PROOF_COOKIE = "socialWithdrawalProof";
+    private static final String WITHDRAWAL_PATH = "/api/v1/auth/social/withdrawal";
     private final SocialLoginService service;
     private final boolean secure;
     private final URI successUrl;
+    private final URI withdrawalUrl;
 
     SocialLoginController(SocialLoginService service, @Value("${app.auth.cookie-secure}") boolean secure,
                           @Value("${app.frontend-url}") String frontendUrl) {
@@ -28,9 +33,11 @@ class SocialLoginController {
         this.secure = secure;
         this.successUrl = UriComponentsBuilder.fromUriString(frontendUrl)
                 .pathSegment("login").queryParam("social", "success").build().toUri();
+        this.withdrawalUrl = UriComponentsBuilder.fromUriString(frontendUrl)
+                .pathSegment("account").queryParam("social", "withdraw_confirm").build().toUri();
     }
 
-    @GetMapping("/authorize")
+    @GetMapping("/{provider}/authorize")
     ResponseEntity<ApiResponse<AuthorizationResponse>> authorize(@PathVariable("provider") String provider,
             @RequestParam(name = "termsAgreed", defaultValue = "false") boolean termsAgreed) {
         var authorization = service.authorize(provider, termsAgreed);
@@ -39,23 +46,54 @@ class SocialLoginController {
                 .body(ApiResponse.success("소셜 로그인 주소를 발급했습니다.", new AuthorizationResponse(authorization.authorizationUrl())));
     }
 
-    @GetMapping("/callback")
+    @PostMapping("/{provider}/withdrawal/authorize")
+    ResponseEntity<ApiResponse<AuthorizationResponse>> authorizeWithdrawal(@PathVariable("provider") String provider,
+            @AuthenticationPrincipal AccessSession session) {
+        var authorization = service.authorizeWithdrawal(provider, session);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, stateCookie(authorization.browserKey(), SocialLoginService.STATE_TTL).toString())
+                .body(ApiResponse.success("소셜 탈퇴 확인 주소를 발급했습니다.", new AuthorizationResponse(authorization.authorizationUrl())));
+    }
+
+    @DeleteMapping("/withdrawal")
+    ResponseEntity<Void> withdraw(@AuthenticationPrincipal AccessSession session,
+            @CookieValue(name = PROOF_COOKIE, required = false) String proof) {
+        service.confirmWithdrawal(session, proof);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, proofCookie("", Duration.ZERO).toString(),
+                        LoginController.refreshCookie("", Duration.ZERO, secure).toString())
+                .build();
+    }
+
+    @GetMapping("/{provider}/callback")
     ResponseEntity<Void> callback(@PathVariable("provider") String provider,
             @CookieValue(name = STATE_COOKIE, required = false) String browser,
             @RequestParam(name = "state", required = false) String state,
             @RequestParam(name = "code", required = false) String code,
             @RequestParam(name = "error", required = false) String error) {
-        String refreshToken = service.callback(provider, state, browser, code, error);
+        var result = service.callback(provider, state, browser, code, error);
+        if (result.withdrawalProof() != null) {
+            return ResponseEntity.status(HttpStatus.SEE_OTHER).location(withdrawalUrl)
+                    .cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer")
+                    .header(HttpHeaders.SET_COOKIE, stateCookie("", Duration.ZERO).toString(),
+                            proofCookie(result.withdrawalProof(), SocialLoginService.STATE_TTL).toString())
+                    .build();
+        }
         return ResponseEntity.status(HttpStatus.SEE_OTHER).location(successUrl)
                 .cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer")
                 .header(HttpHeaders.SET_COOKIE, stateCookie("", Duration.ZERO).toString(),
-                        LoginController.refreshCookie(refreshToken, LoginTokenService.REFRESH_TTL, secure).toString())
+                        LoginController.refreshCookie(result.refreshToken(), LoginTokenService.REFRESH_TTL, secure).toString())
                 .build();
     }
 
     private ResponseCookie stateCookie(String browserKey, Duration ttl) {
         return ResponseCookie.from(STATE_COOKIE, browserKey).httpOnly(true).secure(secure).sameSite("Lax")
                 .path("/api/v1/auth/social").maxAge(ttl).build();
+    }
+
+    private ResponseCookie proofCookie(String value, Duration ttl) {
+        return ResponseCookie.from(PROOF_COOKIE, value).httpOnly(true).secure(secure).sameSite("Lax")
+                .path(WITHDRAWAL_PATH).maxAge(ttl).build();
     }
 
     record AuthorizationResponse(URI authorizationUrl) {}

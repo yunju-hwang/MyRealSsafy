@@ -37,16 +37,24 @@ public class PasswordResetMail {
     public void requireConfigured() {
         if (apiKey.isBlank() || sender.isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
-                    "비밀번호 재설정 이메일을 이용할 수 없습니다.");
+                    "인증 이메일을 이용할 수 없습니다.");
         }
     }
 
     public void send(String email, String token) {
         // URL fragment로 전달해 최초 페이지 요청 URL에 토큰이 포함되지 않도록 한다.
+        sendMail(email, "MyRealSsafy 비밀번호 재설정",
+                "아래 링크에서 10분 이내에 비밀번호를 재설정해 주세요.\n" + resetPage + "#token=" + token);
+    }
+
+    public void sendSignupVerification(String email, String code) {
+        sendMail(email, "MyRealSsafy 회원가입 이메일 인증",
+                "회원가입 화면에 아래 코드를 입력해 주세요. 코드는 10분 동안 유효합니다.\n" + code);
+    }
+
+    private void sendMail(String email, String subject, String text) {
         String body = json.writeValueAsString(Map.of("from", sender, "to", List.of(email),
-                "subject", "MyRealSsafy 비밀번호 재설정",
-                "text", "아래 링크에서 10분 이내에 비밀번호를 재설정해 주세요.\n"
-                        + resetPage + "#token=" + token));
+                "subject", subject, "text", text));
         var request = HttpRequest.newBuilder(URI.create("https://api.resend.com/emails"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer " + apiKey)
@@ -56,7 +64,7 @@ public class PasswordResetMail {
         // 메일 제공자의 응답 시간이나 실패가 가입 여부 응답에 반영되지 않게 한다.
         client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, failure) -> {
             if (failure != null || response.statusCode() / 100 != 2) {
-                LOG.warn("Password reset email delivery request failed");
+                LOG.warn("Auth email delivery request failed");
             }
         });
     }
