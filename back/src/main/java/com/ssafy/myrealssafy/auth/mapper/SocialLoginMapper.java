@@ -12,6 +12,15 @@ public interface SocialLoginMapper {
     @Select("SELECT member_id FROM social_accounts WHERE provider = #{provider} AND provider_user_id = #{subject}")
     Long findMemberId(@Param("provider") String provider, @Param("subject") String subject);
 
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1 FROM social_accounts s JOIN members m ON m.member_id = s.member_id
+                WHERE s.member_id = #{memberId} AND s.provider = #{provider}
+                  AND m.status = 'ACTIVE' AND m.deleted_at IS NULL AND m.password_hash IS NULL
+            )
+            """)
+    boolean canWithdraw(@Param("memberId") long memberId, @Param("provider") String provider);
+
     @Select("SELECT member_id, nickname, role, status FROM members WHERE member_id = #{id} FOR SHARE")
     Member lockMember(@Param("id") long id);
 

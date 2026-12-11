@@ -1,13 +1,25 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ssafy.myrealssafy.member.mapper.MemberWithdrawalMapper">
-    <update id="withdraw">
-        UPDATE members
+    <sql id="anonymize">
         SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP,
             login_id = NULL, password_hash = NULL, email = #{replacementEmail},
             nickname = #{replacementNickname}, profile_image_url = NULL, email_verified = FALSE
+    </sql>
+
+    <update id="withdraw">
+        UPDATE members
+        <include refid="anonymize"/>
         WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
           AND CAST(password_hash AS BINARY) = CAST(#{passwordHash} AS BINARY)
+    </update>
+
+    <update id="withdrawSocial">
+        UPDATE members
+        <include refid="anonymize"/>
+        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL AND password_hash IS NULL
+          AND EXISTS (SELECT 1 FROM social_accounts WHERE member_id = #{memberId}
+                      AND provider = #{provider} AND provider_user_id = #{subject})
     </update>
 
     <delete id="removeSocialAccounts">

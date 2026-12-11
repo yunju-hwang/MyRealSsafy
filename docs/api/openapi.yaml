@@ -86,6 +86,51 @@
     }
   ],
   "paths": {
+    "/auth/signup/email-verification": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "가입 이메일 인증 코드 발급",
+        "operationId": "signup_email_verification",
+        "description": "가입에 사용할 이메일로 10분짜리 일회용 코드를 보낸다. 이메일별 재요청 간격은 1분, 접속 주소별 분당 최대 5회다.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "메일 발송 요청 접수"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "메일 발급 요청 한도 초과"
+          },
+          "503": {
+            "description": "메일 또는 Redis 설정·연결 오류"
+          }
+        }
+      }
+    },
     "/auth/signup": {
       "post": {
         "tags": [
@@ -729,6 +774,129 @@
         }
       }
     },
+    "/auth/social/{provider}/withdrawal/authorize": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "소셜 계정 탈퇴 확인 시작",
+        "operationId": "social_withdrawal_authorize",
+        "description": "로그인 세션에 연결된 소셜 계정 인증 URL을 반환한다. 브라우저 쿠키를 받은 같은 브라우저에서 인가 URL을 연다.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "KAKAO",
+                "NAVER"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authorizationUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/auth/social/withdrawal": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "소셜 계정 탈퇴 최종 확인",
+        "operationId": "social_withdrawal_confirm",
+        "description": "인가를 시작했던 세션의 Access Token과 콜백이 발급한 일회용 쿠키를 사용한다. 만료 시간은 5분이며 성공 시 모든 세션을 폐기한다.",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "socialWithdrawalProof",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "탈퇴 완료",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/auth/social/{provider}/callback": {
       "get": {
         "tags": [
@@ -736,7 +904,7 @@
         ],
         "summary": "소셜 로그인 콜백",
         "operationId": "auth_006",
-        "description": "일회용 state 및 브라우저 쿠키를 검증한다. 성공 시 Refresh Token 쿠키를 설정하고 프론트의 /login?social=success로 이동한다. 기존 회원 이메일과 일치해도 자동 연결하지 않는다.",
+        "description": "일회용 state 및 브라우저 쿠키를 검증한다. 성공 시 Refresh Token 쿠키를 설정하고 프론트의 /login?social=success로 이동한다. 기존 회원 이메일과 일치해도 자동 연결하지 않는다. 탈퇴 확인 목적으로 시작했다면 Refresh Token 대신 일회용 탈퇴 증표 쿠키를 설정하고 /account?social=withdraw_confirm으로 이동한다.",
         "security": [],
         "parameters": [
           {
@@ -9572,6 +9740,11 @@
             "type": "string",
             "description": "비밀번호 확인",
             "maxLength": 72
+          },
+          "emailVerificationCode": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "description": "선택. 동일 이메일로 받은 10분짜리 일회용 코드. 유효하면 이메일 인증 상태를 기록한다."
           },
           "termsAgreed": {
             "type": "boolean",

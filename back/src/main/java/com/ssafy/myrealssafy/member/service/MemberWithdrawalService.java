@@ -35,12 +35,26 @@ public class MemberWithdrawalService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURRENT_PASSWORD", "현재 비밀번호를 확인해 주세요.");
         }
 
-        // 회원 ID는 연관 데이터의 외래 키를 유지하는 데 필요하다. 고유 제약이 있는 값은 대체한다.
         String anonymized = UUID.randomUUID().toString().replace("-", "");
         if (withdrawalMapper.withdraw(memberId, hash, anonymized + "@withdrawn.invalid",
                 "withdrawn-" + anonymized.substring(0, 20)) != 1) {
             throw new ApiException(HttpStatus.CONFLICT, "WITHDRAWAL_CONFLICT", "회원 정보가 변경되었습니다. 다시 시도해 주세요.");
         }
+        finishWithdrawal(memberId);
+    }
+
+    @Transactional
+    public void withdrawSocial(long memberId, String provider, String subject) {
+        String anonymized = UUID.randomUUID().toString().replace("-", "");
+        if (withdrawalMapper.withdrawSocial(memberId, provider, subject, anonymized + "@withdrawn.invalid",
+                "withdrawn-" + anonymized.substring(0, 20)) != 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "WITHDRAWAL_CONFLICT", "회원 정보가 변경되었습니다. 다시 시도해 주세요.");
+        }
+        finishWithdrawal(memberId);
+    }
+
+    private void finishWithdrawal(long memberId) {
+        // 회원 ID는 외래 키 유지를 위해 보존하고 공개 콘텐츠와 인증 세션을 정리한다.
         withdrawalMapper.removeSocialAccounts(memberId);
         withdrawalMapper.hidePlans(memberId);
         withdrawalMapper.hideIsland(memberId);

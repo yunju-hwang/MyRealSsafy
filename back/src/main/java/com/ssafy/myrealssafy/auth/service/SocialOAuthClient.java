@@ -35,11 +35,16 @@ class SocialOAuthClient {
     }
 
     URI authorize(Provider provider, String state) {
+        return authorize(provider, state, false);
+    }
+
+    URI authorize(Provider provider, String state, boolean reauthenticate) {
         var config = configured(provider);
-        return UriComponentsBuilder.fromUriString(provider.authorizeUrl)
+        var builder = UriComponentsBuilder.fromUriString(provider.authorizeUrl)
                 .queryParam("response_type", "code").queryParam("client_id", "{client}")
-                .queryParam("redirect_uri", "{callback}").queryParam("state", "{state}")
-                .encode().buildAndExpand(config.id(), config.callback(), state).toUri();
+                .queryParam("redirect_uri", "{callback}").queryParam("state", "{state}");
+        if (reauthenticate && provider == Provider.KAKAO) builder.queryParam("prompt", "login");
+        return builder.encode().buildAndExpand(config.id(), config.callback(), state).toUri();
     }
 
     Identity exchange(Provider provider, String code, String state) {

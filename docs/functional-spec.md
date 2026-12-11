@@ -230,6 +230,16 @@ HTTP 204 응답은 응답 본문을 포함하지 않는다.
 
 ---
 
+### 가입 이메일 소유 인증 (선택)
+
+1. 비회원이 `POST /api/v1/auth/signup/email-verification`에 `email`을 보낸다. 서버는 발송 요청을 접수하면 `202 Accepted`를 반환한다.
+2. 같은 이메일로 회원가입할 때 메일로 받은 `emailVerificationCode`를 선택적으로 전달한다.
+3. 서버는 이메일별 최대 10분 동안 유효한 코드의 해시를 Redis에서 한 번만 소비하고, 성공한 가입의 `emailVerified`를 참으로 기록한다. 인증이 틀리거나 만료되면 가입을 롤백한다.
+
+인증을 생략한 가입은 기존 방식으로 처리한다. 비밀번호 재설정에 사용하는 메일 제공자와 발신 설정을 재사용한다.
+
+---
+
 ### FUNC-MEM-002. 회원정보 중복 확인
 
 | 항목 | 내용 |
@@ -484,6 +494,8 @@ Bearer Access Token과 JSON 본문의 `currentPassword`.
 | 세션 | 모든 Redis 인증 세션을 폐기하고 성공 응답 `204 No Content`에서 Refresh Token 쿠키를 만료한다. 프론트는 Access Token과 로그인 상태를 지운다. |
 
 프로필 이미지 URL 제거는 회원 레코드에 적용한다. 게시글·댓글의 작성자 표시와 여행 데이터 접근 제한은 해당 공개 조회 API를 구현할 때 적용할 계약이다.
+
+소셜 전용 회원은 로그인한 브라우저에서 `POST /api/v1/auth/social/{provider}/withdrawal/authorize`로 연동 계정 확인을 시작한다. 기존 OAuth 콜백은 동일한 소셜 계정인지 검증한 후 5분짜리 일회용 확인 쿠키를 발급하고 `/account?social=withdraw_confirm`으로 이동한다. 콜백에서 탈퇴는 실행되지 않는다. 사용자가 최종 확인하면 같은 세션의 Access Token과 쿠키를 포함해 `DELETE /api/v1/auth/social/withdrawal`을 호출한다. 프론트가 이동 후 Access Token을 복구할 때는 기존 로그인 세션의 Refresh Token을 사용한다.
 
 ---
 
