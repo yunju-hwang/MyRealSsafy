@@ -10,20 +10,20 @@ public final class TravelPlanView {
 
     public enum Status { DRAFT, CONFIRMED, IN_PROGRESS, COMPLETED, CANCELLED }
 
-    public record Summary(long planId, long regionId, String regionName, String title, String description,
+    public record Summary(long planId, String authorNickname, long regionId, String regionName, String title, String description,
                           LocalDate startDate, LocalDate endDate, int travelerCount, BigDecimal budget,
                           String transportType, boolean isPublic, Status status, int version) {}
 
     public record Page(List<Summary> content, int page, int size, long totalElements, long totalPages,
                        boolean hasNext) {}
 
-    public record Detail(long planId, long regionId, String regionName, String title, String description,
+    public record Detail(long planId, String authorNickname, long regionId, String regionName, String title, String description,
                          LocalDate startDate, LocalDate endDate, int travelerCount, BigDecimal budget,
                          String transportType, boolean isPublic, Status status, int version,
                          List<Day> days, ExpenseTotals expenseTotals, Progress progress) {
         public static Detail from(Summary plan, List<Day> days, ExpenseTotals totals) {
             var items = days.stream().flatMap(day -> day.items().stream()).toList();
-            return new Detail(plan.planId(), plan.regionId(), plan.regionName(), plan.title(), plan.description(),
+            return new Detail(plan.planId(), plan.authorNickname(), plan.regionId(), plan.regionName(), plan.title(), plan.description(),
                     plan.startDate(), plan.endDate(), plan.travelerCount(), plan.budget(), plan.transportType(),
                     plan.isPublic(), plan.status(), plan.version(), days, totals, Progress.from(items));
         }

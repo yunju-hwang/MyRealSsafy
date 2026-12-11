@@ -1163,10 +1163,10 @@ class MyrealssafyApplicationTests {
                 new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(999, date, date, 1, status));
         when(travelPlans.findPlan(202)).thenReturn(
                 new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                        202, 26, "부산", "공개 계획", "비공개 메모", date, date, 2, java.math.BigDecimal.TEN,
+                        202, "공개 작성자", 26, "부산", "공개 계획", "비공개 메모", date, date, 2, java.math.BigDecimal.TEN,
                         "WALK", true, status, 1),
                 new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                        202, 26, "부산", "비공개 계획", null, date, date, 2, null, "WALK", false, status, 1));
+                        202, "공개 작성자", 26, "부산", "비공개 계획", null, date, date, 2, null, "WALK", false, status, 1));
         when(travelPlans.findDays(202)).thenReturn(java.util.List.of(
                 new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.DayRow(301, 1, date, "일차 메모")));
         when(travelPlans.insertDays(203, java.util.List.of(
@@ -1249,7 +1249,7 @@ class MyrealssafyApplicationTests {
         when(travelPlans.lockPlan(201)).thenReturn(
                 new com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper.PlanWriteState(101, date, date, 0, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT));
         when(travelPlans.findPlan(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                201, 26, "부산", "내 계획", null, date, date, 2, new java.math.BigDecimal("100"),
+                201, "여행자", 26, "부산", "내 계획", null, date, date, 2, new java.math.BigDecimal("100"),
                 "CAR", true, com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 0));
         when(travelPlans.isOwner(201, 101)).thenReturn(true, false);
         when(travelExpenses.findAll(201)).thenReturn(java.util.List.of(expense));
@@ -1288,7 +1288,7 @@ class MyrealssafyApplicationTests {
         String bearer = "Bearer " + activeAccessToken();
         var date = java.time.LocalDate.of(2026, 12, 20);
         when(travelPlans.findPlan(201)).thenReturn(new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                201, 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false,
+                201, "여행자", 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false,
                 com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT, 2));
         when(travelPlans.isOwner(201, 101)).thenReturn(true);
         when(travelPlans.containsDay(201, 301)).thenReturn(true);
@@ -1457,9 +1457,9 @@ class MyrealssafyApplicationTests {
         var status = com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status.DRAFT;
         var date = java.time.LocalDate.of(2026, 12, 20);
         var owned = new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                201, 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false, status, 0);
+                201, "여행자", 26, "부산", "내 계획", null, date, date, 2, null, "CAR", false, status, 0);
         var shared = new com.ssafy.myrealssafy.plan.dto.TravelPlanView.Summary(
-                202, 26, "부산", "공개 계획", null, date, date, 2, null, "CAR", true, status, 0);
+                202, "공개 작성자", 26, "부산", "공개 계획", null, date, date, 2, null, "CAR", true, status, 0);
         when(travelPlans.countOwnedPlans(101, status)).thenReturn(1L);
         when(travelPlans.findOwnedPlans(101, status, true, 20, 0)).thenReturn(java.util.List.of(owned));
         when(travelPlans.findPlan(201)).thenReturn(owned);
@@ -1476,9 +1476,11 @@ class MyrealssafyApplicationTests {
                         .param("memberId", "999").param("status", "DRAFT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].planId").value(201))
+                .andExpect(jsonPath("$.data.content[0].authorNickname").value("여행자"))
                 .andExpect(jsonPath("$.data.totalElements").value(1));
         mvc.perform(get("/api/v1/plans/201").header("Authorization", bearer))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.authorNickname").value("여행자"))
                 .andExpect(jsonPath("$.data.days[0].dayId").value(301))
                 .andExpect(jsonPath("$.data.days[0].items").isEmpty())
                 .andExpect(jsonPath("$.data.expenseTotals.estimatedTotal").value(10));
@@ -1486,7 +1488,8 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("PLAN_FORBIDDEN"));
         mvc.perform(get("/api/v1/plans/202").header("Authorization", bearer))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.isPublic").value(true));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.isPublic").value(true))
+                .andExpect(jsonPath("$.data.authorNickname").value("공개 작성자"));
         mvc.perform(get("/api/v1/plans/203").header("Authorization", bearer))
                 .andExpect(status().isNotFound());
         org.mockito.Mockito.verify(travelPlans).findDays(201);
