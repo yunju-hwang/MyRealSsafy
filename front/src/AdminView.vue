@@ -71,13 +71,13 @@ function confirmDeletion() {
 
 <template>
   <div class="ops-view">
-    <section class="remaining-cover ops-cover">
+    <section class="remaining-cover ops-cover console-band">
       <div><h1>관리자 대시보드</h1><p>페이지 조회 추이를 확인하고 운영 현황을 관리하세요.</p></div>
       <span class="remaining-pill">로컬 운영 미리보기</span>
     </section>
     <nav class="remaining-tabs" aria-label="관리 메뉴"><button v-for="[key, name] in tabs" :key="key" :aria-pressed="tab === key" @click="openTab(key)">{{ name }}</button></nav>
     <template v-if="tab === 'overview'">
-      <div class="ops-toolbar"><div><h2>페이지 방문 현황</h2><p>{{ sample ? '시연용 예시 데이터 · 실제 집계와 별도' : '이 브라우저의 페이지 조회 수 · 한국 시간 기준 · 관리자 및 인증 화면 제외' }}</p></div><div class="actions"><button class="secondary" :aria-pressed="sample" @click="sample = !sample">{{ sample ? '내 브라우저 데이터 보기' : '예시 데이터 보기' }}</button><button class="secondary" @click="csv">CSV 내려받기</button></div></div>
+      <div class="ops-toolbar ops-dataset"><div><h2>페이지 방문 현황</h2><p>{{ sample ? '시연용 예시 데이터 · 실제 집계와 별도' : '이 브라우저의 페이지 조회 수 · 한국 시간 기준 · 관리자 및 인증 화면 제외' }}</p></div><div class="actions"><button class="secondary" @click="openTab('posts', 'hidden')">숨김 게시글 {{ hiddenCount }}건</button><button class="secondary" :aria-pressed="sample" @click="sample = !sample">{{ sample ? '내 브라우저 데이터 보기' : '예시 데이터 보기' }}</button><button class="secondary" @click="csv">CSV 내려받기</button></div></div>
       <div class="ops-metrics">
         <article class="panel"><span>기간 내 페이지 조회</span><strong>{{ number(total) }}회</strong><p>{{ delta }}</p></article>
         <article class="panel"><span>오늘의 조회</span><strong>{{ number(series.at(-1)?.visits || 0) }}회</strong><p>{{ analyticsToday() }}</p></article>
@@ -98,12 +98,6 @@ function confirmDeletion() {
         </section>
         <section class="panel stack"><h2>화면별 조회 순위</h2><ol class="ops-ranking"><li v-for="item in stats.ranking" :key="item.path"><div><RouterLink :to="item.path">{{ item.name }}</RouterLink><strong>{{ number(item.visits) }}회</strong></div><meter :min="0" :max="best?.visits || 1" :value="item.visits" :aria-label="item.name"/></li></ol></section>
       </div>
-      <section class="panel stack ops-management">
-        <h2>운영 현황</h2>
-        <div class="ops-management-links">
-          <button class="secondary" @click="openTab('posts', 'hidden')"><span>숨김 게시글</span><strong>{{ hiddenCount }}건 →</strong></button>
-        </div>
-      </section>
     </template>
     <section v-else class="panel stack">
       <h2>게시글 관리</h2>

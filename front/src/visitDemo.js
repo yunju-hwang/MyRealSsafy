@@ -2,8 +2,8 @@ export const visitRadius = 200
 export const accuracyLimit = 100
 
 export const landmarks = [
-  { id: 'hallasan', name: '한라산', icon: '⛰️', region: '제주' },
-  { id: 'namsan', name: '남산타워', icon: '🗼', region: '서울' },
+  { id: 'hallasan', name: '한라산', icon: '⛰️', region: '제주', visit: { name: '백록담 정상 관측소 인근', latitude: 33.3614, longitude: 126.5359 } },
+  { id: 'namsan', name: '남산타워', icon: '🗼', region: '서울', visit: { name: '남산 서울타워', latitude: 37.551389, longitude: 126.988234 } },
   {
     id: 'gwangan',
     name: '광안대교',

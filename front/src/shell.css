@@ -147,7 +147,7 @@
 .site-main .ops-plot circle:not([fill="transparent"]) { fill: var(--shell-blue); }
 
 .site-main .explore-map { background: #e4f3ff; }
-.site-main .explore-land { background: #a4edc8; }
+.site-main .explore-land { background: #a4cded; }
 .site-main .explore-map .explore-pin { color: #1646d6; background: #fff; border-color: transparent; }
 .site-main .explore-map .explore-pin:is(:hover, [aria-pressed="true"]) { color: #fff; background: var(--shell-blue); border-color: transparent; }
 .site-main .remaining-field { background: #fff; }
@@ -155,12 +155,12 @@
 .site-main .remaining-field .pitch {
   background: radial-gradient(circle, transparent 16%, #fff 16% 17%, transparent 17%),
     linear-gradient(90deg, transparent 49.8%, #fff 49.8% 50.2%, transparent 50.2%),
-    repeating-linear-gradient(90deg, #64dfaa 0 10%, #46ce97 10% 20%);
+    repeating-linear-gradient(90deg, #64a6df 0 10%, #468ece 10% 20%);
 }
 .site-main .remaining-field .pitch [aria-pressed="true"] { background: #d4e6ff; outline-color: var(--shell-blue); }
 .site-main .tp-art { --tp-scene: #b7dbff; --tp-plinth: #70a8fb; }
 .site-main .tp-art[data-tone="1"] { --tp-scene: #c6d4ff; --tp-plinth: #8fa8f2; }
-.site-main .tp-art[data-tone="2"] { --tp-scene: #abf0d2; --tp-plinth: #50cfa4; }
+.site-main .tp-art[data-tone="2"] { --tp-scene: #abd0f0; --tp-plinth: #5091cf; }
 .site-main .tp-art[data-tone="3"] { --tp-scene: #ffe1a0; --tp-plinth: #efa94c; }
 .site-main .tp-art[data-tone="4"] { --tp-scene: #dfcdff; --tp-plinth: #b193eb; }
 .site-main .tp-score meter::-webkit-meter-optimum-value,
@@ -230,7 +230,6 @@
 .site-main .explore-results { margin-top: 8px; gap: 14px; }
 .site-main .explore-list { gap: 9px; }
 .site-main .explore-place { min-height: 59px; padding-block: 8px; }
-.site-main .explore-map-area { min-height: 230px; }
 .site-main .journeys-stats { margin-bottom: 4px; }
 .site-main .journeys-stats div { padding-block: 9px; }
 .site-main .journeys-tabs { margin-bottom: 8px; }

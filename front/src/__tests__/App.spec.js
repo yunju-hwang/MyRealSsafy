@@ -13,15 +13,40 @@ beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()))
 afterEach(() => vi.unstubAllGlobals())
 
 describe('My Real SSAFY', () => {
+  it('opens a shared course from a URL without exposing-trip dates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response({ code: 'UNAUTHORIZED' }, 401)))
+    const course = { title: '제주의 하루', region: '제주', days: [['성산일출봉']] }
+    const href = router.resolve({ path: '/trips', hash: '#course=' + encodeURIComponent(JSON.stringify(course)) }).href
+    await router.push(href)
+    const app = mount(App, { global: { plugins: [createPinia(), router] } })
+    await flushPromises()
+    try {
+      expect(app.text()).toContain('공유받은 일정 · 제주의 하루')
+      expect(app.text()).toContain('내 일정으로 가져와 편집')
+    } finally {
+      app.unmount()
+    }
+  })
+
   it('renders the prototype home and navigation', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ code: 'UNAUTHORIZED' }, 401)))
     await router.push('/')
     const app = mount(App, { global: { plugins: [createPinia(), router] } })
     await flushPromises()
-    expect(app.get('h1').text()).toContain('나만의 여행 공간')
+    expect(app.get('h1').text()).toContain('TRIPBIT')
+    expect(app.find('.tripbit-home-drawer').exists()).toBe(false)
+    expect(app.findAll('.orbital-station')).toHaveLength(5)
+    expect(app.get('.station-rocket').attributes('href')).toBe('/planner')
+    expect(app.get('.station-dome').attributes('href')).toBe('/island')
+    expect(app.get('.portal-nav a[href="/trips"]').text()).toContain('내 여행')
     expect(app.get('.site-header .account').attributes('href')).toBe('/login')
     expect(app.find('aside a[aria-label="마이페이지"]').exists()).toBe(false)
     expect(app.find('aside a[href="/admin"]').exists()).toBe(false)
+    await app.get('.portal-search input').setValue('제주')
+    await app.get('form.portal-search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.query.keyword).toBe('제주')
+    expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 항로 설계소')
     app.unmount()
   })
 

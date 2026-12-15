@@ -4,6 +4,6 @@ defineProps({ symbol: { type: String, required: true }, tone: { type: Number, de
 
 <template>
   <span class="tp-art" :data-tone="tone % 5" aria-hidden="true">
-    <span class="tp-art-cloud"></span><span class="tp-art-base"></span><span class="tp-art-object">{{ symbol }}</span>
+    <span class="tp-art-object">{{ symbol }}</span>
   </span>
 </template>

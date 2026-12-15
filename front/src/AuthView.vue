@@ -77,21 +77,24 @@ function submit() {
     <h1>{{ title }}</h1>
     <p v-if="route.query.joined" role="status">가입이 완료됐습니다. 새 계정으로 로그인해 주세요.</p>
     <p v-if="route.query.reset" role="status">비밀번호가 변경됐습니다.</p>
-    <form class="stack" :aria-busy="busy" @submit.prevent="submit">
+    <form class="stack" :class="{ 'console-signup': route.path === '/signup' }" :aria-busy="busy" @submit.prevent="submit">
       <template v-if="['/login', '/signup'].includes(route.path)">
-        <label class="field">아이디<input v-model="form.loginId" required :minlength="route.path === '/signup' ? 4 : undefined" maxlength="50" autocomplete="username" @input="delete checks.loginId"></label>
+        <div class="console-auth-field"><label class="field">아이디<input v-model="form.loginId" required :minlength="route.path === '/signup' ? 4 : undefined" maxlength="50" autocomplete="username" @input="delete checks.loginId"></label>
         <template v-if="route.path === '/signup'">
           <button class="secondary" type="button" :disabled="busy" @click="check('loginId', '/auth/check-id')">아이디 중복 확인</button>
           <small v-if="checks.loginId" role="status">{{ checks.loginId }}</small>
         </template>
+        </div>
         <label class="field">비밀번호<input v-model="form.password" required :minlength="route.path === '/signup' ? 8 : undefined" maxlength="72" type="password" :autocomplete="route.path === '/login' ? 'current-password' : 'new-password'"></label>
       </template>
       <label v-if="route.path === '/reset-password'" class="field">새 비밀번호<input v-model="form.newPassword" required minlength="8" maxlength="72" type="password" autocomplete="new-password"></label>
       <label v-if="['/signup', '/reset-password'].includes(route.path)" class="field">비밀번호 확인<input v-model="form.passwordConfirm" required type="password" maxlength="72" autocomplete="new-password"></label>
-      <label v-if="['/signup', '/forgot-password'].includes(route.path)" class="field">이메일<input v-model="form.email" required type="email" maxlength="255" autocomplete="email" @input="delete checks.email"></label>
+      <div v-if="['/signup', '/forgot-password'].includes(route.path)" class="console-auth-field"><label class="field">이메일<input v-model="form.email" required type="email" maxlength="255" autocomplete="email" @input="delete checks.email"></label>
       <template v-if="route.path === '/signup'">
         <button class="secondary" type="button" :disabled="busy" @click="check('email', '/auth/check-email')">이메일 중복 확인</button>
         <small v-if="checks.email" role="status">{{ checks.email }}</small>
+      </template></div>
+      <template v-if="route.path === '/signup'">
         <label class="field">닉네임<input v-model="form.nickname" required minlength="2" maxlength="30" autocomplete="nickname"></label>
         <div class="auth-terms">
           <div v-if="termsUrl || privacyUrl" class="actions">

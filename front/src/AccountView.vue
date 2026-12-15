@@ -114,7 +114,8 @@ function updateSecurity() {
 </script>
 
 <template>
-  <section class="remaining-cover">
+  <div class="console-account">
+  <section class="remaining-cover console-band">
     <div><h1>마이페이지</h1><p>프로필과 여행 취향을 관리하세요.</p></div>
     <div v-if="profile" class="remaining-profile-avatar"><img v-if="profile.profileImageUrl" :src="profile.profileImageUrl" alt="프로필 사진"><span v-else aria-hidden="true">{{ profile.nickname.slice(0, 1) }}</span></div>
   </section>
@@ -123,7 +124,7 @@ function updateSecurity() {
   <p v-if="message" class="notice" role="status">{{ message }}</p>
   <p v-if="busy" role="status">처리 중…</p>
   <div class="split remaining-profile-main" v-if="profile">
-    <section class="panel stack">
+    <section class="panel stack console-pane">
       <div class="remaining-between remaining-wrap"><h2>{{ profile.nickname }}</h2><span class="remaining-pill">{{ profile.emailVerified ? '이메일 인증 완료' : '이메일 미인증' }}</span></div>
       <p>{{ profile.loginId }} · {{ profile.email }}</p>
       <form class="stack" @submit.prevent="saveProfile">
@@ -132,14 +133,14 @@ function updateSecurity() {
         <div class="actions"><button class="primary" :disabled="busy">프로필 저장</button><button type="button" class="secondary" @click="form.profileImageUrl = ''">이미지 연결 해제</button></div>
       </form>
     </section>
-    <section class="panel stack">
+    <section class="panel stack console-pane">
       <h2>계정 관리</h2>
       <div class="actions">
-        <button class="secondary" :disabled="busy" @click="open('preferences')">여행 취향</button>
-        <button class="secondary" :disabled="busy" @click="open('password')">비밀번호 변경</button>
-        <button class="secondary" :disabled="busy" @click="open('withdraw')">회원 탈퇴</button>
+        <button class="secondary" :aria-pressed="panel === 'preferences'" :disabled="busy" @click="open('preferences')">여행 취향</button>
+        <button class="secondary" :aria-pressed="panel === 'password'" :disabled="busy" @click="open('password')">비밀번호 변경</button>
         <button class="secondary" :disabled="busy || preview" @click="run(() => auth.logout())">로그아웃</button>
       </div>
+      <div class="console-account-danger"><button class="secondary" :aria-pressed="panel === 'withdraw'" :disabled="busy" @click="open('withdraw')">회원 탈퇴</button></div>
       <form v-if="panel === 'preferences' && preferencesLoaded" class="stack" @submit.prevent="savePreferences">
         <fieldset v-for="([label, ...options], type) in groups" :key="type" :disabled="busy">
           <legend>{{ label }}</legend>
@@ -161,4 +162,5 @@ function updateSecurity() {
     </section>
   </div>
   <button v-else-if="error" class="secondary" :disabled="busy" @click="run(async () => showProfile(await auth.request('/members/me')))">다시 시도</button>
+  </div>
 </template>

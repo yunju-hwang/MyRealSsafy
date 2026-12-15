@@ -1,0 +1,145 @@
+/* TRIPBIT night palette. Keep layout and artwork dimensions independent of the theme. */
+#app {
+  --night-base:#090d17;
+  --night-panel:#151d2d;
+  --night-well:#101827;
+  --night-raised:#1e2b41;
+  --night-line:#405776;
+  --night-text:#eef3fb;
+  --night-muted:#b4c4db;
+  --night-signal:#84ddf0;
+  --night-focus:#ffd477;
+  background:var(--night-base);
+}
+#app :is(.tripbit-titlebar,.tripbit-toolbar,.retro-workspace-title,.site-main .retro-window-title) {
+  background:#101a2b;
+  border-color:var(--night-line);
+  color:var(--night-text);
+}
+#app .tripbit-version b {color:var(--night-signal);}
+#app .portal-nav .retro-button {background:#202d43;color:var(--night-text);border-color:#516786;box-shadow:inset 1px 1px #5a7091,inset -2px -2px #0e1522;}
+#app .portal-nav .retro-button:hover {background:#304664;}
+#app .portal-nav .retro-accent {background:#a5e6f1;color:#0d2032;border-color:#76c6df;box-shadow:inset 1px 1px #e4fbff,inset -3px -3px #4b98b2;}
+#app .portal-search {background:#101827;border-color:#516786;box-shadow:none;}
+#app .portal-search :is(input,button) {color:var(--night-text);}
+#app .portal-search input::placeholder {color:var(--night-muted);}
+#app .portal-search button:hover {background:#243750;}
+#app .tripbit-home .retro-window {background:#506884;}
+#app .tripbit-home .retro-window-body {background:var(--night-panel);border-color:var(--night-well);}
+#app .tripbit-home :is(h3,p) {color:var(--night-text);}
+#app .tripbit-home .retro-badge {color:#14213d;}
+#app .tripbit-home .retro-progress {background:#0e1524;border-color:#60799c;}
+#app .tripbit-home .landmark-card {background:#20324d;color:var(--night-text);border-color:#4e688c;}
+#app .tripbit-home .landmark-card.is-locked {background:#242d3b;color:#c4cddd;}
+#app .retro-workspace {border-color:var(--night-line);background:var(--night-base);}
+#app .retro-workspace-body {background:var(--night-base);}
+#app .retro-workspace :is(.panel,.tp-panel,.tp-quiz,.tp-result-cover,.journeys-card,.journeys-column,.journeys-day,.retro-file-preview,.remaining-story,.explore-gallery,.console-pane) {
+  background:var(--night-panel);border-color:var(--night-line);box-shadow:inset 0 0 0 1px #25344c;
+  color:var(--night-text);
+}
+#app .retro-workspace :is(.console-band,.console-bar,.retro-pane-title,.retro-reader > h2,.remaining-field .remaining-between,.console-trip-summary h3,.mission-result-banner,.remaining-visit .remaining-between,.journeys-column > h2) {
+  background:#1b2a40;border-color:var(--night-line);color:var(--night-text);
+}
+#app .retro-workspace :is(h1,h2,h3,h4,strong,legend,label,summary,dt,dd,.tp-amount,.journeys-name,.journeys-name span) {color:var(--night-text);}
+#app .retro-workspace :is(p,small,.tp-muted,.tp-transfer,.console-dispatch-meta,.console-dispatch-excerpt,.explore-place small,.console-launch-facts dt,.mission-collection-summary dt) {color:var(--night-muted);}
+#app :is(.retro-workspace,.tripbit-home,.tripi-window) :is(button,a,input,select,textarea,summary):focus-visible {outline:2px solid var(--night-focus);outline-offset:2px;}
+#app .retro-workspace :is(.remaining-pill,.tp-tag,.tp-demo,.tp-summary a,.visit-outcome) {color:#d9f2f9;background:#263c55;border-color:#526d8e;}
+#app .retro-workspace :is(.secondary,.tp-outline,.tp-chip,.remaining-chip,.tp-icon,.tp-home,.explore-view-options button,.journeys-tabs button,.remaining-tabs button,.explore-carousel-arrow) {
+  color:var(--night-text);background:#253651;border-color:#587190;box-shadow:inset 1px 1px #526885,inset -1px -2px #142036;
+}
+#app .retro-workspace :is(.primary,.tp-primary) {background:#ffae62;color:#182137;border-color:#f0a969;box-shadow:inset 1px 1px #ffdcad,inset -2px -3px #a65f3c;}
+#app .retro-workspace :is(.primary,.tp-primary):hover:not(:disabled) {background:#ffc285;}
+#app .retro-workspace :is(button:not(.primary,.tp-primary),summary):hover:not(:disabled) {border-color:#85aecb;}
+#app .retro-workspace button[aria-pressed=true]:not(.primary,.tp-primary),
+#app .retro-workspace .console-dispatch:is(:hover,[aria-expanded=true]) {
+  background:#334e64;color:#effaff;border-color:#74d2e6;
+}
+#app .retro-workspace :is(button:disabled,.landmark-locked) {opacity:.68;}
+#app .retro-workspace :is(input:not([type=range],[type=checkbox]),select,textarea) {
+  background:#0e1728;color:var(--night-text);border-color:#526d8e;color-scheme:dark;box-shadow:none;
+}
+#app .retro-workspace :is(input,textarea)::placeholder {color:#aabbd2;}
+#app .retro-workspace a:not(.primary,.tp-primary,.secondary,.tp-outline) {color:var(--night-signal);}
+#app .retro-workspace :is(.notice,.tp-notice,.journeys-empty,.explore-empty) {background:#1d354f;color:#e2f4ff;border-color:#6088a9;}
+#app .retro-workspace :is(.error,.tp-error,[role=alert]) {background:#452733;color:#ffd2de;border-color:#a9647a;}
+#app .retro-workspace :is(.remaining-landmark,.tp-choice,.explore-place,.explore-card-copy,.console-post-body,.mission-trip-overview,.console-trip-summary,.console-launch-facts,.remaining-account-guest,.ops-dataset,.ops-view > .remaining-tabs) {
+  background:#182639;color:var(--night-text);border-color:#4a6687;box-shadow:none;
+}
+#app .retro-workspace :is(.console-trip-select,.console-launch-facts dd,.console-launch-caption strong,.tp-block .tp-selection) {color:var(--night-text);}
+#app .retro-workspace :is(.console-launch-facts > div,.console-facts > div,.mission-timeline li,.console-form .tp-panel,.console-destinations article) {border-color:#3c526f;}
+#app .retro-workspace :is(.console-dispatch,.mission-timeline section) {color:var(--night-text);}
+#app .retro-workspace .mission-timeline section.is-current {background:#1c3149;border-color:#6ac7e0;}
+#app .retro-workspace .mission-community .remaining-feed > .remaining-between {background:#18273d;border-color:#405776;}
+#app .retro-workspace .mission-community .console-post-body {border-left-color:#84ddf0;}
+#app .retro-workspace .mission-landmarks .pitch button {background:#14223a;}
+#app .retro-workspace .mission-landmarks .is-placing .pitch button:not([title]):hover,
+#app .retro-workspace .mission-landmarks .pitch button[aria-pressed=true] {background:#284762;outline-color:var(--night-focus);}
+#app .retro-workspace .ops-metrics strong {color:var(--night-signal);}
+#app .retro-workspace .ops-plot text {fill:var(--night-muted);}
+#app .retro-workspace .ops-plot polyline {stroke:var(--night-signal);}
+#app .tripi-window {background:#111c2e;border-color:#546e90;color:var(--night-text);}
+#app .tripi-window .tripi-bar {background:#1b2a40;color:var(--night-text);}
+#app .tripi-window .tripi-log {background:#0f1829;color:var(--night-text);}
+#app .tripi-window .tripi-message {background:#24354f;color:var(--night-text);border-color:#526a8c;}
+#app .tripi-window .tripi-message[data-from=user] {background:#2b4354;color:#effcff;}
+#app .tripi-window .tripi-result-link {color:var(--night-signal);}
+#app .tripi-window :is(.tripi-composer input,.tripi-suggestions button) {background:#1e2e46;color:var(--night-text);border-color:#526d8e;}
+#app .tripi-window .tripi-composer input::placeholder {color:var(--night-muted);}
+
+/* These surfaces had page-specific backgrounds in the legacy layout. */
+#app .site-main .retro-workspace :is(.console-pane,.panel,.tp-panel,.tp-quiz,.retro-file-preview,.journeys-card,.journeys-column,.journeys-day,.tp-result-cover) {
+  background:var(--night-panel);border-color:var(--night-line);color:var(--night-text);
+}
+#app .site-main .retro-workspace :is(.console-form .tp-panel,.console-form details,.retro-auth-brand) {background:var(--night-well);}
+#app .site-main .retro-workspace :is(.remaining-landmark,.mission-trip-overview,.console-trip-summary,.ops-dataset,.ops-view > .remaining-tabs,.explore-place,.console-post-body,.mission-day-commands,.explore-card-copy) {
+  background:#182639;color:var(--night-text);border-color:#4a6687;
+}
+#app .site-main .retro-workspace :is(.tp-choice,.tp-rank-slot,.tp-calendar,.tp-calendar-grid button,.journeys-place,.explore-view-options button,.remaining-tabs button,.journeys-tabs button) {
+  background:#202f47;color:var(--night-text);border-color:#587190;box-shadow:none;
+}
+#app .site-main .retro-workspace :is(.remaining-landmark,.explore-place,.tp-choice,.tp-chip,.tp-calendar-grid button,.explore-view-options button,.remaining-tabs button,.journeys-tabs button,.journeys-place)[aria-pressed=true],
+#app .site-main .retro-workspace .journeys-card:has([aria-expanded=true]),
+#app .site-main .retro-workspace .journeys-day.is-active {
+  background:#294860;color:#effaff;border-color:#74d2e6;
+}
+#app .site-main .retro-workspace .mission-profile .tp-profile-card h1 {background:#263e58;color:#effaff;}
+#app .site-main .retro-workspace .mission-quiz-crew p {background:#182639;}
+#app .site-main .retro-workspace .journeys-status {color:var(--night-signal);}
+#app .site-main .retro-workspace .remaining-landmark:disabled {opacity:.62;}
+#app .site-main .retro-workspace .console-account-danger button {color:#ffbdcc;}
+#app .site-main .retro-workspace .retro-auth-terminal .auth-card a {color:var(--night-signal);}
+#app .site-main .retro-workspace .travel-map-detail :is(strong,p) {color:#14213d;}
+#app .site-main .retro-workspace .console-explore .explore-view-options button[aria-pressed=true] {background:#294860;color:#effaff;}
+#app .site-main .retro-workspace .console-form :is(.tp-region-grid,.tp-summary) {margin-block:0;}
+#app .site-main .retro-workspace :is(.tp-kicker,.tp-text,.journeys-kicker,.explore-reset,.tp-selection,.landmark-visit-link) {color:var(--night-signal);}
+#app .site-main .retro-workspace .travel-map-label {background:#13243d;color:#effaff;}
+@media(min-width:801px) {
+  #app .console-planner[data-stage=result] .mission-flight-deck {grid-template-columns:minmax(195px,23fr) minmax(0,77fr);align-items:start;}
+  #app .console-planner[data-stage=result] .console-plan-output .tp-result-layout {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);}
+}
+@media(max-width:800px) {
+  #app .console-planner[data-stage=result] .console-plan-output {grid-row:1;}
+}
+
+/* Community rows and category navigation share the same night palette. */
+#app .site-main .retro-workspace .mission-community .remaining-story {background:var(--night-panel);border-bottom-color:var(--night-line);}
+#app .site-main .retro-workspace .mission-community :is(.console-dispatch,.remaining-tabs button) {background:var(--night-well);color:var(--night-text);}
+#app .site-main .retro-workspace .mission-community :is(.console-dispatch:is(:hover,[aria-expanded=true]),.remaining-tabs button:is(:hover,[aria-pressed=true])) {
+  background:#294860;color:var(--night-text);box-shadow:inset 3px 0 var(--night-signal);
+}
+#app .site-main .retro-workspace .mission-community .console-dispatch-category {background:#263c55;color:var(--night-signal);}
+
+/* Put the feed controls above the list and keep drafting in the same reading column. */
+#app .mission-community .retro-message-grid {grid-template-columns:minmax(0,1fr);min-height:0;}
+#app .mission-community .remaining-feed {width:min(100%,1120px);margin-inline:auto;}
+#app .mission-community .remaining-feed > .remaining-between {gap:10px;}
+#app .mission-community .community-filter-bar {display:flex;flex-wrap:wrap;margin:0;padding:0;gap:5px;border:0;}
+#app .mission-community .community-filter-bar button {font-size:13px;min-height:32px;padding:4px 9px;}
+#app .mission-community .remaining-search {flex:1 1 190px;}
+#app .mission-community .console-feed-banner {flex-wrap:wrap;}
+#app .mission-community .console-dispatch {min-height:68px;}
+#app .console-launch-caption {display:flex;align-items:center;gap:12px;padding:12px;background:#1f344f;border:1px solid #456080;}
+.console-launch-caption img {width:60px;height:48px;object-fit:contain;flex:none;}
+#app .console-plan-input > .planner-utility {padding:6px 9px;background:#182639;border:1px solid #405776;}
+#app .mission-journeys .journeys-heading {flex-wrap:wrap;}
+#app .mission-journeys .console-quick {padding:0;}
