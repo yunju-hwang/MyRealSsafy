@@ -1,0 +1,507 @@
+/* ==========================================================================
+   TRIPBIT — Paper-Cut Collage Home Stage
+   Composed strictly from independent PNG layers + live Vue interactive UI
+   ========================================================================== */
+
+#app:has(.site-main-home) {
+  position: relative;
+  min-height: 100dvh;
+}
+
+#app .site-main-home {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  display: grid;
+}
+
+#app .tripbit-home-interactive {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+}
+
+/* Override any legacy space-terminal grid overlay on the collage home stage */
+#app .orbital-scene.collage-scene::after {
+  display: none;
+}
+
+.orbital-scene.collage-scene {
+  position: relative;
+  margin-top: var(--collage-nav-height);
+  height: calc(100dvh - var(--collage-nav-height));
+  min-height: 540px;
+  container-type: size;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--collage-sky-base);
+}
+
+/* Layer 0: Seamless Deep Textured Midnight-Indigo Paper Sky */
+.collage-sky-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-repeat: repeat;
+  background-size: 512px 512px;
+  pointer-events: none;
+}
+
+/* Layer 1: Decorative Torn-Paper Corners & Floating Space Props */
+.collage-prop {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.prop-corner-tl {
+  top: 0;
+  left: 0;
+  width: clamp(110px, 14.4cqw, 260px);
+}
+.prop-corner-tr {
+  top: 0;
+  right: 0;
+  width: clamp(100px, 12.2cqw, 220px);
+}
+.prop-corner-ml {
+  top: 44.5%;
+  left: 0;
+  width: clamp(92px, 12cqw, 210px);
+  z-index: 1;
+}
+
+.prop-saturn {
+  left: 3.8%;
+  top: 33.5%;
+  width: clamp(82px, 11.2cqw, 178px);
+  filter: drop-shadow(0 6px 12px rgba(4, 10, 22, 0.45));
+  animation: collage-drift 9.2s ease-in-out infinite;
+  --drift-y: -8px;
+}
+
+/* Paper-Cut Twinkling Stars */
+.collage-star {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  animation: collage-twinkle var(--twinkle-period, 2.8s) ease-in-out infinite;
+  will-change: transform, opacity, filter;
+}
+.star-gold-lg, .star-orange { --twinkle-period: 3.1s; }
+.star-gold-sm, .star-sky-pair { --twinkle-period: 2.4s; }
+.star-gold-lg { left: 66.2%; top: 20.5%; width: clamp(28px, 4.1cqw, 62px); animation-delay: -0.4s; }
+.star-gold-sm { left: 88.8%; top: 6.2%; width: clamp(22px, 3.3cqw, 50px); animation-delay: -1.3s; }
+.star-cream { left: 29.4%; top: 41.2%; width: clamp(26px, 3.8cqw, 56px); animation-delay: -1.9s; }
+.star-orange { left: 90.2%; top: 51.5%; width: clamp(32px, 4.7cqw, 72px); animation-delay: -0.8s; }
+.star-sky-pair { left: 87.2%; top: 41.8%; width: clamp(38px, 5.4cqw, 82px); animation-delay: -2.2s; }
+
+/* Extra Twinkling 4-Point Starlight Sparkles Across the Night Sky */
+.collage-sky-sparkle {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: collage-sparkle-blink var(--sparkle-dur, 2.6s) ease-in-out var(--sparkle-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+.collage-sky-sparkle::before,
+.collage-sky-sparkle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+}
+.collage-sky-sparkle::before {
+  transform: scaleX(0.24);
+}
+.collage-sky-sparkle::after {
+  transform: scaleY(0.24);
+}
+.collage-sky-sparkle.is-gold {
+  color: #ffe89e;
+  filter: drop-shadow(0 0 6px rgba(255, 232, 146, 0.95)) drop-shadow(0 0 12px rgba(255, 200, 92, 0.65));
+}
+.collage-sky-sparkle.is-cream {
+  color: #fffaf0;
+  filter: drop-shadow(0 0 6px rgba(255, 250, 236, 0.92)) drop-shadow(0 0 11px rgba(226, 238, 255, 0.55));
+}
+.collage-sky-sparkle.is-sky {
+  color: #c7ecff;
+  filter: drop-shadow(0 0 7px rgba(176, 232, 255, 0.95)) drop-shadow(0 0 13px rgba(132, 202, 255, 0.6));
+}
+
+/* Layer 2: Layered Torn-Paper Mountains, Olive Hills & Pine Trees */
+.collage-hills {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 100%;
+  height: clamp(145px, 35cqh, 310px);
+  object-fit: cover;
+  object-position: bottom center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.prop-pine-left {
+  left: 0.4%;
+  bottom: 2.5%;
+  z-index: 3;
+  width: clamp(50px, 7.1cqw, 118px);
+  filter: drop-shadow(0 6px 10px rgba(4, 10, 22, 0.42));
+}
+.prop-pine-right {
+  right: 1%;
+  bottom: 2.2%;
+  z-index: 3;
+  width: clamp(50px, 7cqw, 116px);
+  filter: drop-shadow(0 6px 10px rgba(4, 10, 22, 0.42));
+}
+
+/* Layer 3: Torn-Paper Hero Title Lockup */
+#app #orbital-title.collage-title {
+  position: absolute;
+  z-index: 3;
+  top: 1.4%;
+  left: 50.4%;
+  translate: -50% 0;
+  margin: 0;
+  width: min(35.5cqw, 66cqh);
+  max-width: 560px;
+  pointer-events: none;
+}
+
+.collage-title-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 8px 18px rgba(4, 10, 22, 0.48));
+}
+
+/* ==========================================================================
+   Layer 4: 5 Live Interactive Vue Navigation Stations
+   ========================================================================== */
+#app .orbital-scene .orbital-station {
+  --scene-unit: min(1cqw, 2cqh);
+  position: absolute;
+  z-index: 4;
+  left: var(--x);
+  top: var(--y);
+  translate: -50% -50%;
+  width: var(--width);
+  display: grid;
+  justify-items: center;
+  gap: clamp(4px, calc(var(--scene-unit) * .65), 10px);
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  text-decoration: none;
+  cursor: pointer;
+  animation: collage-drift var(--period) ease-in-out infinite;
+}
+
+#app .orbital-scene .orbital-station:focus-visible {
+  z-index: 8;
+  outline: 2px solid var(--collage-mint);
+  outline-offset: 6px;
+  border-radius: 16px;
+}
+
+/* Exact Mockup Station Placement */
+.station-rocket {
+  --x: 21.6%;
+  --y: 35.5%;
+  --width: calc(var(--scene-unit) * 19.6);
+  --period: 6.8s;
+  --drift-x: 6px;
+  --drift-y: -8px;
+}
+.station-robot {
+  --x: 80.5%;
+  --y: 33.8%;
+  --width: calc(var(--scene-unit) * 12.4);
+  --period: 4.8s;
+  --drift-y: -7px;
+}
+.station-earth {
+  --x: 50.4%;
+  --y: 57.5%;
+  --width: calc(var(--scene-unit) * 40);
+  --period: 10.5s;
+  --drift-y: -4px;
+}
+.station-crew {
+  --x: 20.4%;
+  --y: 80.2%;
+  --width: calc(var(--scene-unit) * 21.8);
+  --period: 6.2s;
+  --drift-y: -2px;
+}
+.station-dome {
+  --x: 81.2%;
+  --y: 81.2%;
+  --width: calc(var(--scene-unit) * 24.4);
+  --period: 7.4s;
+  --drift-y: -2px;
+}
+
+/* 2D 8-Bit Pixel-Art Speech Bubbles (Stepped Pixel Corners + Pixel Tail + Hard Pixel Drop Shadow) */
+#app .orbital-scene .collage-bubble {
+  --px: 4px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(3px, calc(var(--scene-unit) * .3), 7px) clamp(10px, calc(var(--scene-unit) * 1.05), 18px);
+  border-radius: 0;
+  background: transparent;
+  border-style: solid;
+  border-width: calc(var(--px) * 3);
+  border-image-source: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' shape-rendering='crispEdges'%3E%3Crect x='2' y='1' width='5' height='7' fill='%23fbf8ec'/%3E%3Crect x='1' y='2' width='7' height='5' fill='%23fbf8ec'/%3E%3Crect x='2' y='0' width='5' height='1' fill='%23121a2b'/%3E%3Crect x='2' y='8' width='5' height='1' fill='%23121a2b'/%3E%3Crect x='0' y='2' width='1' height='5' fill='%23121a2b'/%3E%3Crect x='8' y='2' width='1' height='5' fill='%23121a2b'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23121a2b'/%3E%3Crect x='7' y='1' width='1' height='1' fill='%23121a2b'/%3E%3Crect x='1' y='7' width='1' height='1' fill='%23121a2b'/%3E%3Crect x='7' y='7' width='1' height='1' fill='%23121a2b'/%3E%3C/svg%3E");
+  border-image-slice: 3 fill;
+  border-image-repeat: stretch;
+  box-shadow: none;
+  color: #121a2b;
+  font-size: clamp(14px, calc(var(--scene-unit) * 1.56), 25px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  white-space: nowrap;
+  image-rendering: pixelated;
+  filter:
+    drop-shadow(4px 4px 0 rgba(128, 174, 224, 0.48))
+    drop-shadow(0 6px 12px rgba(4, 10, 22, 0.45));
+  transition: transform 180ms steps(3, end), filter 180ms ease;
+}
+
+.collage-bubble > span {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.collage-bubble i {
+  font-style: normal;
+  font-size: 0.96em;
+}
+
+/* Disable legacy smooth CSS triangle pointer in favor of true pixel-art tail SVG */
+.collage-bubble::after {
+  display: none;
+}
+
+.collage-bubble-tail {
+  position: absolute;
+  left: 34%;
+  top: calc(100% + var(--px) * 2);
+  width: calc(var(--px) * 8);
+  height: calc(var(--px) * 5);
+  display: block;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+.collage-bubble-tail.is-up {
+  left: 50%;
+  top: auto;
+  bottom: calc(100% + var(--px) * 2);
+  transform: translateX(-50%) scaleY(-1);
+}
+
+.collage-station-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 8px 14px rgba(5, 11, 24, 0.45));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease;
+  user-select: none;
+}
+
+.collage-earth-art {
+  position: relative;
+  isolation: isolate;
+}
+.collage-earth-paper {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: auto;
+  /* Clear the stationary satellite printed outside the globe. */
+  mask-image: radial-gradient(ellipse 9.7% 14% at 88.4% 40%, transparent 94%, #000 100%);
+}
+.collage-earth-orbit-patch {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.5px rgba(5, 11, 24, 0.35));
+}
+.collage-earth-track {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.collage-earth-track img {
+  position: absolute;
+  left: 0.9%;
+  top: 70.8%;
+  width: 14.5%;
+  height: auto;
+  transform: translate(-50%, -50%) scale(0.96);
+  filter: drop-shadow(0 4px 7px rgba(4, 10, 22, 0.55));
+  animation: collage-satellite-orbit 12s linear -3s infinite;
+}
+/* Fitted directly to earth-orbit.png (418x234) painted ellipse: cx=209, cy=114.5, a=211.5, b=34.5, tilt=-14deg */
+@keyframes collage-satellite-orbit {
+  0%     { left: 0.90%; top: 70.80%; transform: translate(-50%, -50%) scale(0.960) rotate(-6deg); }
+  6.25%  { left: 5.41%; top: 74.61%; transform: translate(-50%, -50%) scale(1.014) rotate(2deg); }
+  12.5%  { left: 16.70%; top: 74.51%; transform: translate(-50%, -50%) scale(1.059) rotate(-4deg); }
+  18.75% { left: 33.06%; top: 70.52%; transform: translate(-50%, -50%) scale(1.089) rotate(-11deg); }
+  25%    { left: 52.00%; top: 63.24%; transform: translate(-50%, -50%) scale(1.100) rotate(-14deg); }
+  31.25% { left: 70.63%; top: 53.78%; transform: translate(-50%, -50%) scale(1.089) rotate(-17deg); }
+  37.5%  { left: 86.13%; top: 43.59%; transform: translate(-50%, -50%) scale(1.059) rotate(-22deg); }
+  43.75% { left: 96.12%; top: 34.20%; transform: translate(-50%, -50%) scale(1.014) rotate(-28deg); }
+  50%    { left: 99.10%; top: 27.07%; transform: translate(-50%, -50%) scale(0.960) rotate(-20deg); }
+  56.25% { left: 94.59%; top: 23.26%; transform: translate(-50%, -50%) scale(0.906) rotate(-10deg); }
+  62.5%  { left: 83.30%; top: 23.35%; transform: translate(-50%, -50%) scale(0.861) rotate(-12deg); }
+  68.75% { left: 66.94%; top: 27.35%; transform: translate(-50%, -50%) scale(0.831) rotate(-14deg); }
+  75%    { left: 48.00%; top: 34.63%; transform: translate(-50%, -50%) scale(0.820) rotate(-16deg); }
+  81.25% { left: 29.37%; top: 44.08%; transform: translate(-50%, -50%) scale(0.831) rotate(-18deg); }
+  87.5%  { left: 13.87%; top: 54.28%; transform: translate(-50%, -50%) scale(0.861) rotate(-22deg); }
+  93.75% { left: 3.88%; top: 63.66%; transform: translate(-50%, -50%) scale(0.906) rotate(-16deg); }
+  100%   { left: 0.90%; top: 70.80%; transform: translate(-50%, -50%) scale(0.960) rotate(-6deg); }
+}
+.collage-clay-paints { position: absolute; pointer-events: none; }
+.collage-station-art .orbital-tail {
+  transform-origin: 168px 126px;
+  animation: collage-tail-sway 3.6s ease-in-out infinite alternate;
+}
+.collage-station-art .orbital-flame { animation: collage-flame 1.4s ease-in-out infinite alternate; }
+@keyframes collage-tail-sway { to { rotate: -9deg; } }
+@keyframes collage-flame { to { opacity: .64; } }
+
+#app .orbital-scene .orbital-station:is(:hover, :focus-visible) {
+  filter: none;
+}
+#app .orbital-scene .orbital-station:is(:hover, :focus-visible) .collage-station-art {
+  transform: translateY(-5px) scale(1.045);
+  filter: drop-shadow(0 14px 20px rgba(4, 10, 22, 0.56)) drop-shadow(0 0 14px rgba(185, 216, 236, 0.36));
+}
+#app .orbital-scene .orbital-station:is(:hover, :focus-visible) .collage-bubble {
+  transform: translateY(-4px) scale(1.04);
+  filter:
+    drop-shadow(5px 5px 0 rgba(164, 214, 255, 0.72))
+    drop-shadow(0 10px 18px rgba(4, 10, 22, 0.54));
+}
+
+/* ==========================================================================
+   Subtle Living Keyframes
+   ========================================================================== */
+@keyframes collage-drift {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(var(--drift-x, 0px), var(--drift-y, -4px)); }
+}
+
+@keyframes collage-twinkle {
+  0%, 100% {
+    opacity: .34;
+    transform: scale(.84) rotate(-4deg);
+    filter: brightness(.92) drop-shadow(0 0 3px rgba(255, 236, 168, 0.25));
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.22) rotate(5deg);
+    filter: brightness(1.42) drop-shadow(0 0 13px rgba(255, 244, 186, 0.96)) drop-shadow(0 0 26px rgba(255, 210, 110, 0.62));
+  }
+  58% {
+    opacity: .66;
+    transform: scale(.96) rotate(0deg);
+    filter: brightness(1.06) drop-shadow(0 0 6px rgba(255, 240, 180, 0.45));
+  }
+  76% {
+    opacity: 1;
+    transform: scale(1.14) rotate(-2deg);
+    filter: brightness(1.3) drop-shadow(0 0 11px rgba(255, 246, 200, 0.88));
+  }
+}
+
+@keyframes collage-sparkle-blink {
+  0%, 100% { opacity: 0.16; transform: translate(-50%, -50%) scale(0.42) rotate(0deg); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(22deg); }
+  62% { opacity: 0.48; transform: translate(-50%, -50%) scale(0.74) rotate(12deg); }
+  78% { opacity: 0.96; transform: translate(-50%, -50%) scale(1.08) rotate(32deg); }
+}
+
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+@media (max-width: 1120px) {
+  .orbital-scene.collage-scene {
+    margin-top: 86px;
+    height: calc(100dvh - 86px);
+  }
+}
+
+@media (max-width: 760px) {
+  #app #orbital-title.collage-title {
+    top: 2%;
+    width: min(64cqw, 320px);
+  }
+  .station-rocket { --x: 24%; --y: 32%; --width: min(36cqw, 26cqh); }
+  .station-robot { --x: 78%; --y: 31%; --width: min(26cqw, 22cqh); }
+  .station-earth { --x: 50%; --y: 57%; --width: min(72cqw, 44cqh); }
+  .station-crew { --x: 24%; --y: 83%; --width: min(42cqw, 27cqh); }
+  .station-dome { --x: 77%; --y: 84%; --width: min(44cqw, 27cqh); }
+  #app .orbital-scene .collage-bubble {
+    --px: 3px;
+    padding: 3px 8px;
+    font-size: 13px;
+  }
+  .prop-saturn { opacity: 0.85; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app .orbital-scene * { animation: none; transition: none; }
+}
+
+.clay-crew-art { position: relative; display: flex; align-items: flex-end; aspect-ratio: 1.38; }
+.clay-crew-art img { width: 73%; height: 100%; object-fit: contain; object-position: center bottom; }
+.clay-crew-art .clay-cat-art {
+  position: absolute;
+  width: 44%;
+  height: 62%;
+  right: -3%;
+  bottom: 0;
+  transform-origin: 55% 95%;
+  animation: collage-cat-rock 3.8s ease-in-out infinite alternate;
+}
+.clay-rocket-art { position: relative; aspect-ratio: 1.18; isolation: isolate; }
+.clay-rocket-art img { width: 100%; height: 100%; object-fit: contain; }
+.clay-rocket-art i {
+  position: absolute;
+  z-index: -1;
+  left: 15%;
+  bottom: 11%;
+  width: 22%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(#ffd88d99, #f0937540 37%, transparent 72%);
+  animation: collage-flame 1.2s ease-in-out infinite alternate;
+}
+@keyframes collage-cat-rock { to { rotate: -3deg; } }

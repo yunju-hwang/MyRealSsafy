@@ -1,12 +1,12 @@
 export const questions = [
  {title:'누구와 여행을 떠나나요?',hint:'함께하는 사람에 따라 여행의 즐거움도 달라져요.',options:['나 홀로','연인','친구','가족','동료','반려동물','단체 여행','아직 미정','아이와 함께']},
- {title:'여행에서 무엇을 가장 기대하나요?',hint:'마음을 설레게 하는 순간을 모두 골라보세요.',multi:true,options:['힐링','먹방','모험','인생샷','역사·문화','쇼핑','자연 탐방','액티비티','랜드마크 수집']},
+ {title:'여행에서 무엇을 가장 기대하나요?',hint:'가장 기대되는 순간 하나를 골라보세요.',options:['힐링','먹방','모험','인생샷','역사·문화','쇼핑','자연 탐방','액티비티','랜드마크 수집']},
  {title:'여행할 때 나의 소비 스타일은?',hint:'여행지에서 지갑을 여는 나만의 기준은 무엇인가요?',options:['지갑을 지키는 짠돌이','합리적인 가성비 헌터','쓸 때는 쓰는 선택적 소비러','오늘만 사는 부르주아','맛집에 집중','좋은 숙소가 먼저','체험에는 아낌없이','할인부터 챙기기','총예산 미리 정하기'],notes:['아낀 만큼 더 멀리','가격과 만족도의 균형','좋아하는 것에는 아낌없이','오늘의 경험은 오늘만','한 끼는 제대로','편안한 잠이 중요해요','추억이 될 활동에 투자','쿠폰과 특가를 찾아요','정한 금액 안에서 자유롭게']},
  {title:'어떤 속도로 여행하는 것을 좋아하나요?',hint:'나에게 편안한 여행의 속도를 찾아보세요.',options:['느긋하게 쉬어가기','여유와 관광 반반','알차게 돌아보기','하루를 빈틈없이 채우기','한곳에 오래 머물기','오후부터 천천히','아침부터 부지런히','하루씩 속도 바꾸기','날마다 기분대로']},
- {title:'어떤 장소에 마음이 끌리나요?',hint:'사진 속으로 들어갈 수 있다면 어디로 가고 싶나요?',multi:true,options:['바다','산·숲','도시 야경·전망대','시골 마을·숨은 명소','감성 카페·온천','역사 유적지·박물관','전통시장','테마파크·축제','유명 관광지·랜드마크']},
+ {title:'어떤 장소에 마음이 끌리나요?',hint:'사진 속으로 들어갈 수 있다면 어디로 가고 싶나요?',options:['바다','산·숲','도시 야경·전망대','시골 마을·숨은 명소','감성 카페·온천','역사 유적지·박물관','전통시장','테마파크·축제','유명 관광지·랜드마크']},
  {title:'나의 여행 계획 스타일은?',hint:'출발 전에 얼마나 자세하게 준비하나요?',options:['시간 단위로 계획하는 완벽한 계획형','주요 장소만 정하는 적당한 계획형','발길 닿는 대로 움직이는 즉흥형','지도에 후보 모으기','숙소와 교통만 예약','동행인과 나눠서 준비','날씨별 대안 준비','동선부터 맞추기','현지에서 추천받기']},
  {title:'여행에서 선호하는 음식은?',hint:'여행 중 가장 먼저 찾아볼 메뉴를 골라보세요.',options:['현지인 추천 맛집','유명 맛집','길거리 음식','전통 음식','감성 카페와 디저트','고급 레스토랑','가성비 좋은 식당','음식은 크게 중요하지 않음','제철 재료 요리']},
- {title:'여행에서 절대 포기할 수 없는 것은?',hint:'가장 중요한 세 가지를 골라 나만의 순위를 만들어 보세요.',options:['음식','숙소','관광','체험','휴식','사진','비용 절약','편한 이동','함께하는 시간']},
+ {title:'여행에서 절대 포기할 수 없는 것은?',hint:'여행에서 가장 중요하게 생각하는 것 하나를 골라보세요.',options:['음식','숙소','관광','체험','휴식','사진','비용 절약','편한 이동','함께하는 시간']},
 ]
 export function normalizeAnswers(answers: Answers): Answers {
  const aliases: Record<string, string> = {
@@ -23,11 +23,11 @@ export const regions=['서울','부산','대구','인천','광주','대전','울
 export const mapPositions=[[100,55],[170,192],[141,147],[73,60],[81,172],[104,120],[176,163],[92,101],[105,76],[151,43],[131,97],[70,119],[91,148],[70,198],[161,119],[131,177],[83,226]]
 export const requests=['여유로운 일정','맛집 위주','이동 최소화','비 오는 날 대비','유명 관광지 필수','숨은 명소 탐방','랜드마크 수집','숙소 주변 중심','사진 명소 중심','야간 관광','반려동물 동반','아이와 함께하기']
 export type Answers=Record<number,string[]>
-export type Conditions={region:string,days:number,start:string,end:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string}
+export type Conditions={region:string,days:number,start:string,end:string,startTime:string,endTime:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string}
 export type Stop={id:string,name:string,description:string,kind:string,minutes:number,cost:number,x:number,y:number,realIndex?:number}
 export type Day={stops:Stop[],rain:boolean}
 export type PlannerTrip={title:string,stops:string[],days:number,itinerary:Day[],conditions:Conditions}
-export const initConditions=(answers:Answers):Conditions=>({region:'',days:2,start:'',end:'',dateMode:'미정',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:''})
+export const initConditions=(answers:Answers):Conditions=>({region:'',days:2,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'미정',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:''})
 export function analyze(answers:Answers){
  const a=normalizeAnswers(answers)
  const have=(q:number,...values:string[])=>values.filter(v=>a[q]?.includes(v)).length

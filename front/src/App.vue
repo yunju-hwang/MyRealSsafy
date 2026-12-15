@@ -3,16 +3,19 @@ import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import AuthView from './AuthView.vue'
-import HomeCompass from './HomeCompass.vue'
+import TripbitHome from './TripbitHome.vue'
+import OrbitalObject from './OrbitalObject.vue'
 import TripiChat from './TripiChat.vue'
 import AccountView from './AccountView.vue'
 import ExploreView from './ExploreView.vue'
 import JourneysView from './JourneysView.vue'
 import TravelDemo from './TravelDemo.vue'
+import LandmarkObservatory from './LandmarkObservatory.vue'
 import './remaining.css'
 import PlannerView from './planner/PlannerView.vue'
-import './style.css'
-import './shell.css'
+import './tripbit.css'
+import './space-terminal.css'
+import './collage-tokens.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,41 +25,48 @@ const development = import.meta.env.DEV
 const AdminPreview = development ? defineAsyncComponent(() => import('./AdminView.vue')) : null
 const profilePreview = computed(() => development && route.path === '/account' && route.query.preview === '1')
 const keyword = ref('')
-const islandArtwork = import.meta.env.BASE_URL + 'travel-island.svg'
-const menuOpen = ref(false)
-const menuToggle = ref(null)
+const rocketArtwork = import.meta.env.BASE_URL + 'tripbit-rocket.svg'
 const main = ref(null)
 const accountMenu = ref(null)
+const tripBot = ref(null)
 const loggingOut = ref(false)
 const accountError = ref('')
 const menu = [
-  ['/', '홈', 'M3 10l9-7 9 7v10h-6v-6H9v6H3z'],
-  ['/explore', '관광지 탐색', 'M12 22s7-6 7-13a7 7 0 0 0-14 0c0 7 7 13 7 13z M12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
-  ['/planner', '여행 플래너', 'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z'],
-  ['/trips', '나의 여행 일정', 'M4 5h16v16H4z M4 10h16 M8 3v4m8-4v4'],
-  ['/island', '나의 여행 공간', 'M12 3l9 5v9l-9 5-9-5V8z M3 8l9 5 9-5m-9 5v9'],
-  ['/records', '여행 기록', 'M5 3h14v18H5z M8 8h8m-8 4h8m-8 4h5'],
-  ['/community', '커뮤니티', 'M3 4h18v13H9l-6 4z M7 9h10m-10 4h7'],
+  ['/', '홈'],
+  ['/explore', '관광지 탐색'],
+  ['/planner', '여행 플래너'],
+  ['/trips', '나의 여행 일정'],
+  ['/island', '나의 여행 공간'],
+  ['/records', '여행 기록'],
+  ['/community', '커뮤니티'],
 ]
 const authPage = computed(() => ['/login', '/signup', '/forgot-password', '/reset-password'].includes(route.path))
-const menuGroups = [
-  { label: '둘러보기', links: [menu[0], menu[1], menu[2], menu[6]] },
-  { label: '내 여행', links: menu.slice(3, 6) },
+const primaryMenu = [
+  ['/', '홈', 'M2 10l8-7 8 7M4 9v8h4v-5h4v5h4V9'],
+  ['/island', '랜드마크', 'M6 3h8v5a4 4 0 0 1-8 0zm0 2H3v2a3 3 0 0 0 3 3m8-5h3v2a3 3 0 0 1-3 3m-4 2v5m-4 0h8'],
+  ['/travel-test', '여행 유형 테스트', 'M10 2l2.5 5.2 5.7.8-4.1 4 .9 5.7-5-2.7-5 2.7.9-5.7-4.1-4 5.7-.8z'],
+  ['/planner', 'AI 항로 설계소'],
+  ['/trips', '내 여행', 'M5 8a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v9H5zm3-4V2h4v2M7 11h6v4H7z'],
+  ['/community', '커뮤니티', 'M3 4h14v10H9l-4 3v-3H3zM6 8h8m-8 3h5'],
 ]
-const currentMenu = computed(() => {
-  if (route.name === 'admin-preview') return '관리자 미리보기'
-  if (route.path === '/account') return '마이페이지'
-  return menu.find(([path]) => path === route.path)?.[1] || '계정'
-})
+const workspaceTitle = computed(() =>
+  primaryMenu.find(([path]) => path === route.path)?.[1]
+  ?? menu.find(([path]) => path === route.path)?.[1]
+  ?? (authPage.value ? '계정 접속' : route.path === '/account' ? '마이페이지' : route.name === 'admin-preview' ? '운영 콘솔' : 'TRIPBIT'),
+)
+const alignedWorkspace = computed(() => primaryMenu.some(([path]) => path === route.path))
+const workspaceBody = ref(null)
 const loginLink = computed(() => ({
   path: '/login',
   ...(route.path !== '/' && menu.some(([path]) => path === route.path) ? { query: { next: route.fullPath } } : {}),
 }))
 watch(() => route.fullPath, () => {
-  menuOpen.value = false
   if (accountMenu.value) accountMenu.value.open = false
 })
-watch(() => route.path, () => nextTick(() => main.value?.focus({ preventScroll: true })))
+watch(() => route.path, () => nextTick(() => {
+  if (workspaceBody.value) workspaceBody.value.scrollTop = 0
+  main.value?.focus({ preventScroll: true })
+}))
 
 function closeAccount() {
   if (!accountMenu.value?.open) return
@@ -78,11 +88,6 @@ async function logout() {
 }
 
 
-function closeMenuWithEscape() {
-  if (!menuOpen.value) return
-  menuOpen.value = false
-  menuToggle.value?.focus()
-}
 async function restoreSession() {
   restoring.value = true
   await auth.restore()
@@ -95,63 +100,84 @@ function search() {
 </script>
 
 <template>
+  <svg class="clay-lighting-defs" width="0" height="0" aria-hidden="true">
+    <defs>
+      <filter id="tripbit-clay-light" x="-18%" y="-18%" width="136%" height="145%" color-interpolation-filters="sRGB">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="roundedAlpha"/>
+        <feSpecularLighting in="roundedAlpha" surfaceScale="10" specularConstant=".29" specularExponent="13" lighting-color="#ffe6bf" result="light">
+          <feDistantLight azimuth="230" elevation="47"/>
+        </feSpecularLighting>
+        <feComposite in="light" in2="SourceAlpha" operator="in" result="rim"/>
+        <feBlend in="SourceGraphic" in2="rim" mode="screen"/>
+      </filter>
+    </defs>
+  </svg>
   <a class="site-skip" href="#main-content" @click.prevent="main?.focus()">본문 바로가기</a>
-  <header class="site-header" :class="{ 'site-header-home': route.path === '/' }">
-    <RouterLink class="brand" to="/">My Real SSAFY</RouterLink>
-    <details v-if="auth.member" ref="accountMenu" class="site-account-menu" @keydown.esc="closeAccount" @focusout="accountMenu && !$event.currentTarget.contains($event.relatedTarget) && (accountMenu.open = false)">
-      <summary class="account"><span class="site-account-avatar" aria-hidden="true">{{ auth.member.nickname.slice(0, 1) }}</span><span class="site-account-name">{{ auth.member.nickname }}</span><span aria-hidden="true">▾</span></summary>
-      <div class="site-account-links">
-        <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
-        <RouterLink v-if="development && auth.member.role === 'ADMIN'" to="/admin" @click="closeAccount">관리자 대시보드</RouterLink>
-        <button type="button" :disabled="loggingOut" @click="logout">{{ loggingOut ? '로그아웃 중…' : '로그아웃' }}</button>
-        <p v-if="accountError" class="error" role="alert">{{ accountError }}</p>
-      </div>
-    </details>
-    <RouterLink v-else-if="!authPage && !restoring" class="account" :to="loginLink">
-      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
-      로그인
-    </RouterLink>
-  </header>
-  <aside class="site-sidebar" aria-label="전체 메뉴" @keydown.esc="closeMenuWithEscape">
-    <button ref="menuToggle" class="site-menu-toggle" type="button" :aria-expanded="menuOpen" aria-controls="site-menu" @click="menuOpen = !menuOpen">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>전체 메뉴</span><span class="site-current">{{ currentMenu }}</span><span aria-hidden="true">{{ menuOpen ? '⌃' : '⌄' }}</span>
-    </button>
-    <div class="site-sidebar-content">
-    <nav id="site-menu" class="site-menu" :class="{ 'is-open': menuOpen }" aria-label="주 메뉴">
-      <div v-for="group in menuGroups" :key="group.label" class="site-menu-group">
-        <p class="site-menu-heading">{{ group.label }}</p>
-        <RouterLink v-for="[path, label, icon] in group.links" :key="path" :to="path" :aria-label="label" @click="menuOpen = false">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="icon"/></svg>
-          <span>{{ label }}</span>
+  <div class="tripbit-desktop">
+    <header class="site-header tripbit-shell-bar">
+      <div class="tripbit-brand-group">
+        <RouterLink class="brand tripbit-brand" to="/">
+          <svg class="orbital-brand-icon" viewBox="0 0 42 36" aria-hidden="true">
+            <circle cx="20" cy="18" r="11" fill="#ffdc9c"/>
+            <ellipse cx="20" cy="18" rx="19" ry="6" transform="rotate(-32 20 18)" fill="none" stroke="#fff0c9" stroke-width="2"/>
+            <path d="m30 2 2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#fff5db"/>
+          </svg>
+          TRIPBIT
         </RouterLink>
+        <span class="tripbit-version"><b aria-hidden="true">+</b> Orbital Deck</span>
       </div>
-    </nav>
-    <TripiChat v-if="!authPage && !['admin-preview', 'not-found'].includes(route.name)"/>
-    </div>
-  </aside>
-  <main id="main-content" ref="main" class="site-main" :class="{ 'site-main-home': route.path === '/' }" tabindex="-1">
-    <template v-if="route.path === '/'">
-      <section class="hero">
-        <RouterLink to="/island" class="island island-button"><img class="island-art" :src="islandArtwork" alt="나의 여행 공간으로 이동"></RouterLink>
-        <div class="hero-copy">
-          <h1>여행할수록 넓어지는<br><em>나만의 여행 공간</em></h1>
-          <p>국내 곳곳을 여행하고 랜드마크를 모아<br>나만의 특별한 여행 공간을 만들어 보세요.</p>
-          <form class="searchbar" @submit.prevent="search"><input v-model="keyword" aria-label="관광지 검색" maxlength="100" placeholder="어디로 떠나고 싶으신가요?"><button class="primary">검색</button></form>
-          <RouterLink class="planner-link" to="/planner">여행 플래너 시작하기 →</RouterLink>
+      <nav class="portal-nav" aria-label="주 메뉴">
+        <RouterLink v-for="[path, label, icon] in primaryMenu" :key="path" :to="path" class="retro-button" :class="{ 'retro-accent': route.path === path }">
+          <img v-if="path === '/planner'" class="tripbit-nav-icon" :src="rocketArtwork" alt="">
+          <svg v-else class="tripbit-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="icon"/></svg>
+          {{ label }}
+        </RouterLink>
+      </nav>
+      <div class="tripbit-right-tools">
+        <form class="portal-search" role="search" aria-label="관광지 검색" @submit.prevent="search">
+          <button type="submit" aria-label="검색" class="portal-search-submit">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4.2 4.2"/></svg>
+          </button>
+          <input v-model="keyword" type="search" aria-label="관광지 검색" maxlength="100" placeholder="여행지 검색…">
+        </form>
+        <div class="tripbit-account">
+          <TripiChat ref="tripBot">
+            <template #launch-avatar><OrbitalObject kind="robot" badge/></template>
+          </TripiChat>
+          <details v-if="auth.member" ref="accountMenu" class="site-account-menu" @keydown.esc="closeAccount" @focusout="accountMenu && !$event.currentTarget.contains($event.relatedTarget) && (accountMenu.open = false)">
+            <summary class="account"><span class="site-account-avatar" aria-hidden="true">{{ auth.member.nickname.slice(0, 1) }}</span><span class="site-account-name">{{ auth.member.nickname }}</span><span aria-hidden="true">▾</span></summary>
+            <div class="site-account-links">
+              <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
+              <RouterLink v-if="development && auth.member.role === 'ADMIN'" to="/admin" @click="closeAccount">관리자 대시보드</RouterLink>
+              <button type="button" :disabled="loggingOut" @click="logout">{{ loggingOut ? '로그아웃 중…' : '로그아웃' }}</button>
+              <p v-if="accountError" class="error" role="alert">{{ accountError }}</p>
+            </div>
+          </details>
+          <RouterLink v-else-if="!authPage && !restoring" class="account" :to="loginLink">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
+            로그인
+          </RouterLink>
         </div>
-        <HomeCompass/>
-      </section>
-    </template>
-    <AuthView v-else-if="authPage" :key="route.path"/>
+      </div>
+    </header>
+  </div>
+  <main id="main-content" ref="main" class="site-main" :class="{ 'site-main-home': route.path === '/', 'site-main-aligned': alignedWorkspace }" tabindex="-1">
+    <TripbitHome v-if="route.path === '/'" @open-chat="tripBot?.open()"/>
+    <div v-else :key="route.path" class="retro-workspace">
+    <div class="retro-workspace-title">{{ workspaceTitle }}</div>
+    <div ref="workspaceBody" class="retro-workspace-body">
+    <div v-if="authPage" class="retro-auth-terminal">
+      <div class="retro-auth-brand"><img :src="rocketArtwork" alt="" width="96" height="76"><strong>TRIPBIT</strong><span>우주 항로 플래너와<br>나만의 랜드마크 행성</span></div>
+      <AuthView :key="route.path"/>
+    </div>
     <template v-else-if="route.path === '/account'">
       <AccountView v-if="profilePreview" key="preview" preview/>
       <p v-else-if="restoring" role="status">로그인 상태를 확인하고 있습니다.</p>
       <AccountView v-else-if="auth.member" key="account"/>
-      <section v-else class="remaining-cover remaining-account-guest"><div><h1>마이페이지</h1><p>로그인하고 나의 계정과 여행 활동을 확인하세요.</p><p v-if="auth.error" class="error" role="status">{{ auth.error }}</p><div class="actions"><RouterLink class="primary" :to="loginLink">로그인</RouterLink><button v-if="auth.error" type="button" class="secondary" @click="restoreSession">다시 연결</button><RouterLink v-if="development" class="secondary" :to="{ path: '/account', query: { preview: '1' } }">UI 미리보기</RouterLink></div></div><img :src="islandArtwork" alt=""></section>
+      <section v-else class="remaining-cover remaining-account-guest"><div><h1>마이페이지</h1><p>로그인하고 나의 계정과 여행 활동을 확인하세요.</p><p v-if="auth.error" class="error" role="status">{{ auth.error }}</p><div class="actions"><RouterLink class="primary" :to="loginLink">로그인</RouterLink><button v-if="auth.error" type="button" class="secondary" @click="restoreSession">다시 연결</button><RouterLink v-if="development" class="secondary" :to="{ path: '/account', query: { preview: '1' } }">UI 미리보기</RouterLink></div></div><img :src="rocketArtwork" alt=""></section>
     </template>
     <ExploreView v-else-if="route.path === '/explore'" :key="route.fullPath"/>
-    <PlannerView v-else-if="route.path === '/planner'"/>
+    <PlannerView v-else-if="route.path === '/planner' || route.path === '/travel-test'" :test-only="route.path === '/travel-test'"/>
     <JourneysView v-else-if="route.path === '/trips'"/>
     <component :is="AdminPreview" v-else-if="AdminPreview && route.name === 'admin-preview'"/>
     <section v-else-if="route.name === 'not-found'" class="auth-card panel stack">
@@ -159,7 +185,10 @@ function search() {
       <p>주소를 확인하거나 홈에서 다시 찾아보세요.</p>
       <RouterLink to="/" class="primary">홈으로 가기</RouterLink>
     </section>
+    <LandmarkObservatory v-else-if="route.path === '/island'"/>
     <TravelDemo v-else :page="route.path"/>
-    <footer>My Real SSAFY</footer>
+    </div>
+    </div>
+    <footer>TRIPBIT</footer>
   </main>
 </template>

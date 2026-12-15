@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
@@ -9,10 +9,8 @@ const trigger = ref(null)
 const field = ref(null)
 const closeButton = ref(null)
 const log = ref(null)
-const panel = ref(null)
-const panelStyle = ref({})
 const messages = ref([])
-const avatar = import.meta.env.BASE_URL + 'tripi-avatar.png'
+const avatar = import.meta.env.BASE_URL + 'tripbit-robot.png'
 const suggestions = ['관광지는 어떻게 찾나요?', '여행 일정을 만들고 싶어요', '랜드마크는 어디서 보나요?']
 
 function answer(question) {
@@ -29,17 +27,6 @@ function scrollLog() {
   if (log.value) log.value.scrollTop = log.value.scrollHeight
 }
 
-function positionPanel() {
-  if (!opened.value || !trigger.value || !panel.value) return
-  const rect = trigger.value.getBoundingClientRect()
-  const viewport = document.documentElement.clientWidth
-  const mobile = viewport <= 760
-  panelStyle.value = {
-    '--tripi-panel-left': (mobile ? viewport - panel.value.offsetWidth - 12 : Math.min(rect.right + 12, viewport - panel.value.offsetWidth - 12)) + 'px',
-    '--tripi-panel-top': (mobile ? Math.max(12, rect.top - panel.value.offsetHeight - 10) : Math.max(75, Math.min(rect.top - 8, window.innerHeight - panel.value.offsetHeight - 12))) + 'px',
-  }
-}
-
 async function toggle(open) {
   opened.value = open
   await nextTick()
@@ -47,7 +34,6 @@ async function toggle(open) {
     trigger.value?.focus({ preventScroll: true })
     return
   }
-  positionPanel()
   scrollLog()
   const smallScreen = window.matchMedia?.('(max-width: 690px)').matches
   const target = smallScreen ? closeButton.value : field.value
@@ -64,27 +50,27 @@ async function send(value) {
 }
 
 watch(() => route.path, () => { opened.value = false })
-onMounted(() => window.addEventListener('resize', positionPanel))
-onUnmounted(() => window.removeEventListener('resize', positionPanel))
+defineExpose({ open: () => toggle(true) })
 </script>
 
 <template>
-  <div class="tripi" :style="panelStyle">
-    <button ref="trigger" class="tripi-launch" type="button" aria-label="My Real SSAFY 여행 도우미" :aria-expanded="opened" aria-controls="tripi-panel" @click="toggle(!opened)">
-      <img class="tripi-avatar" :src="avatar" alt="">
+  <div class="tripi">
+    <button ref="trigger" class="tripi-launch" type="button" aria-label="TRIPBOT과 대화하기" title="TRIPBOT과 대화하기" :aria-expanded="opened" aria-controls="tripi-panel" @click="toggle(!opened)">
+      <slot name="launch-avatar"><img class="tripi-avatar" :src="avatar" alt=""></slot>
+      <span class="tripi-launch-label">TRIPBOT</span>
     </button>
-    <section v-show="opened" id="tripi-panel" ref="panel" class="tripi-window" aria-labelledby="tripi-title" @keydown.esc.stop="toggle(false)">
+    <section v-show="opened" id="tripi-panel" class="tripi-window" aria-labelledby="tripi-title" @keydown.esc.stop="toggle(false)">
       <div class="tripi-bar">
         <img class="tripi-avatar" :src="avatar" alt="">
-        <div><h2 id="tripi-title">My Real SSAFY 여행 도우미</h2><p>관광지부터 나만의 일정까지 · 시연 모드</p></div>
+        <div><h2 id="tripi-title">TRIPBOT</h2><p>여행 상담 채팅 · 시연 모드</p></div>
         <button ref="closeButton" type="button" class="tripi-close" aria-label="채팅 닫기" @click="toggle(false)">×</button>
       </div>
-      <div ref="log" class="tripi-log" role="log" aria-label="트리피 대화" aria-relevant="additions" tabindex="0">
+      <div ref="log" class="tripi-log" role="log" aria-label="TRIPBOT 대화" aria-relevant="additions" tabindex="0">
         <div class="tripi-message" data-from="tripi">
-          <b>트리피</b><p>안녕하세요! 관광지 찾기, 일정 만들기, 랜드마크 둘러보기를 도와드려요.</p>
+          <b>TRIPBOT</b><p>관광지 찾기, 일정 만들기, 랜드마크 둘러보기를 도와드려요.</p>
         </div>
         <div v-for="(message, index) in messages" :key="index" class="tripi-message" :data-from="message.from">
-          <b>{{ message.from === 'user' ? '나' : '트리피' }}</b><p>{{ message.text }}</p>
+          <b>{{ message.from === 'user' ? '나' : 'TRIPBOT' }}</b><p>{{ message.text }}</p>
           <RouterLink v-if="message.path" :to="message.path" class="tripi-result-link" @click="opened = false">{{ message.label }} →</RouterLink>
         </div>
       </div>
@@ -92,7 +78,7 @@ onUnmounted(() => window.removeEventListener('resize', positionPanel))
         <button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="send(suggestion)">{{ suggestion }}</button>
       </div>
       <form class="tripi-composer" @submit.prevent="send(input)">
-        <input ref="field" v-model="input" aria-label="트리피에게 보낼 메시지" maxlength="300" placeholder="여행에 대해 물어보세요">
+        <input ref="field" v-model="input" aria-label="TRIPBOT에게 보낼 메시지" maxlength="300" placeholder="여행에 대해 물어보세요">
         <button class="primary" :disabled="!input.trim()">보내기</button>
       </form>
     </section>
@@ -100,35 +86,234 @@ onUnmounted(() => window.removeEventListener('resize', positionPanel))
 </template>
 
 <style scoped>
-.tripi { position:relative; z-index:5; width:max-content; margin:5px 0 0 16px; }
-.tripi-launch { display:grid; place-items:center; width:73px; height:73px; padding:0; border-radius:50%; background:transparent; }
-.tripi-avatar { width:49px; height:49px; display:block; object-fit:contain; flex:none; }
-.tripi-launch .tripi-avatar { width:100%; height:100%; transition:transform 160ms ease; }
-.tripi-launch:hover .tripi-avatar { transform:translateY(-2px); }
-@media (prefers-reduced-motion:reduce) { .tripi-launch .tripi-avatar { transition:none; transform:none; } }
-.tripi-window { position:fixed; top:var(--tripi-panel-top, 78px); left:var(--tripi-panel-left, 170px); width:min(390px,calc(100vw - 28px)); max-height:min(510px,calc(100dvh - 100px)); display:flex; flex-direction:column; background:#fff; border:1px solid #a9c1f4; border-radius:17px; box-shadow:0 15px 48px #203a7540; overflow:hidden; }
-.tripi-bar { display:flex; align-items:center; gap:9px; padding:10px 12px; border-bottom:1px solid #e4edfa; }
-.tripi-bar h2 { font-size:16px; }
-.tripi-bar p { font-size:11px; color:#485a75; }
-.tripi-close { margin-left:auto; width:40px; height:40px; border-radius:9px; color:#344f79; font-size:24px; line-height:1; }
-.tripi-close:hover { background:#edf2ff; }
-.tripi-log { flex:1 1 220px; min-height:90px; display:flex; flex-direction:column; align-items:flex-start; gap:9px; overflow:auto; overscroll-behavior:contain; padding:12px; }
-.tripi-message { flex:none; max-width:91%; display:grid; gap:3px; padding:8px 11px; background:#f0f5ff; border-radius:4px 12px 12px 12px; color:#182e50; }
-.tripi-message b { font-size:11px; }
-.tripi-message p { color:inherit; overflow-wrap:anywhere; line-height:1.45; }
-.tripi-message[data-from="user"] { align-self:flex-end; color:#fff; background:#194ff2; border-radius:12px 4px 12px 12px; }
-.tripi-message[data-from="user"] > p { color:#fff; }
-.tripi-result-link { color:#1546c7; text-decoration:underline; text-underline-offset:3px; font-weight:700; width:fit-content; font-size:12px; }
-.tripi-suggestions { display:flex; flex-wrap:wrap; gap:5px; padding:4px 11px 7px; }
-.tripi-suggestions button { flex:none; min-height:33px; padding:4px 8px; color:#1943ac; border:1px solid #c7d9fa; border-radius:20px; background:#fff; font-size:11px; white-space:nowrap; }
-.tripi-suggestions button:hover { background:#ebf2ff; }
-.tripi-composer { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:9px 11px; border-top:1px solid #e4edfa; }
-.tripi-composer input { min-width:0; width:100%; border:1px solid #bfd1ef; border-radius:9px; padding:7px 9px; color:#142747; background:#fff; }
-.tripi-composer .primary { min-height:40px; padding-inline:12px; }
-@media (max-width:760px) {
-  .tripi { position:fixed; right:12px; bottom:12px; margin:0; }
-  .tripi .tripi-launch { width:61px; height:61px; }
-  .tripi-window { max-height:min(440px,calc(100dvh - 92px)); }
-  .tripi-composer input { font-size:16px; }
+.tripi { position: relative; flex: none; }
+
+.tripi-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 3px 13px 3px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--tb-border);
+  background: var(--tb-surface-soft);
+  color: var(--tb-ink);
+  box-shadow: var(--tb-shadow-sm);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+.tripi-launch:hover,
+.tripi-launch[aria-expanded="true"] {
+  border-color: var(--tb-border);
+  background: var(--tb-surface-soft);
+  box-shadow: var(--tb-shadow-sm);
+  transform: translateY(-1px);
+}
+.tripi-launch .tripi-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--tb-surface-soft);
+  border: 1.5px solid var(--tb-border);
+}
+.tripi-launch-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--tb-ink);
+}
+
+.tripi-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: block;
+  object-fit: cover;
+  flex: none;
+  background: var(--tb-surface-soft);
+  border: 2px solid var(--tb-border);
+  box-shadow: var(--tb-shadow-sm);
+}
+
+.tripi-window {
+  position: fixed;
+  top: 76px;
+  right: clamp(12px, 2.4vw, 28px);
+  z-index: 60;
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(540px, calc(100dvh - 96px));
+  display: flex;
+  flex-direction: column;
+  background: var(--tb-surface-soft);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--tb-border);
+  border-radius: 22px;
+  box-shadow: var(--tb-shadow-sm);
+  overflow: hidden;
+}
+
+.tripi-bar {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 14px 13px 16px;
+  background: var(--tb-surface-soft);
+  border-bottom: 1px solid var(--tb-border);
+}
+.tripi-bar h2 {
+  color: var(--tb-ink);
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.tripi-bar p {
+  font-size: 11.5px;
+  color: var(--tb-ink);
+  margin-top: 1px;
+}
+.tripi-close {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--tb-ink);
+  background: var(--tb-surface-soft);
+  border: 1px solid var(--tb-border);
+  font-size: 20px;
+  line-height: 1;
+  transition: background 150ms ease, color 150ms ease;
+}
+.tripi-close:hover {
+  background: var(--tb-surface-soft);
+  color: var(--tb-ink);
+}
+
+.tripi-log {
+  flex: 1 1 220px;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 15px;
+  background: var(--tb-surface-soft);
+}
+
+.tripi-message {
+  flex: none;
+  max-width: 88%;
+  display: grid;
+  gap: 4px;
+  padding: 10px 13px;
+  background: var(--tb-surface-soft);
+  border: 1px solid var(--tb-border);
+  border-radius: 4px 16px 16px 16px;
+  color: var(--tb-ink);
+  box-shadow: var(--tb-shadow-sm);
+}
+.tripi-message b {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--tb-ink);
+}
+.tripi-message p {
+  color: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.tripi-message[data-from="user"] {
+  align-self: flex-end;
+  color: var(--tb-ink);
+  background: var(--tb-surface-soft);
+  border-color: transparent;
+  border-radius: 16px 4px 16px 16px;
+  box-shadow: var(--tb-shadow-sm);
+}
+.tripi-message[data-from="user"] b { color: var(--tb-ink); }
+.tripi-message[data-from="user"] > p { color: var(--tb-ink); }
+
+.tripi-result-link {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 3px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--tb-surface-soft);
+  color: var(--tb-ink);
+  font-weight: 700;
+  width: fit-content;
+  font-size: 12px;
+}
+.tripi-result-link:hover { background: var(--tb-surface-soft); }
+
+.tripi-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 13px;
+  background: var(--tb-surface-soft);
+  border-top: 1px solid var(--tb-border);
+}
+.tripi-suggestions button {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 10px;
+  color: var(--tb-ink);
+  border: 1px solid var(--tb-border);
+  border-radius: 999px;
+  background: var(--tb-surface-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.tripi-suggestions button:hover {
+  background: var(--tb-surface-soft);
+  border-color: var(--tb-border);
+}
+
+.tripi-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 13px;
+  background: var(--tb-surface-soft);
+  border-top: 1px solid var(--tb-border);
+}
+.tripi-composer input {
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--tb-border);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  color: var(--tb-ink);
+  background: var(--tb-surface-soft);
+}
+.tripi-composer input:focus {
+  background: var(--tb-surface-soft);
+  border-color: var(--tb-border);
+  outline: none;
+  box-shadow: var(--tb-shadow-sm);
+}
+.tripi-composer .primary {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .tripi-launch-label { display: none; }
+  .tripi-launch { padding: 3px; }
+  .tripi-window { top: 68px; max-height: min(460px, calc(100dvh - 84px)); }
+  .tripi-composer input { font-size: 16px; }
 }
 </style>
