@@ -81,11 +81,40 @@
 .journeys-editor h2[id]:focus { outline:none; }
 
 .journey-explorer {
-  --explorer-border: #739ab566;
+  --explorer-border: rgba(255, 255, 255, 0.56);
   --folder-tab: #d3a54a;
   --folder-light: #fff1a4;
   --folder-gold: #ebc568;
+  --folder-accent: #68b4f8;
+  --folder-surface: linear-gradient(155deg, rgba(255, 255, 255, 0.7), rgba(242, 249, 255, 0.58));
+  --folder-toolbar: linear-gradient(122deg, rgba(255, 255, 255, 0.56), rgba(232, 244, 255, 0.42) 72%);
+  --folder-toolbar-glow: radial-gradient(circle at 86% 24%, rgba(168, 214, 255, 0.28), transparent 54%);
+  --folder-card-bg: rgba(255, 255, 255, 0.78);
+  --folder-card-active: rgba(255, 255, 255, 0.94);
+  --folder-pill-bg: #dff0ff;
+  --folder-pill-ink: #1b5996;
   min-width: 0;
+}
+
+.journey-explorer[data-folder="upcoming"] {
+  --folder-accent: #4c9ef0;
+  --folder-toolbar-glow: radial-gradient(circle at 86% 24%, rgba(132, 198, 255, 0.36), transparent 54%);
+  --folder-pill-bg: #d1e9ff;
+  --folder-pill-ink: #174c86;
+}
+
+.journey-explorer[data-folder="undated"] {
+  --folder-accent: #3484dd;
+  --folder-toolbar-glow: radial-gradient(circle at 86% 24%, rgba(96, 174, 248, 0.36), transparent 54%);
+  --folder-pill-bg: #c2e0ff;
+  --folder-pill-ink: #123f75;
+}
+
+.journey-explorer[data-folder="complete"] {
+  --folder-accent: #226bc4;
+  --folder-toolbar-glow: radial-gradient(circle at 86% 24%, rgba(68, 142, 232, 0.34), transparent 54%);
+  --folder-pill-bg: #b4d6ff;
+  --folder-pill-ink: #0f3564;
 }
 
 .journey-explorer:not(.is-open) {
@@ -95,12 +124,69 @@
 }
 
 .journey-explorer.is-open {
-  width: min(100%, 820px);
+  width: min(100%, 840px);
   margin-inline: auto;
-  border: 1px solid var(--explorer-border);
-  border-radius: 18px;
-  background: #142137ed;
-  box-shadow: 0 18px 40px #05091660;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 22px;
+  background: var(--folder-surface);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 24px 52px rgba(4, 12, 32, 0.42);
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) {
+  width: min(100%, 660px);
+  aspect-ratio: 4 / 3;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-explorer-grid {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .console-trip-sidebar {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  min-height: 0;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-folder.is-browsing {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-folder-pocket,
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-subfolder-contents {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-folder-list {
+  flex: 1;
+  align-content: start;
+  max-height: none;
+}
+
+.journey-workspace:not(.has-trip) .journey-explorer.is-open:not(.is-folder-index) .journey-folder-empty {
+  margin: auto;
+  width: 100%;
+}
+
+.journey-explorer.is-folder-index {
+  width: min(100%, 920px);
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 .journey-workspace.has-trip .journey-explorer {
@@ -114,10 +200,10 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--explorer-border);
-  border-radius: 17px 17px 0 0;
-  background: linear-gradient(112deg, #345269, #1a2c46 75%);
+  border-radius: 21px 21px 0 0;
+  background: var(--folder-toolbar-glow), var(--folder-toolbar);
 }
 
 .journey-explorer-path,
@@ -140,31 +226,33 @@
   place-items: center;
   width: 36px;
   min-height: 36px;
-  border: 1px solid #a9d4ed78;
-  border-radius: 9px;
-  background: #a9d4ed22;
-  color: #eff7ff;
+  border: 1px solid rgba(132, 174, 218, 0.32);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #162844;
   cursor: pointer;
 }
 
 #app .mission-journeys .journey-explorer-tab {
   display: inline-grid;
   place-items: center;
-  min-width: 94px;
+  min-width: 88px;
   min-height: 36px;
-  padding: 5px 8px;
-  border: 1px solid var(--folder-tab);
-  border-radius: 7px;
-  background: var(--folder-gold);
-  color: #382503;
+  padding: 5px 12px;
+  border: 1px solid rgba(132, 174, 218, 0.3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.68);
+  color: #1e3554;
   font-size: .85rem;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 #app .mission-journeys .journey-explorer-tab[aria-current="location"] {
-  background: var(--folder-light);
-  box-shadow: inset 0 -3px var(--folder-tab);
+  border-color: var(--folder-accent);
+  background: var(--folder-pill-bg);
+  color: var(--folder-pill-ink);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--folder-accent) 22%, transparent);
 }
 
 #app .mission-journeys button.journey-explorer-tab {
@@ -172,14 +260,19 @@
 }
 
 #app .mission-journeys .journey-explorer-tab:focus-visible {
-  outline: 2px solid #fff5bd;
+  outline: 2px solid var(--folder-accent);
   outline-offset: 2px;
 }
 
 #app .mission-journeys .journey-explorer-actions a {
   min-height: 36px;
-  padding: 6px 10px;
-  font-size: .8rem;
+  padding: 6px 12px;
+  font-size: .82rem;
+}
+
+#app .mission-journeys .journey-explorer-actions .secondary {
+  background: rgba(255, 255, 255, 0.76) !important;
+  color: #1a3050 !important;
 }
 
 .journey-explorer-grid {
@@ -191,12 +284,16 @@
 }
 
 .journey-explorer.is-open .journey-explorer-grid {
-  padding: clamp(12px, 2.5vw, 24px);
+  padding: clamp(16px, 2.5vw, 26px);
 }
 
 .journey-workspace:not(.has-trip) .console-trip-sidebar {
-  width: min(100%, 440px);
+  width: min(100%, 620px);
   justify-self: center;
+}
+
+.journey-workspace .console-trip-sidebar:has(.journey-subfolders) {
+  width: min(100%, 880px);
 }
 
 .journey-explorer:not(.is-open) .journey-explorer-grid {
@@ -207,6 +304,8 @@
   display: grid;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 1240px);
+  margin-inline: auto;
   gap: clamp(12px, 1.7vw, 24px);
 }
 
@@ -222,13 +321,13 @@
 }
 
 .journey-folder {
-  --folder-dot: rgba(101, 69, 21, .42);
-  --folder-pattern: radial-gradient(circle at 6px 6px, var(--folder-dot) 2px, transparent 2.5px),
-    radial-gradient(circle at 20px 20px, var(--folder-dot) 2px, transparent 2.5px);
+  --folder-tab: #9ed0fc;
+  --folder-light: rgba(236, 247, 255, 0.92);
+  --folder-gold: rgba(255, 255, 255, 0.84);
   position: relative;
   isolation: isolate;
   min-width: 0;
-  color: #17333f;
+  color: #132844;
 }
 
 .journey-folder::before {
@@ -237,8 +336,7 @@
   z-index: -1;
   inset: 29px 0 20px;
   border-radius: 0 20px 0 0;
-  background: var(--folder-pattern), linear-gradient(180deg, var(--folder-tab), #99702d);
-  background-size: 28px 28px, 28px 28px, 100% 100%;
+  background: linear-gradient(180deg, rgba(188, 224, 255, 0.72), rgba(142, 198, 250, 0.56));
 }
 
 #app .mission-journeys .journey-folder-heading {
@@ -265,7 +363,7 @@
   gap: 9px;
   height: 44px;
   padding: 8px 0 0 16px;
-  color: #102831;
+  color: #122c4c;
   font-size: 15px;
   font-weight: 850;
   line-height: 1.5;
@@ -305,11 +403,11 @@
   margin-top: -9px;
   padding: 14px 10px 20px;
   align-content: start;
+  border: 1px solid rgba(255, 255, 255, 0.78);
   border-radius: 19px 19px 23px 23px;
-  box-shadow: inset 0 1px 1px #fff5c8, inset 0 -8px 15px #9a682755, 0 12px 22px #020a1860;
-  background: linear-gradient(180deg, transparent calc(100% - 13px), #a9793c44 calc(100% - 13px), #ffffff60 calc(100% - 12px), transparent calc(100% - 10px)),
-    var(--folder-pattern), linear-gradient(115deg, var(--folder-gold), var(--folder-light) 24% 77%, var(--folder-gold));
-  background-size: 100% 100%, 28px 28px, 28px 28px, 100% 100%;
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -10px 18px rgba(140, 194, 245, 0.25), 0 16px 32px rgba(4, 12, 32, 0.36);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.82), rgba(216, 238, 255, 0.68));
 }
 
 .journey-folder.is-browsing::before {
@@ -320,9 +418,15 @@
   min-height: 0;
   margin-top: 0;
   padding: 12px;
-  border-radius: 13px;
-  background: #1b2d43;
-  box-shadow: inset 0 0 0 1px var(--explorer-border);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62), 0 4px 16px rgba(15, 36, 72, 0.08);
+}
+
+.journey-explorer.is-folder-index .journey-folder-pocket {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .journey-folder-cover {
@@ -333,36 +437,180 @@
 }
 
 .journey-folder-label {
-  padding: 6px 15px;
-  border-radius: 9px;
-  background: #fff7d1;
-  color: #523605;
-  font-size: clamp(1.05rem, 2vw, 1.4rem);
-  font-weight: 850;
+  padding: 7px 16px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #132c4d;
+  font-size: clamp(1.05rem, 2vw, 1.38rem);
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(24, 62, 110, 0.12);
 }
 
 .journey-folder-count {
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: #fff7d1;
-  color: #523605;
+  padding: 6px 13px;
+  border-radius: 9px;
+  background: #dff0ff;
+  color: #1b5996;
   font-size: .85rem;
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .journey-folder-toggle:hover .journey-folder-count {
-  background: #80551c;
-  color: #fff7d1;
+  background: #c8e4ff;
+  color: #11437a;
+}
+
+/* Detailed Trip Preview Surface: Translucent White + Soft Baby Blue */
+#app .site-main .mission-journeys .retro-file-preview {
+  border: 1px solid rgba(255, 255, 255, 0.68) !important;
+  border-radius: 22px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.78), rgba(235, 246, 255, 0.66));
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 24px 52px rgba(4, 12, 32, 0.4);
+  color: #12233d;
+  overflow: hidden;
+}
+
+#app .site-main .mission-journeys .retro-file-preview > .retro-pane-title {
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.68), rgba(208, 234, 255, 0.64));
+  border-bottom: 1px solid rgba(154, 198, 240, 0.34) !important;
+  color: #10213c;
+  padding: 15px 20px;
+  font-size: 1.05rem;
+}
+
+#app .site-main .mission-journeys .retro-file-preview :is(h2, h3, strong, dd, time, summary) {
+  color: #11233e;
+}
+
+#app .site-main .mission-journeys .retro-file-preview :is(p, dt) {
+  color: #466180;
+}
+
+#app .site-main .mission-journeys .mission-trip-overview {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(176, 214, 248, 0.45) !important;
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .secondary,
+#app .site-main .mission-journeys .retro-file-preview .trip-invite-trigger {
+  background: rgba(255, 255, 255, 0.82);
+  color: #1a3558;
+  border: 1px solid rgba(154, 198, 240, 0.45) !important;
+  box-shadow: 0 2px 8px rgba(20, 56, 102, 0.08);
+}
+
+#app .site-main .mission-journeys .retro-file-preview .secondary:hover,
+#app .site-main .mission-journeys .retro-file-preview .trip-invite-trigger:hover {
+  background: #e6f3ff;
+  color: #113b72;
+}
+
+#app .site-main .mission-journeys .retro-file-preview button[aria-pressed="true"] {
+  background: linear-gradient(135deg, #dcf0ff, #b3dcff);
+  color: #103e78;
+  border-color: #7cc0fa !important;
+  box-shadow: 0 4px 12px rgba(72, 152, 232, 0.22);
+}
+
+#app .site-main .mission-journeys .mission-timeline section,
+#app .site-main .mission-journeys .mission-timeline section.is-current {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(168, 212, 248, 0.48) !important;
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+#app .site-main .mission-journeys .mission-timeline strong {
+  color: #1b5998;
+}
+
+#app .site-main .mission-journeys .mission-timeline li {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(176, 214, 248, 0.42) !important;
+  border-radius: 12px;
+  padding: 4px 8px;
+}
+
+#app .site-main .mission-journeys .mission-timeline li.is-selected {
+  background: #e8f4ff;
+  border-color: #78bdfa !important;
+}
+
+#app .site-main .mission-journeys .mission-stop-button {
+  color: #122540;
+}
+
+#app .site-main .mission-journeys .mission-stop-order {
+  background: #d8edff;
+  color: #164e8c;
+}
+
+#app .site-main .mission-journeys .mission-timeline li.is-selected .mission-stop-order {
+  background: #4ca0f0;
+  color: #ffffff;
+}
+
+#app .site-main .mission-journeys .console-trip-summary {
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(176, 214, 248, 0.46) !important;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+#app .site-main .mission-journeys .console-trip-summary h3 {
+  background: linear-gradient(120deg, #e1f1ff, #c3e2ff);
+  color: #113764;
+  border-bottom: 1px solid rgba(154, 198, 240, 0.34) !important;
+}
+
+#app .site-main .mission-journeys .console-facts > div {
+  border-color: rgba(168, 206, 242, 0.38) !important;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .travel-map {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(176, 214, 248, 0.46) !important;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .travel-map-label {
+  background: rgba(255, 255, 255, 0.9);
+  color: #154074;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .travel-map-pin {
+  background: #ffffff;
+  color: #154074;
+  border-color: #82c2fa !important;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .travel-map-pin[aria-pressed="true"] {
+  background: #489cf0;
+  color: #ffffff;
+  border-color: #ffffff !important;
+}
+
+#app .site-main .mission-journeys .retro-file-preview .travel-map-detail {
+  background: rgba(255, 255, 255, 0.88);
+}
+
+#app .site-main .mission-journeys .retro-file-preview a:not(.primary, .secondary) {
+  color: #165ca6;
+  font-weight: 700;
 }
 
 .journey-subfolders {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 7px;
-  padding-top: 6px;
+  grid-template-columns: repeat(4, minmax(96px, 1fr));
+  justify-items: center;
+  gap: clamp(14px, 2.6vw, 28px);
+  padding: 12px 5px;
+  overflow-x: auto;
 }
 
-#app .mission-journeys .journey-folder :is(.journey-subfolder, .journey-folder-file) {
+#app .mission-journeys .journey-folder .journey-folder-file {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -376,32 +624,48 @@
   cursor: pointer;
 }
 
-#app .mission-journeys .journey-folder .journey-subfolder {
-  position: relative;
-  aspect-ratio: 1.55;
-  min-height: 62px;
-  padding: 8px;
-  border-radius: 5px 9px 9px 9px;
-  background: linear-gradient(135deg, var(--folder-light), var(--folder-gold));
-  color: #382503;
-  box-shadow: inset 0 1px #ffffffb5, 0 2px 5px #244b5d23;
-  font-size: .78rem;
-  line-height: 1.2;
+#app .site-main .mission-journeys .journey-folder .journey-subfolder {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 0 !important;
+  border-radius: 10px;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #13233d;
+  font-size: .86rem;
+  text-align: center;
   font-weight: 750;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease;
 }
 
-.journey-subfolder::before {
-  content: "";
-  position: absolute;
-  top: -6px;
-  left: 2px;
-  width: 42%;
-  height: 6px;
-  border-radius: 5px 7px 0 0;
-  background: var(--folder-tab);
+#app .site-main .mission-journeys .journey-folder .journey-subfolder:hover,
+#app .site-main .mission-journeys .journey-folder .journey-subfolder:focus,
+#app .site-main .mission-journeys .journey-folder .journey-subfolder:focus-visible {
+  transform: translateY(-5px);
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: brightness(1.04) !important;
+}
+
+#app .site-main .mission-journeys .journey-folder .journey-subfolder:hover .desktop-folder-art {
+  transform: scale(1.035);
+}
+
+.journey-subfolder:hover .journey-subfolder-label {
+  color: #0e2244;
 }
 
 .journey-subfolder-count {
+  margin-inline-start: 2px;
+  color: #536d94;
   font-variant-numeric: tabular-nums;
 }
 
@@ -417,60 +681,70 @@
 }
 
 #app .mission-journeys .journey-folder .journey-folder-file {
-  min-height: 53px;
-  padding: 7px 8px 7px 10px;
-  background: #f2fffbf2;
-  box-shadow: 0 2px 4px #294d581e;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid rgba(154, 194, 232, 0.34);
+  border-radius: 12px;
+  background: var(--folder-card-bg);
+  color: #14243d;
+  box-shadow: 0 4px 12px rgba(20, 46, 86, 0.08);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 #app .mission-journeys .journey-folder .journey-folder-file[aria-expanded="true"] {
-  border-color: #4a8ea3;
-  background: #e0f6ff;
-  box-shadow: inset 3px 0 #407b91;
+  border-color: var(--folder-accent);
+  background: var(--folder-card-active);
+  box-shadow: inset 3px 0 var(--folder-accent), 0 6px 16px rgba(20, 46, 86, 0.14);
 }
 
-#app .mission-journeys .journey-folder :is(.journey-subfolder, .journey-folder-file):hover {
-  border-color: #4a8ea3;
+#app .mission-journeys .journey-folder .journey-folder-file:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--folder-accent);
 }
 
-#app .mission-journeys .journey-folder :is(.journey-folder-toggle, .journey-subfolder, .journey-folder-file):focus-visible {
-  outline: 2px solid #174f68;
-  outline-offset: 1px;
+#app .mission-journeys .journey-folder :is(.journey-folder-toggle, .journey-folder-file):focus-visible {
+  outline: 2px solid var(--folder-accent);
+  outline-offset: 2px;
 }
 
 .journey-folder-file-copy {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-#app .mission-journeys .journey-folder-file-copy strong {
-  color: inherit;
-  font-size: .875rem;
+#app .mission-journeys .journey-explorer[data-folder] .journey-folder-file-copy strong {
+  color: #10203a;
+  font-size: .94rem;
   line-height: 1.3;
 }
 
-.journey-folder-file-copy small {
-  color: #3c5e6d;
-  font-size: .72rem;
+#app .mission-journeys .journey-explorer[data-folder] .journey-folder-file-copy small {
+  color: #3b5575;
+  font-size: .78rem;
+  font-weight: 600;
 }
 
 #app .mission-journeys .journey-folder .journeys-status {
-  padding: 3px 5px;
-  border-radius: 6px;
-  background: #d8e9ef;
-  color: #234958;
-  font-size: .68rem;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--folder-pill-bg);
+  color: var(--folder-pill-ink);
+  font-size: .75rem;
+  font-weight: 700;
 }
 
-#app .mission-journeys .journey-folder-empty {
+#app .mission-journeys .journey-explorer[data-folder] p.journey-folder-empty {
   margin: 0;
-  padding: 12px 8px;
-  border-radius: 10px;
-  background: #f2fffbea;
-  color: #294c58;
-  font-size: .875rem;
+  padding: 20px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.76);
+  color: #1c3354;
+  text-align: center;
+  font-size: .92rem;
+  font-weight: 700;
 }
 
 @media (max-width:600px) {

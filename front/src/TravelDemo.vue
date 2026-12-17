@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { communityPosts, courseBookmarks, hiddenPosts, persistPosts, toggleCourseBookmark } from './communityData'
+import { useAuth } from './stores/auth'
+import { communityPosts, courseBookmarks, deletePost, hiddenPosts, persistPosts, toggleCourseBookmark, toggleHiddenPost } from './communityData'
 import { readLocal, savedTrips, writeLocal } from './planner/storage'
 import { copyCourse, courseSnapshot } from './planner/courseSharing'
 import { analyticsToday } from './analytics'
@@ -9,10 +10,12 @@ import LandmarkGlyph from './LandmarkGlyph.vue'
 import { places } from './demoPlaces'
 import { photoUrl } from './placePhotos'
 import { accuracyLimit, checkVisit, landmarks, visitRadius } from './visitDemo'
+import CuteTrashBin from './CuteTrashBin.vue'
 
-const props = defineProps({ page: { type: String, required: true } })
+const props = defineProps({ page: { type: String, required: true }, canModerate: Boolean })
 const route = useRoute()
 const router = useRouter()
+const auth = useAuth()
 const communityVan = import.meta.env.BASE_URL + 'collage/community-travel-van.png'
 const journal = computed(() => props.page === '/records')
 const island = computed(() => props.page === '/island')
@@ -43,6 +46,7 @@ const composerError = ref('')
 const importingCourse = ref(false)
 const composerTitle = ref(null)
 const active = ref('')
+const pendingPostDeletion = ref(null)
 const category = ref('전체')
 const bookmarkedOnly = ref(false)
 const query = ref('')
@@ -53,8 +57,62 @@ const checkingLocation = ref(false)
 const demo = import.meta.env.DEV
 let locationRequest = 0
 const notice = ref('')
+const draggingRecordId = ref('')
+const lastDeletedRecord = ref(null)
+const deletedRecordMsg = ref('')
+let recordToastTimer = null
+
+function startDragRecord(event, item) {
+  draggingRecordId.value = item.id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-tripbit-trash', item.id)
+    event.dataTransfer.setData('text/plain', item.id)
+  }
+}
+
+function endDragRecord() {
+  draggingRecordId.value = ''
+}
+
+function deleteRecordByDrop(payload) {
+  const id = payload || draggingRecordId.value
+  draggingRecordId.value = ''
+  const index = records.value.findIndex(item => item.id === id)
+  if (index < 0) return
+  const [removed] = records.value.splice(index, 1)
+  if (!writeLocal('enjoytrip.records.v1', records.value)) {
+    records.value.splice(index, 0, removed)
+    notice.value = '이 브라우저에서 일기를 삭제할 수 없습니다.'
+    return
+  }
+  if (active.value === removed.id) active.value = ''
+  lastDeletedRecord.value = { item: removed, index }
+  deletedRecordMsg.value = `‘${removed.title}’ 일기를 버렸어요.`
+  clearTimeout(recordToastTimer)
+  recordToastTimer = setTimeout(() => {
+    deletedRecordMsg.value = ''
+  }, 4500)
+}
+
+function undoDeleteRecord() {
+  if (!lastDeletedRecord.value) return
+  const { item, index } = lastDeletedRecord.value
+  const insertAt = Math.min(index, records.value.length)
+  records.value.splice(insertAt, 0, item)
+  if (!writeLocal('enjoytrip.records.v1', records.value)) {
+    records.value.splice(insertAt, 1)
+    notice.value = '이 브라우저에서 일기를 복구할 수 없습니다.'
+    return
+  }
+  lastDeletedRecord.value = null
+  deletedRecordMsg.value = ''
+  clearTimeout(recordToastTimer)
+}
 const categories = ['전체', '여행 후기', '코스 추천', '질문']
-const visiblePosts = computed(() => communityPosts.filter(post => !hiddenPosts.includes(post.id)))
+const visiblePosts = computed(() => props.canModerate
+  ? communityPosts
+  : communityPosts.filter(post => !hiddenPosts.includes(post.id)))
 const content = computed(() => {
   const search = query.value.trim().toLowerCase()
   return (journal.value ? records.value : visiblePosts.value).filter(item =>
@@ -73,6 +131,7 @@ function postPhoto(post) {
 }
 const reader = ref(null)
 async function openEntry(id) {
+  pendingPostDeletion.value = null
   active.value = active.value === id ? '' : id
   if (!active.value || !journal.value) return
   await nextTick()
@@ -81,6 +140,26 @@ async function openEntry(id) {
     panel.focus({ preventScroll: true })
     panel.scrollIntoView({ block: 'start' })
   }
+}
+
+function changePostVisibility(post) {
+  if (!props.canModerate) return
+  if (!toggleHiddenPost(post.id)) {
+    notice.value = '게시글 공개 상태를 저장할 수 없어요.'
+    return
+  }
+  notice.value = hiddenPosts.includes(post.id) ? '이 브라우저에서 게시글을 숨겼어요.' : '이 브라우저에서 게시글을 다시 공개했어요.'
+}
+
+function confirmPostDeletion(post) {
+  if (!props.canModerate || pendingPostDeletion.value !== post.id) return
+  if (!deletePost(post.id)) {
+    notice.value = '게시글을 삭제할 수 없어요.'
+    return
+  }
+  pendingPostDeletion.value = null
+  active.value = ''
+  notice.value = '이 브라우저에서 게시글을 삭제했어요.'
 }
 const postPage = ref(1)
 const postPageCount = computed(() => Math.max(1, Math.ceil(content.value.length / 4)))
@@ -108,7 +187,10 @@ watch([targetId, () => props.page], () => {
   checkingLocation.value = false
   visitStatus.value = null
 })
-onBeforeUnmount(() => { locationRequest++ })
+onBeforeUnmount(() => {
+  locationRequest++
+  clearTimeout(recordToastTimer)
+})
 
 function persistIsland() {
   notice.value = writeLocal('enjoytrip.island.v1', cells.value) ? '배치를 이 브라우저에 저장했어요.' : '이 브라우저에 배치를 저장할 수 없습니다.'
@@ -192,7 +274,13 @@ const statusText = computed(() => {
   }[result.state]
 })
 
+function loginForCommunity(query, course = null) {
+  const next = router.resolve({ path: '/community', query: { ...route.query, ...query } }).fullPath
+  return router.push({ path: '/login', query: { next }, state: { courseDraft: course } })
+}
+
 async function newEntry(course = null) {
+  if (!journal.value && !auth.member) return loginForCommunity({ compose: '1' }, course)
   if (entry.value) {
     composerTitle.value?.focus()
     return
@@ -232,14 +320,19 @@ async function importCourse(course) {
     importingCourse.value = false
   }
 }
-if (props.page === '/community') {
+watch(() => route.fullPath, () => {
+  if (route.path !== '/community') return
+  if (typeof route.query.post === 'string') active.value = route.query.post
   const course = router.options.history.state.courseDraft
-  if (course) {
-    router.options.history.replace(route.fullPath, { courseDraft: null })
+  if (course || (route.query.compose === '1' && auth.member)) {
+    const { compose, ...query } = route.query
+    if (compose) router.replace({ path: route.path, query, state: { courseDraft: null } })
+    else router.options.history.replace(route.fullPath, { courseDraft: null })
     newEntry(course)
   }
-}
+}, { immediate: true })
 function saveEntry() {
+  if (!journal.value && !auth.member) return loginForCommunity({ compose: '1' }, entry.value?.course)
   const { title, body, category: group, course } = entry.value
   if (!title.trim() || !body.trim()) {
     composerError.value = '제목과 내용을 입력해 주세요.'
@@ -270,6 +363,7 @@ function saveEntry() {
   notice.value = '이 브라우저에 저장했어요.'
 }
 function like(post) {
+  if (!auth.member) return loginForCommunity({ post: post.id })
   post.liked = !post.liked
   post.likes += post.liked ? 1 : -1
   persistPosts()
@@ -280,6 +374,7 @@ function like(post) {
   <div class="remaining-page" :class="{ 'mission-landmarks': island, 'mission-community': !island && !journal, 'console-journal': journal }">
     <section v-if="island || journal" class="remaining-cover console-band" :class="{ 'remaining-island-cover': island }">
       <div>
+        <RouterLink v-if="journal" class="desktop-back-link" to="/desktop">← My desktop</RouterLink>
         <span v-if="journal" class="terminal-kicker">FLIGHT LOG</span>
         <h1>{{ island ? '랜드마크' : journal ? '여행 기록' : '커뮤니티' }}</h1>
         <p>{{ island ? '수집한 랜드마크를 전시 보드에 배치하세요.' : journal ? '여행에서 기억하고 싶은 순간을 한곳에 모아보세요.' : '여행 후기와 추천 코스를 나누고 궁금한 점을 물어보세요.' }}</p>
@@ -396,10 +491,18 @@ function like(post) {
             <strong>{{ bookmarkedOnly ? '북마크한 코스가 없어요.' : '조건에 맞는 글이 없어요.' }}</strong>
             <button v-if="query || bookmarkedOnly || category !== '전체'" type="button" class="secondary" @click="query = ''; category = '전체'; bookmarkedOnly = false">전체 글 보기</button>
           </div>
-          <article v-for="item in listedEntries" :key="item.id" class="remaining-story">
+          <article
+            v-for="item in listedEntries"
+            :key="item.id"
+            class="remaining-story"
+            :class="{ 'is-dragging-to-trash': journal && draggingRecordId === item.id }"
+            :draggable="journal ? 'true' : undefined"
+            @dragstart="journal && startDragRecord($event, item)"
+            @dragend="journal && endDragRecord()"
+          >
             <button v-if="!journal" class="console-dispatch" :data-category="item.category" :aria-controls="active === item.id ? 'community-post-' + item.id : undefined" :aria-expanded="active === item.id" @click="openEntry(item.id)">
               <span class="console-dispatch-image" aria-hidden="true"><img v-if="postPhoto(item)" :src="postPhoto(item)" alt=""><span v-else>{{ item.category === '질문' ? '?' : item.category === '코스 추천' ? '⚑' : '▤' }}</span></span>
-              <span class="console-dispatch-copy"><span class="console-dispatch-category">{{ item.category }}</span><span v-if="item.course" class="console-course-pill">코스 포함</span><strong>{{ item.title }}</strong><span class="console-dispatch-excerpt">{{ item.body }}</span></span>
+              <span class="console-dispatch-copy"><span class="console-dispatch-category">{{ item.category }}</span><span v-if="item.course" class="console-course-pill">코스 포함</span><span v-if="canModerate && hiddenPosts.includes(item.id)" class="console-course-pill">숨김</span><strong>{{ item.title }}</strong><span class="console-dispatch-excerpt">{{ item.body }}</span></span>
               <span class="console-dispatch-meta"><small>{{ item.date || '예시' }}</small><span :class="{ 'is-liked': item.liked }">{{ item.liked ? '♥' : '♡' }} {{ item.likes }}</span></span>
             </button>
             <button v-else class="remaining-story-title" aria-controls="tripbit-reader" :aria-expanded="active === item.id" @click="openEntry(item.id)">
@@ -415,6 +518,19 @@ function like(post) {
                 </div>
               </template>
               <button class="remaining-chip" :aria-pressed="item.liked" @click="like(item)">{{ item.liked ? '♥' : '♡' }} 좋아요 {{ item.likes }}</button>
+              <div v-if="canModerate" class="actions" role="group" aria-label="게시글 관리">
+                <template v-if="pendingPostDeletion === item.id">
+                  <p>이 게시글을 삭제할까요?</p>
+                  <button type="button" class="secondary" @click="pendingPostDeletion = null">취소</button>
+                  <button type="button" class="secondary ops-danger" @click="confirmPostDeletion(item)">삭제 확인</button>
+                </template>
+                <template v-else>
+                  <button type="button" class="secondary" @click="changePostVisibility(item)">
+                    {{ hiddenPosts.includes(item.id) ? '다시 공개' : '숨기기' }}
+                  </button>
+                  <button type="button" class="secondary ops-danger" @click="pendingPostDeletion = item.id">삭제</button>
+                </template>
+              </div>
             </div>
           </article>
           </div>
@@ -431,5 +547,16 @@ function like(post) {
         </section>
       </div>
     </template>
+    <CuteTrashBin
+      v-if="journal"
+      :dragging="Boolean(draggingRecordId)"
+      :deleted-label="deletedRecordMsg"
+      :can-undo="Boolean(lastDeletedRecord)"
+      :always-open="Boolean(records.length)"
+      context-label="여행 기록"
+      guide-text="삭제할 기록을 여기에 버려요!"
+      @drop-item="deleteRecordByDrop"
+      @undo="undoDeleteRecord"
+    />
   </div>
 </template>

@@ -16,28 +16,21 @@ const showAll = ref(false)
 const customDays = ref(false)
 const error = ref('')
 const activeStep = ref(0)
-const isSwiping = ref(false)
-const swipeOffsetPx = ref(0)
 const isSpinningRoulette = ref(false)
 const chooseMultipleThemes = ref(trip.value.tags.length > 1)
 const deck = ref(null)
 
 let autoAdvanceTimer = null
 let rouletteTimer = null
-let swipePointerId = null
-let swipeStartX = 0
-let swipeStartY = 0
-let swipeStartTime = 0
 
 const stepMeta = [
-  { id: 'region', badge: '01', label: '목적지' },
-  { id: 'date', badge: '02', label: '기간·날짜' },
-  { id: 'time', badge: '03', label: '여행 시간' },
-  { id: 'companion', badge: '04', label: '동행' },
-  { id: 'transport', badge: '05', label: '이동 수단' },
-  { id: 'budget', badge: '06', label: '예산' },
-  { id: 'requests', badge: '07', label: '여행 테마' },
-  { id: 'summary', badge: '08', label: '탑승권' },
+  { id: 'region', label: '목적지' },
+  { id: 'date', label: '기간·날짜' },
+  { id: 'companion', label: '동행' },
+  { id: 'transport', label: '이동 수단' },
+  { id: 'budget', label: '예산' },
+  { id: 'requests', label: '여행 테마' },
+  { id: 'summary', label: '탑승권' },
 ]
 
 const regionArtAssets = {
@@ -81,23 +74,9 @@ const regionCards = computed(() => {
 })
 
 const dateText = computed(() => trip.value.dateMode === '미정' ? '날짜 미정' : [trip.value.start, trip.value.end].filter(Boolean).join(' ~ ') || '날짜 선택 필요')
-const timeText = computed(() => [trip.value.startTime, trip.value.endTime].filter(Boolean).join(' → ') || '시간 선택')
-
-const stepValues = computed(() => [
-  trip.value.region || '선택',
-  durationLabel(trip.value.days),
-  timeText.value,
-  `${trip.value.companion} ${trip.value.people}명`,
-  trip.value.transport,
-  trip.value.budget === null ? '예산 미정' : `${Math.round(trip.value.budget / 10000)}만`,
-  trip.value.tags.length ? `${trip.value.tags.length}개 선택` : '선택 사항',
-  trip.value.region ? '준비 완료' : '확인',
-])
-
-const missionProgress = computed(() => ((activeStep.value + 1) / stepMeta.length) * 100)
 
 const deckTrackStyle = computed(() => ({
-  transform: `translate3d(calc(${-activeStep.value * 100}% + ${swipeOffsetPx.value.toFixed(1)}px), 0, 0)`,
+  transform: `translate3d(${-activeStep.value * 100}%, 0, 0)`,
 }))
 
 function regionAssetUrl(region) {
@@ -107,7 +86,6 @@ function regionAssetUrl(region) {
 function goStep(index) {
   clearTimeout(autoAdvanceTimer)
   activeStep.value = Math.max(0, Math.min(stepMeta.length - 1, index))
-  swipeOffsetPx.value = 0
 }
 
 function stepBy(delta) {
@@ -248,63 +226,12 @@ function generate() {
     jumpTo('date')
     return
   }
-  if (!trip.value.startTime || !trip.value.endTime || (trip.value.days === 1 && trip.value.startTime >= trip.value.endTime)) {
-    error.value = !trip.value.startTime || !trip.value.endTime
-      ? '출발 시간과 여행 종료 시간을 모두 정해 주세요.'
-      : '당일치기 여행은 종료 시간이 출발 시간보다 늦어야 해요.'
-    jumpTo('time')
-    return
-  }
   emit('generate')
 }
 
 function jumpTo(section) {
   const index = stepMeta.findIndex(step => step.id === section)
   if (index >= 0) goStep(index)
-}
-
-function onDeckPointerDown(e) {
-  if (e.button !== 0 || e.target.closest('input, textarea, select, option, button, a, summary')) return
-  swipePointerId = e.pointerId
-  swipeStartX = e.clientX
-  swipeStartY = e.clientY
-  swipeStartTime = performance.now()
-  isSwiping.value = false
-  swipeOffsetPx.value = 0
-}
-
-function onDeckPointerMove(e) {
-  if (swipePointerId !== e.pointerId) return
-  const dx = e.clientX - swipeStartX
-  const dy = e.clientY - swipeStartY
-  if (!isSwiping.value) {
-    if (Math.abs(dx) < 10) return
-    if (Math.abs(dy) > Math.abs(dx)) {
-      swipePointerId = null
-      return
-    }
-    isSwiping.value = true
-    e.currentTarget?.setPointerCapture?.(e.pointerId)
-  }
-  const atStart = activeStep.value === 0 && dx > 0
-  const atEnd = activeStep.value === stepMeta.length - 1 && dx < 0
-  swipeOffsetPx.value = atStart || atEnd ? dx * 0.25 : dx
-}
-
-function onDeckPointerUp(e) {
-  if (swipePointerId !== e.pointerId) return
-  swipePointerId = null
-  if (!isSwiping.value) return
-  isSwiping.value = false
-  try { e.currentTarget?.releasePointerCapture?.(e.pointerId) } catch {}
-  const dx = e.clientX - swipeStartX
-  const dt = Math.max(16, performance.now() - swipeStartTime)
-  const velocity = Math.abs(dx) / dt
-  if (Math.abs(dx) >= 56 || (Math.abs(dx) >= 26 && velocity > 0.36)) {
-    stepBy(dx < 0 ? 1 : -1)
-  } else {
-    swipeOffsetPx.value = 0
-  }
 }
 
 onBeforeUnmount(() => {
@@ -315,45 +242,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mission-route-deck">
-    <!-- Top Interactive Boarding Stepper -->
-    <div class="route-stepper-wrap">
-      <nav class="route-stepper" aria-label="항로 설계 단계">
-        <button
-          v-for="(step, index) in stepMeta"
-          :key="step.id"
-          type="button"
-          class="route-step-pill"
-          :class="{
-            'is-active': activeStep === index,
-            'is-done': index < activeStep || (index === 0 && Boolean(trip.region)),
-          }"
-          :aria-current="activeStep === index ? 'step' : undefined"
-          @click="goStep(index)"
-        >
-          <span class="route-step-num">{{ step.badge }}</span>
-          <span class="route-step-text">
-            <strong>{{ step.label }}</strong>
-            <small>{{ stepValues[index] }}</small>
-          </span>
-        </button>
-      </nav>
-      <div class="route-progress-line" aria-hidden="true">
-        <span :style="{ width: missionProgress + '%' }"></span>
-      </div>
-    </div>
-
     <p v-if="error" class="tp-error route-deck-alert" role="alert">{{ error }}</p>
 
-    <!-- Horizontal Touch & Swipe Mission Deck (All panes live in DOM cleanly without scrolling) -->
-    <div
-      ref="deck"
-      class="route-deck-viewport"
-      :class="{ 'is-swiping': isSwiping }"
-      @pointerdown="onDeckPointerDown"
-      @pointermove="onDeckPointerMove"
-      @pointerup="onDeckPointerUp"
-      @pointercancel="onDeckPointerUp"
-    >
+    <!-- Horizontal Mission Deck (All panes live in DOM cleanly without scrolling) -->
+    <div ref="deck" class="route-deck-viewport">
       <div class="route-deck-track" :style="deckTrackStyle">
         <!-- STEP 1: 목적지 선택 -->
         <section
@@ -365,7 +257,7 @@ onBeforeUnmount(() => {
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 01 · DESTINATION</span>
+                <span class="tp-tag route-eyebrow">DESTINATION</span>
                 <h2>어디로 갈까요?</h2>
               </div>
               <div class="route-head-tools">
@@ -439,7 +331,7 @@ onBeforeUnmount(() => {
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 02 · SCHEDULE</span>
+                <span class="tp-tag route-eyebrow">SCHEDULE</span>
                 <h2 tabindex="-1">언제, 얼마나 떠날까요?</h2>
               </div>
               <p class="tp-selection route-picked-pill">{{ durationLabel(trip.days) }} · {{ dateText }}</p>
@@ -492,40 +384,17 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="route-step-pane" :id="uid + '-time'" :aria-hidden="activeStep !== 2" :inert="activeStep !== 2">
-          <div class="route-pane-card">
-            <header class="route-pane-head">
-              <div>
-                <span class="tp-tag route-eyebrow">STEP 03 · TRAVEL HOURS</span>
-                <h2 tabindex="-1">몇 시에 출발하고 마칠까요?</h2>
-              </div>
-            </header>
-            <div class="route-subcard route-question-body">
-              <div class="route-clock-grid">
-                <label class="tp-field">
-                  <span>출발 시간 <small v-if="trip.days > 1">첫날</small></span>
-                  <input v-model="trip.startTime" type="time" required @input="error = ''">
-                </label>
-                <label class="tp-field">
-                  <span>여행 종료 시간 <small v-if="trip.days > 1">마지막 날</small></span>
-                  <input v-model="trip.endTime" type="time" required @input="error = ''">
-                </label>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <!-- 동행 선택 -->
         <section
           class="route-step-pane"
           :id="uid + '-companion'"
-          :aria-hidden="activeStep !== 3"
-          :inert="activeStep !== 3"
+          :aria-hidden="activeStep !== 2"
+          :inert="activeStep !== 2"
         >
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 04 · CREW</span>
+                <span class="tp-tag route-eyebrow">CREW</span>
                 <h2 tabindex="-1">누구와 함께하나요?</h2>
               </div>
               <div class="route-crew-counter">
@@ -554,11 +423,11 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="route-step-pane" :id="uid + '-transport'" :aria-hidden="activeStep !== 4" :inert="activeStep !== 4">
+        <section class="route-step-pane" :id="uid + '-transport'" :aria-hidden="activeStep !== 3" :inert="activeStep !== 3">
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 05 · TRANSIT</span>
+                <span class="tp-tag route-eyebrow">TRANSIT</span>
                 <h2 tabindex="-1">어떻게 이동할까요?</h2>
               </div>
             </header>
@@ -585,13 +454,13 @@ onBeforeUnmount(() => {
         <section
           class="route-step-pane"
           :id="uid + '-budget'"
-          :aria-hidden="activeStep !== 5"
-          :inert="activeStep !== 5"
+          :aria-hidden="activeStep !== 4"
+          :inert="activeStep !== 4"
         >
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 06 · BUDGET</span>
+                <span class="tp-tag route-eyebrow">BUDGET</span>
                 <h2 tabindex="-1">예산은 얼마인가요?</h2>
               </div>
               <span class="route-picked-pill">전체 여행 인원 기준</span>
@@ -633,11 +502,11 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="route-step-pane" :id="uid + '-requests'" :aria-hidden="activeStep !== 6" :inert="activeStep !== 6">
+        <section class="route-step-pane" :id="uid + '-requests'" :aria-hidden="activeStep !== 5" :inert="activeStep !== 5">
           <div class="route-pane-card">
             <header class="route-pane-head">
               <div>
-                <span class="tp-tag route-eyebrow">STEP 07 · TRAVEL MOOD</span>
+                <span class="tp-tag route-eyebrow">TRAVEL MOOD</span>
                 <h2 tabindex="-1">이번 여행에 무엇을 더할까요?</h2>
               </div>
               <label class="route-theme-mode">
@@ -667,8 +536,8 @@ onBeforeUnmount(() => {
         <!-- 탑승권 확인 및 출발 -->
         <section
           class="route-step-pane"
-          :aria-hidden="activeStep !== 7"
-          :inert="activeStep !== 7"
+          :aria-hidden="activeStep !== 6"
+          :inert="activeStep !== 6"
         >
           <div class="route-pane-card route-boarding-wrap">
             <section class="tp-panel tp-block tp-summary route-boarding-pass">
@@ -688,10 +557,6 @@ onBeforeUnmount(() => {
                 <a class="route-pass-cell" :href="'#' + uid + '-date'" @click.prevent="jumpTo('date')">
                   <span>일정 · 기간</span>
                   <strong>{{ durationLabel(trip.days) }} · {{ dateText }}</strong>
-                </a>
-                <a class="route-pass-cell" :href="'#' + uid + '-time'" @click.prevent="jumpTo('time')">
-                  <span>출발 · 여행 종료 시간</span>
-                  <strong>{{ timeText }}</strong>
                 </a>
                 <a class="route-pass-cell" :href="'#' + uid + '-companion'" @click.prevent="jumpTo('companion')">
                   <span>크루 · 인원</span>

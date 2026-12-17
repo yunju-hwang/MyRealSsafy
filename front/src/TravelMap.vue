@@ -15,20 +15,20 @@ const points = computed(() => props.stops.map(stop => stop.x + ',' + stop.y).joi
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <pattern :id="patternId" width="17" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
-            <path d="M0 0H17V14H0Z M8 0V14" fill="none" stroke="#5e8bc0" stroke-opacity=".28" stroke-width="1"/>
+            <path d="M0 0H17V14H0Z M8 0V14" fill="none" stroke="#9ec0eb" stroke-opacity=".34" stroke-width="1"/>
           </pattern>
           <linearGradient :id="patternId + '-terrain'" x2="1" y2="1">
-            <stop stop-color="#263d64"/>
-            <stop offset="1" stop-color="#192644"/>
+            <stop stop-color="#f7faff"/>
+            <stop offset="1" stop-color="#eaf2ff"/>
           </linearGradient>
         </defs>
-        <path d="M0 0H32L27 18L17 27L20 39L0 52ZM72 100L78 83L93 78L100 65V100Z" fill="#101a32"/>
+        <path d="M0 0H32L27 18L17 27L20 39L0 52ZM72 100L78 83L93 78L100 65V100Z" fill="#d9e9fc"/>
         <path d="M0 57L21 42L18 29L31 19L36 0H100V59L89 76L75 80L68 100H0Z" :fill="'url(#' + patternId + '-terrain)'"/>
         <path d="M0 57L21 42L18 29L31 19L36 0H100V59L89 76L75 80L68 100H0Z" :fill="'url(#' + patternId + ')'"/>
-        <path d="M49 8L59 18L55 28L43 23ZM10 65L23 58L33 66L26 77L12 78ZM72 34L83 28L95 35L87 48L75 46Z" fill="#3b517b"/>
-        <path d="M2 76Q28 59 48 48T98 19M35 0Q43 29 66 49T80 100" fill="none" stroke="#2e4770" stroke-width="3.5"/>
-        <path d="M2 76Q28 59 48 48T98 19M35 0Q43 29 66 49T80 100" fill="none" stroke="#759ac7" stroke-width="1.2"/>
-        <polyline v-if="route" :points="points" fill="none" stroke="#a5dfff" stroke-width="2.2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
+        <path d="M49 8L59 18L55 28L43 23ZM10 65L23 58L33 66L26 77L12 78ZM72 34L83 28L95 35L87 48L75 46Z" fill="#d6e7fc"/>
+        <path d="M2 76Q28 59 48 48T98 19M35 0Q43 29 66 49T80 100" fill="none" stroke="#c3d9f5" stroke-width="3.5"/>
+        <path d="M2 76Q28 59 48 48T98 19M35 0Q43 29 66 49T80 100" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+        <polyline v-if="route" :points="points" fill="none" stroke="#3b82f6" stroke-width="2.2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
       </svg>
       <span class="travel-map-label">시연 개략도</span>
       <button v-for="(stop, index) in stops" :key="stop.id" type="button" class="travel-map-pin"

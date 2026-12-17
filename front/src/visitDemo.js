@@ -1,5 +1,15 @@
 export const visitRadius = 200
 export const accuracyLimit = 100
+export const visitRewardsKey = 'enjoytrip.visit.rewards.v1'
+export const demoRewardsKey = 'tripbit.observatory.demo.v1'
+
+export function visitResultMessage(result) {
+  if (result.state === 'denied') return '브라우저 설정에서 위치 권한을 허용해 주세요.'
+  if (result.state === 'inaccurate') return 'GPS 오차가 ' + accuracyLimit + 'm를 넘어요. 위치를 다시 확인해 주세요.'
+  if (result.state === 'too-far') return '인증 범위까지 약 ' + Math.ceil(result.distance - visitRadius) + 'm 남았어요.'
+  if (result.state === 'within-range') return '방문 위치를 확인했어요.'
+  return '현재 위치를 확인할 수 없어요. 다시 시도해 주세요.'
+}
 
 export const landmarks = [
   { id: 'hallasan', name: '한라산', icon: '⛰️', region: '제주', visit: { name: '백록담 정상 관측소 인근', latitude: 33.3614, longitude: 126.5359 } },

@@ -85,11 +85,14 @@ function reasonFor(stop) {
       <p v-if="trip.tags.length">{{ trip.tags.join(' · ') }}</p>
       <p v-if="trip.notes">기타 요청 · {{ trip.notes }} (시연 일정에 자동 반영되지 않습니다)</p>
       <div class="tp-row">
-        <button v-if="!saved" class="tp-button tp-primary" @click="emit('save')">내 여행에 담기</button>
-        <RouterLink v-else class="tp-button tp-primary" :to="{ path: '/trips', query: savedId ? { trip: savedId } : { recent: '1' } }">내 여행에서 보기 →</RouterLink>
         <button class="tp-button tp-outline" @click="emit('edit')">여행 조건 수정</button>
         <button class="tp-button tp-outline" @click="emit('regenerate')">전체 일정 재생성</button>
       </div>
+    </div>
+    <div class="tp-result-save-dock">
+      <button v-if="!saved" class="tp-button tp-primary tp-save-cta" @click="emit('save')">내 여행에 담기</button>
+      <RouterLink v-else class="tp-button tp-primary tp-save-cta" :to="{ path: '/trips', query: savedId ? { trip: savedId } : { recent: '1' } }">내 여행에서 보기 →</RouterLink>
+      <small class="tp-save-dock-hint">{{ saved ? '내 여행에 저장됐어요' : '클릭해 내 여행에 저장' }}</small>
     </div>
   </section>
   <div class="tp-result-layout">

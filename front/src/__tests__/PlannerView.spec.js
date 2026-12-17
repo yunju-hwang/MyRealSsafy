@@ -1,9 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import PlannerView from '../planner/PlannerView.vue'
 import { savedTrips } from '../planner/storage'
 import { plusDays } from '../planner/data'
+import { useAuth } from '../stores/auth'
 
 const button = (view, label) => view.findAll('button').find(item => item.text() === label || item.find('strong').exists() && item.find('strong').text() === label)
 async function click(view, label) {
@@ -23,10 +25,11 @@ describe('여행 플래너', () => {
     const emptyView = { render: () => null }
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ['/travel-test', '/planner', '/trips'].map(path => ({ path, component: emptyView })),
+      routes: ['/travel-test', '/planner', '/trips', '/login'].map(path => ({ path, component: emptyView })),
     })
     await router.push('/travel-test')
-    const options = { global: { plugins: [router] } }
+    const pinia = createPinia()
+    const options = { global: { plugins: [router, pinia] } }
     let view = mount(PlannerView, { ...options, props: { testOnly: true } })
     expect(view.findAll('[aria-pressed="true"].tp-choice')).toHaveLength(0)
     await button(view, '친구').trigger('click')
@@ -57,11 +60,7 @@ describe('여행 플래너', () => {
     const start = firstDay.attributes('aria-label')
     expect(view.get('.tp-summary').text()).toContain(start + ' ~ ' + plusDays(start, 2))
     await vi.advanceTimersByTimeAsync(200)
-    expect(view.findAll('.route-step-pane[aria-hidden="false"] h2').map(heading => heading.text())).toEqual(['몇 시에 출발하고 마칠까요?'])
-    const [startClock, endClock] = view.findAll('.route-step-pane[aria-hidden="false"] input[type="time"]')
-    await startClock.setValue('10:15')
-    await endClock.setValue('17:45')
-    await click(view, '동행')
+    expect(view.findAll('input[type="time"]')).toHaveLength(0)
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('누구와 함께하나요?')
     await click(view, '친구')
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('어떻게 이동할까요?')
@@ -72,13 +71,11 @@ describe('여행 플래너', () => {
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('이번 여행에 무엇을 더할까요?')
     await click(view, '맛집 위주')
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('여행 조건 확인')
-    expect(view.get('.tp-summary').text()).toContain('10:15 → 17:45')
     await click(view, '나만의 여행 일정 생성하기')
     expect(view.get('h1').text()).toContain('준비하고 있어요')
     await vi.advanceTimersByTimeAsync(2000)
     expect(view.get('h1').text()).toBe('서울에서 보내는 2박 3일')
     expect(view.findAll('.tp-days button')).toHaveLength(3)
-    expect(view.get('.tp-result-cover').text()).toContain('출발 10:15 · 여행 종료 17:45')
     await click(view, 'DAY 2')
     expect(button(view, 'DAY 2').attributes('aria-pressed')).toBe('true')
     const pin = view.get('.travel-map-pin')
@@ -88,15 +85,25 @@ describe('여행 플래너', () => {
     const original = view.findAll('.tp-stop h3').map(item => item.text())
     await view.get('[aria-label="' + original[0] + ' 아래로"]').trigger('click')
     expect(view.findAll('.tp-stop h3')[0].text()).toBe(original[1])
+    const previouslySaved = [...savedTrips]
     await click(view, '내 여행에 담기')
-    expect(savedTrips[0].days[0][0]).toBe(original[1])
-    expect(savedTrips[0]).toMatchObject({ startTime: '10:15', endTime: '17:45' })
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect([...savedTrips]).toEqual(previouslySaved)
+    const returnPath = router.currentRoute.value.query.next
     view.unmount()
 
+    useAuth(pinia).member = { nickname: '일반 회원', role: 'USER' }
+    await router.replace(returnPath)
+    view = mount(PlannerView, options)
+    expect(view.findAll('.tp-stop h3')[0].text()).toBe(original[1])
+    await click(view, '내 여행에 담기')
+    expect(savedTrips[0].days[0][0]).toBe(original[1])
+    view.unmount()
+
+    await router.replace('/planner')
     const revisited = mount(PlannerView, options)
     await click(revisited, '최근 일정')
     expect(revisited.get('h1').text()).toBe('서울에서 보내는 2박 3일')
-    expect(revisited.get('.tp-result-cover').text()).toContain('출발 10:15 · 여행 종료 17:45')
     expect(revisited.text()).toContain('이 브라우저의 나의 여행 일정에 저장했어요.')
     revisited.unmount()
     savedTrips.shift()

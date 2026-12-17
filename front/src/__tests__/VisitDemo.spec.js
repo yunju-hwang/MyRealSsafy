@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import TravelDemo from '../TravelDemo.vue'
 import router from '../router'
@@ -21,7 +22,7 @@ it('preselects the visit target, unlocks it, and prevents duplicate awards', asy
   localStorage.clear()
   vi.stubGlobal('scrollTo', vi.fn())
   await router.push('/records?visit=harubang')
-  const view = mount(TravelDemo, { props: { page: '/records' }, global: { plugins: [router] } })
+  const view = mount(TravelDemo, { props: { page: '/records' }, global: { plugins: [router, createPinia()] } })
   await flushPromises()
   const demo = view.findAll('button').find(button => button.text() === '예시 위치로 체험')
   expect(view.get('#visit-check select').element.value).toBe('harubang')

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuth } from '../stores/auth'
 import { analyze, initConditions, normalizeAnswers, questions, regions } from './data'
 import { copy, createItinerary, durationLabel } from './itinerary'
 import { commitTrips, readLocal, savedTrips, writeLocal } from './storage'
@@ -14,6 +15,7 @@ import './planner.css'
 const props = defineProps({ testOnly: Boolean })
 const route = useRoute()
 const router = useRouter()
+const auth = useAuth()
 const profileKey = 'enjoytrip.planner.profile.v1'
 const latestKey = 'enjoytrip.planner.latest.v1'
 const storedProfile = readLocal(profileKey, null)
@@ -91,75 +93,15 @@ const profileSlides = [
   { id: 'recommend', badge: '03', label: '추천 여행지' },
 ]
 const profileSlide = ref(0)
-const swipeOffsetPx = ref(0)
-const isSwiping = ref(false)
 const cardTilt = ref({ x: 0, y: 0, gx: 50, gy: 30, active: false })
-let swipePointerId = null
-let swipeStartX = 0
-let swipeStartY = 0
-let swipeStartTime = 0
-let swipeWheelLock = 0
 
 function setProfileSlide(index) {
   profileSlide.value = Math.max(0, Math.min(profileSlides.length - 1, index))
-  swipeOffsetPx.value = 0
 }
 function stepProfileSlide(delta) {
   setProfileSlide(profileSlide.value + delta)
 }
-function onProfilePointerDown(e) {
-  if (e.button !== 0 || e.target.closest('button, a')) return
-  swipePointerId = e.pointerId
-  swipeStartX = e.clientX
-  swipeStartY = e.clientY
-  swipeStartTime = performance.now()
-  isSwiping.value = false
-  swipeOffsetPx.value = 0
-}
-function onProfilePointerMove(e) {
-  if (swipePointerId !== e.pointerId) return
-  const dx = e.clientX - swipeStartX
-  const dy = e.clientY - swipeStartY
-  if (!isSwiping.value) {
-    if (Math.abs(dx) < 8) return
-    if (Math.abs(dy) > Math.abs(dx)) {
-      swipePointerId = null
-      return
-    }
-    isSwiping.value = true
-    cardTilt.value = { x: 0, y: 0, gx: 50, gy: 30, active: false }
-    e.currentTarget?.setPointerCapture?.(e.pointerId)
-  }
-  const atStart = profileSlide.value === 0 && dx > 0
-  const atEnd = profileSlide.value === profileSlides.length - 1 && dx < 0
-  swipeOffsetPx.value = atStart || atEnd ? dx * 0.28 : dx
-}
-function onProfilePointerUp(e) {
-  if (swipePointerId !== e.pointerId) return
-  swipePointerId = null
-  if (!isSwiping.value) return
-  isSwiping.value = false
-  e.currentTarget?.releasePointerCapture?.(e.pointerId)
-  const dx = e.clientX - swipeStartX
-  const dt = Math.max(16, performance.now() - swipeStartTime)
-  const velocity = Math.abs(dx) / dt
-  if (Math.abs(dx) >= 56 || (Math.abs(dx) >= 24 && velocity > 0.35)) {
-    stepProfileSlide(dx < 0 ? 1 : -1)
-  } else {
-    swipeOffsetPx.value = 0
-  }
-}
-function onProfileWheel(e) {
-  const dominant = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0)
-  if (Math.abs(dominant) < 28) return
-  e.preventDefault()
-  const now = performance.now()
-  if (now - swipeWheelLock < 360) return
-  swipeWheelLock = now
-  stepProfileSlide(dominant > 0 ? 1 : -1)
-}
 function onCardTiltMove(e) {
-  if (isSwiping.value) return
   const rect = e.currentTarget.getBoundingClientRect()
   const px = (e.clientX - rect.left) / rect.width
   const py = (e.clientY - rect.top) / rect.height
@@ -175,7 +117,7 @@ function resetCardTilt() {
   cardTilt.value = { x: 0, y: 0, gx: 50, gy: 30, active: false }
 }
 const profileTrackStyle = computed(() => ({
-  transform: `translate3d(calc(${-profileSlide.value * 100}% + ${swipeOffsetPx.value.toFixed(1)}px), 0, 0)`,
+  transform: `translate3d(${-profileSlide.value * 100}%, 0, 0)`,
 }))
 const creditCardStyle = computed(() => ({
   '--tilt-x': `${cardTilt.value.x.toFixed(2)}deg`,
@@ -322,6 +264,10 @@ function openLatest() {
   go('result')
 }
 function saveTrip() {
+  if (!auth.member) {
+    const next = router.resolve({ path: '/planner', query: { ...route.query, start: 'result' } }).fullPath
+    return router.push({ path: '/login', query: { next } })
+  }
   const current = trip.value
   savedId.value ||= globalThis.crypto?.randomUUID?.() || String(Date.now())
   const item = {
@@ -344,6 +290,7 @@ function saveTrip() {
   saved.value = true
   if (!persistLatest()) notice.value = '내 여행에 담았어요. 플래너의 최근 일정 정보는 갱신하지 못했어요.'
 }
+if (!props.testOnly && initialStart === 'result') openLatest()
 onBeforeUnmount(() => {
   clearInterval(timer)
   clearTimeout(advanceTimer)
@@ -382,9 +329,9 @@ onBeforeUnmount(() => {
           <svg class="quiz-ring-svg" viewBox="0 0 140 140" aria-hidden="true">
             <defs>
               <linearGradient id="quiz-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#b5e6ff"/>
-                <stop offset="55%" stop-color="#8fb5f3"/>
-                <stop offset="100%" stop-color="#b2aafa"/>
+                <stop offset="0%" stop-color="#7bc6ff"/>
+                <stop offset="55%" stop-color="#5396f7"/>
+                <stop offset="100%" stop-color="#8788f7"/>
               </linearGradient>
             </defs>
             <circle class="quiz-ring-track" cx="70" cy="70" :r="quizRingRadius"/>
@@ -447,15 +394,7 @@ onBeforeUnmount(() => {
         <div class="profile-stage-spacer" aria-hidden="true"></div>
 
         <div class="profile-stage-center">
-          <div
-            class="profile-slide-shell"
-            :class="{ 'is-swiping': isSwiping }"
-            @pointerdown="onProfilePointerDown"
-            @pointermove="onProfilePointerMove"
-            @pointerup="onProfilePointerUp"
-            @pointercancel="onProfilePointerUp"
-            @wheel="onProfileWheel"
-          >
+          <div class="profile-slide-shell">
             <button
               type="button"
               class="profile-slide-arrow is-prev"
@@ -607,7 +546,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="profile-slide-dots" aria-label="슬라이드 페이지">
-            <span class="profile-swipe-cue" aria-hidden="true">← 좌우로 스와이프 →</span>
             <div class="profile-dots-group">
               <button
                 v-for="(slide, index) in profileSlides"

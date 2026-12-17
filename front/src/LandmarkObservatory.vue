@@ -1,13 +1,14 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import LandmarkPlanet from './LandmarkPlanet.vue'
 import CollectionFigurine from './CollectionFigurine.vue'
-import { collectionCatalog, REGION_LANDMARK_MAP, collectionSlot, collectionVisitPoints } from './collectionGeography'
+import { collectionCatalog, REGION_LANDMARK_MAP, collectionSlot, collectionVisitPoints, landmarkLayoutKey } from './collectionGeography'
 import { readLocal, writeLocal } from './planner/storage'
-import { accuracyLimit, checkVisit, landmarks as existingLandmarks, visitRadius } from './visitDemo'
+import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 import './observatory.css'
 
+defineProps({ fromCollection: Boolean })
 const route = useRoute()
 const demo = ref(route.query.demo === '1')
 const earlierItems = [...existingLandmarks, ...collectionCatalog]
@@ -19,17 +20,14 @@ const legacyNames = new Map(earlierItems.map(item => [item.id, item.name]))
 const matches = (name, item) => name === item.name || name === legacyNames.get(item.id)
 const reservedSlots = new Set(landmarks.map(collectionSlot))
 
-const layoutKey = 'enjoytrip.island.v1'
 const demoLayoutKey = 'tripbit.observatory.demo-layout.v1'
-const demoKey = 'tripbit.observatory.demo.v1'
-const stored = readLocal(layoutKey, {}) || {}
-const initialDemo = readLocal(demoKey, [])
+const stored = readLocal(landmarkLayoutKey, {}) || {}
+const initialDemo = readLocal(demoRewardsKey, [])
 const demoOwned = ref(Array.isArray(initialDemo) ? initialDemo : [])
 const realCells = ref(stored)
 const demoCells = ref(readLocal(demoLayoutKey, {}) || {})
 const cells = computed(() => demo.value ? demoCells.value : realCells.value)
-const rewardKey = 'enjoytrip.visit.rewards.v1'
-const storedRewards = readLocal(rewardKey, [])
+const storedRewards = readLocal(visitRewardsKey, [])
 const priorRewards = ref(new Set(Array.isArray(storedRewards) ? storedRewards : []))
 const owned = computed(() => demo.value ? new Set(demoOwned.value) : priorRewards.value)
 const inventory = computed(() => landmarks.filter(item => owned.value.has(item.id)))
@@ -40,6 +38,8 @@ const selectedRegion = ref('')
 const landmarkList = ref(null)
 const notice = ref('')
 const placementEffect = ref(null)
+let spreadTick = 0
+let spreadTimer = null
 
 /* ==========================================================================
    3D Rotating Twin-Hemisphere Celestial Globe Mode vs Split Side-by-Side Mode
@@ -479,7 +479,7 @@ function persistPlacement(item, placing) {
     }
     next[slot] = item.name
   }
-  const key = demo.value ? demoLayoutKey : layoutKey
+  const key = demo.value ? demoLayoutKey : landmarkLayoutKey
   if (!writeLocal(key, next)) {
     showNotice('배치를 브라우저에 저장할 수 없어요.')
     return false
@@ -490,9 +490,20 @@ function persistPlacement(item, placing) {
     if (window.matchMedia?.('(max-width: 700px)').matches) {
       mapPanel.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
     }
-    placementEffect.value = { id: item.id }
+    placementEffect.value = { id: item.id, tick: ++spreadTick }
   }
   return true
+}
+
+function triggerCollectSpread(item) {
+  if (spreadTimer) clearTimeout(spreadTimer)
+  placementEffect.value = { id: item.id, tick: ++spreadTick }
+  if (viewMode.value === 'disc' && isBackFace.value) {
+    rotateToFace('front')
+    spreadTimer = setTimeout(() => {
+      placementEffect.value = { id: item.id, tick: ++spreadTick }
+    }, 230)
+  }
 }
 
 function toggleDisplay(item, index) {
@@ -511,24 +522,17 @@ function toggleDisplay(item, index) {
 function unlockDemo(item) {
   if (!demo.value || owned.value.has(item.id)) return
   const updated = [...demoOwned.value, item.id]
-  if (!writeLocal(demoKey, updated)) {
+  if (!writeLocal(demoRewardsKey, updated)) {
     showNotice('시연 수집을 브라우저에 저장할 수 없어요.')
     return
   }
   demoOwned.value = updated
   if (persistPlacement(item, true)) {
+    triggerCollectSpread(item)
     showNotice(item.label + ' 탐험 기록 완료')
     const nextIdx = visible.value.findIndex(entry => entry.id === item.id)
     if (nextIdx >= 0) orbitPos.value = nextIdx
   }
-}
-
-function distanceMessage(result) {
-  if (result.state === 'denied') return '위치 권한을 허용해 주세요.'
-  if (result.state === 'inaccurate') return 'GPS 정확도가 ' + accuracyLimit + 'm를 넘어요.'
-  if (result.state === 'too-far') return '인증 범위까지 약 ' + Math.ceil(result.distance - visitRadius) + 'm 남았어요.'
-  if (result.state === 'within-range') return '방문 위치를 확인했어요.'
-  return '현재 위치를 확인할 수 없어요.'
 }
 
 function locate(item) {
@@ -547,14 +551,15 @@ function locate(item) {
     const result = checkVisit(position.coords, target)
     visitResults.value = { ...visitResults.value, [item.id]: result }
     if (result.state !== 'within-range' || owned.value.has(item.id)) return
-    if (!writeLocal(rewardKey, [...priorRewards.value, item.id])) {
+    if (!writeLocal(visitRewardsKey, [...priorRewards.value, item.id])) {
       showNotice('방문은 확인했지만 수집 기록을 저장할 수 없어요. 다시 시도해 주세요.')
       return
     }
     priorRewards.value.add(item.id)
+    if (persistPlacement(item, true)) triggerCollectSpread(item)
     const unlockedIndex = visible.value.findIndex(entry => entry.id === item.id)
     if (unlockedIndex >= 0) focusIndex(unlockedIndex)
-    showNotice(item.name + ' 잠금 해제 완료 · 지도에 올릴 수 있어요.')
+    showNotice(item.name + ' 수집 완료 · 지도에 색칠됐어요.')
   }, error => {
     if (token !== requestId) return
     locatingId.value = ''
@@ -578,11 +583,24 @@ function switchVisitMode() {
   showNotice(demo.value ? '체험 모드 · 실제 방문 기록과 별도로 저장돼요.' : '실제 방문 수집으로 돌아왔어요.')
 }
 
+onMounted(() => {
+  try {
+    const pendingId = sessionStorage.getItem('tripbit.pendingSpread')
+    if (pendingId && displayed.value.has(pendingId)) {
+      sessionStorage.removeItem('tripbit.pendingSpread')
+      spreadTimer = setTimeout(() => {
+        placementEffect.value = { id: pendingId, tick: ++spreadTick }
+      }, 160)
+    }
+  } catch {}
+})
+
 onBeforeUnmount(() => {
   requestId++
   stopGlobeMotion()
   detachDiscWindowListeners()
   if (noticeTimer) clearTimeout(noticeTimer)
+  if (spreadTimer) clearTimeout(spreadTimer)
 })
 </script>
 
@@ -602,20 +620,21 @@ onBeforeUnmount(() => {
         </filter>
         <path id="hub-nebula-path" d="M-140 745C130 675 253 595 421 473S743 393 887 270 1100 120 1335 79"/>
         <linearGradient id="hub-nebula-color" gradientUnits="userSpaceOnUse" x1="0" y1="680" x2="1200" y2="100">
-          <stop stop-color="#28717d"/>
-          <stop offset=".39" stop-color="#568ba8"/>
-          <stop offset=".69" stop-color="#7770a9"/>
-          <stop offset="1" stop-color="#995d88"/>
+          <stop stop-color="#d4e7ff"/>
+          <stop offset=".42" stop-color="#e8f2ff"/>
+          <stop offset=".75" stop-color="#dcebff"/>
+          <stop offset="1" stop-color="#eef6ff"/>
         </linearGradient>
         <filter id="hub-nebula-soft" filterUnits="userSpaceOnUse" x="-200" y="-220" width="1600" height="1200">
           <feGaussianBlur stdDeviation="45"/>
         </filter>
       </defs>
-      <use href="#hub-nebula-path" fill="none" stroke="url(#hub-nebula-color)" stroke-width="190" opacity=".39" filter="url(#hub-nebula-soft)"/>
+      <use href="#hub-nebula-path" fill="none" stroke="url(#hub-nebula-color)" stroke-width="190" opacity=".55" filter="url(#hub-nebula-soft)"/>
     </svg>
 
     <!-- View Mode Controls: 3D Hemisphere Rotation Shortcuts + Simultaneously Split View Toggle -->
     <div class="hub-view-controls" role="toolbar" aria-label="랜드마크 보기 모드">
+      <RouterLink v-if="fromCollection" class="hub-view-btn hub-collection-return" to="/collection">← 진열장</RouterLink>
       <div v-if="viewMode === 'disc'" class="hub-face-pills" role="group" aria-label="반구 앞뒷면 회전">
         <button
           type="button"
@@ -778,7 +797,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="activeItem && (demo || !owned.has(activeItem.id))" class="hub-collection-actions">
-          <small v-if="visitResults[activeItem.id]" role="status">{{ distanceMessage(visitResults[activeItem.id]) }}</small>
+          <small v-if="visitResults[activeItem.id]" role="status">{{ visitResultMessage(visitResults[activeItem.id]) }}</small>
           <small v-else-if="demo">체험 수집은 실제 방문 기록과 별도로 저장돼요.</small>
           <small v-else-if="activeItem.visit">기준 지점 반경 {{ visitRadius }}m에서 인증할 수 있어요.</small>
           <small v-else>이 랜드마크의 방문 인증 지점을 준비 중이에요.</small>

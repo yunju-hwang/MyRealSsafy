@@ -75,12 +75,13 @@
 #app .tripbit-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: #f4ebd4;
-  font-size: 20px;
+  color: #13233d;
+  font-size: 24px;
   font-weight: 900;
-  font-style: italic;
-  letter-spacing: -0.02em;
+  font-style: normal;
+  letter-spacing: 0.08em;
+  -webkit-text-stroke: 0.75px #13233d;
+  paint-order: stroke fill;
   white-space: nowrap;
 }
 
@@ -128,16 +129,17 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 9px 12px;
+  gap: 5px;
+  min-height: 42px;
+  padding: 8px 12px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--collage-nav-ink);
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.015em;
+  white-space: nowrap;
   box-shadow: none;
   transition: background 160ms ease, color 160ms ease;
 }
@@ -169,6 +171,50 @@
   gap: 7px;
 }
 
+#app .tripbit-admin-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #b7d8ef55;
+  border-radius: 999px;
+  background: #263c53;
+  color: #edf6ff;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+#app .tripbit-admin-link:hover,
+#app .tripbit-admin-link[aria-current="page"] {
+  background: #e5f1ff;
+  color: #0e2447;
+}
+
+@media (max-width: 1320px) {
+  #app .tripbit-desktop .tripbit-shell-bar.has-admin-tools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  #app .tripbit-desktop .has-admin-tools .portal-nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 600px) {
+  #app .tripbit-admin-link {
+    width: 36px;
+    padding: 0;
+  }
+
+  #app .tripbit-admin-link span { display: none; }
+}
+
 #app .tripbit-desktop .tripbit-shell-bar .portal-search {
   display: inline-flex;
   align-items: center;
@@ -185,8 +231,8 @@
   background: transparent;
   border: 0;
   color: #edf4fa;
-  font-size: 14px;
-  width: clamp(92px, 8vw, 130px);
+  font-size: 15px;
+  width: clamp(94px, 8.2vw, 134px);
 }
 #app .tripbit-desktop .tripbit-shell-bar .portal-search input::placeholder {
   color: var(--collage-nav-muted);
@@ -215,8 +261,8 @@
   height: 24px;
 }
 #app .tripbit-desktop .tripi-launch-label {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 750;
   color: #e4eef5;
   background: none;
   border: 0;
@@ -231,14 +277,14 @@
   height: 42px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid rgba(226, 242, 252, 0.7);
-  background: var(--collage-mint);
-  color: var(--collage-mint-ink);
-  font-size: 14.5px;
+  border: 1.5px solid rgba(20, 46, 94, 0.18);
+  background: #ffffff;
+  color: #13233d;
+  font-size: 15px;
   font-weight: 800;
-  box-shadow: 0 2px 10px rgba(185, 216, 236, 0.25);
+  box-shadow: none;
   white-space: nowrap;
-  transition: background 160ms ease, transform 160ms ease;
+  transition: border-color 160ms ease, color 160ms ease, transform 160ms ease;
 }
 #app .tripbit-desktop .tripbit-shell-bar .account:hover {
   background: var(--collage-mint-hover);
@@ -326,7 +372,27 @@
   .hub-trophy-pod
 ),
 #app .tripi-window {
-  border-color: transparent !important;
+  border-color: rgba(20, 46, 94, 0.09) !important;
+}
+
+#app :is(.site-main, .tripi-window) :is(
+  .tp-panel,
+  .panel,
+  .auth-card,
+  .retro-auth-brand,
+  .remaining-account-guest,
+  .tp-choice,
+  .tp-chip,
+  .tp-outline,
+  .secondary,
+  .explore-place,
+  .explore-card-copy,
+  .explore-photo-card,
+  .remaining-compose,
+  .remaining-story,
+  .remaining-search
+) {
+  border-color: rgba(20, 46, 94, 0.1) !important;
 }
 
 #app .retro-workspace,
@@ -341,20 +407,535 @@
 #app .tp-quiz-footer,
 #app .ops-table :is(th, td),
 #app .ops-chart > details {
-  border-color: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(20, 46, 94, 0.08) !important;
 }
 
-#app .retro-workspace {
+/* ==========================================================================
+   Airy White-Patterned Cosmic Canvas & White Translucent Surfaces (Sub-Tabs)
+   ========================================================================== */
+:root {
+  --tb-glass-gradient: linear-gradient(155deg, #ffffff 0%, #f5f8ff 100%);
+  --tb-glass-soft: linear-gradient(155deg, #ffffff 0%, #f7faff 100%);
+  --tb-glass-strong: linear-gradient(155deg, #ffffff 0%, #eef5ff 100%);
+  --tb-glass-selected: linear-gradient(135deg, #dceeff, #c5e2ff);
+}
+
+body:not(:has(.site-main-home)) {
+  color-scheme: light;
+  --tb-bg: #ffffff;
+  --tb-surface: #f7faff;
+  --tb-surface-soft: #f3f7ff;
+  --tb-surface-tint: #ebf2fd;
+  --tb-glass: #f7faff;
+  --tb-ink: #13233d;
+  --tb-copy: #2d4263;
+  --tb-muted: #5a7094;
+  --tb-primary: #3b82f6;
+  --tb-primary-hover: #2563eb;
+  --tb-primary-deep: #1d4ed8;
+  --tb-primary-soft: #e3efff;
+  --tb-primary-softer: #eff6ff;
+  --tb-sky: #2563eb;
+  --tb-aqua: #0284c7;
+  --tb-aqua-soft: #e0f2fe;
+  --tb-periwinkle: #4f46e5;
+  --tb-periwinkle-soft: #eef2ff;
+  --tb-star: #b45309;
+  --tb-star-soft: #fef3c7;
+  --tb-star-ink: #78350f;
+  --tb-mint: #047857;
+  --tb-mint-soft: #ecfdf5;
+  --tb-danger: #c81e3a;
+  --tb-danger-soft: #fff1f2;
+  --tb-border: rgba(20, 46, 94, 0.1);
+  --tb-shadow-sm: 0 10px 26px rgba(20, 44, 92, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: #ffffff !important;
+  color: #13233d;
+}
+
+#app:not(:has(.site-main-home)) {
+  --night-text: #13233d;
+  --night-muted: #5a7094;
+  --night-panel: #f7faff;
+  --night-well: #eef4fc;
+  --night-line: rgba(20, 46, 94, 0.12);
+  --night-signal: #1d4ed8;
+  background: transparent;
+}
+
+body:not(:has(.site-main-home)) .site-main :is(h1, h2, p, small, strong, .quiz-ring-label, .quiz-ring-step, .quiz-ring-percent, .tp-question-head p) {
+  text-shadow: none;
+}
+
+body:not(:has(.site-main-home)) .site-main > footer {
+  color: #6b80a3;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar {
+  background: #ffffff !important;
+  border-bottom: 1px solid rgba(20, 46, 94, 0.08) !important;
+  backdrop-filter: none;
+  box-shadow: 0 2px 12px rgba(20, 44, 92, 0.04) !important;
+}
+
+#app .tripbit-desktop .tripbit-brand {
+  color: #13233d;
+}
+
+#app .tripbit-desktop .tripbit-version {
+  background: #f1f6fd;
+  border-color: rgba(20, 46, 94, 0.1);
+  color: #466087;
+}
+
+#app .tripbit-desktop .tripbit-version b {
+  color: #2b6cb0;
+}
+
+#app .tripbit-desktop .portal-nav .retro-button {
+  color: #2c4166;
+}
+
+#app .tripbit-desktop .portal-nav .retro-button:hover {
+  background: #eef4ff;
+  color: #102549;
+}
+
+#app .tripbit-desktop .portal-nav a.retro-button.retro-accent {
+  background: #e5f1ff;
+  border-color: transparent;
+  color: #0e2447;
+  box-shadow: none;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .portal-search {
+  background: #ffffff !important;
+  border: 1.5px solid rgba(20, 46, 94, 0.22) !important;
+  box-shadow: none !important;
+  color: #0b1830 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .portal-search:focus-within,
+#app .tripbit-desktop .tripbit-shell-bar .portal-search:hover {
+  border-color: #1d4ed8 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .portal-search-submit {
+  background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
+  color: #102447 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .portal-search input {
+  color: #0b1830 !important;
+  font-weight: 700 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .portal-search input::placeholder {
+  color: #365178 !important;
+  font-weight: 600 !important;
+  opacity: 1 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .tripi-launch {
+  background: #ffffff !important;
+  border: 1.5px solid #435f8a !important;
+  box-shadow: none !important;
+  color: #0b1830 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .tripi-launch:hover {
+  background: #ffffff !important;
+  border-color: #1d4ed8 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .tripi-launch-label {
+  color: #0b1830 !important;
+  font-weight: 800 !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .account {
+  background: #ffffff !important;
+  border: 1.5px solid #435f8a !important;
+  color: #0b1830 !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+
+#app .tripbit-desktop .tripbit-shell-bar .account:hover {
+  background: #ffffff !important;
+  border-color: #1d4ed8 !important;
+  color: #1d4ed8 !important;
+}
+
+#app:not(:has(.site-main-home)) .site-main :is(.hub-btn-primary, .tp-primary, .primary):not(:disabled) {
+  background: linear-gradient(135deg, #4b8ff7, #6da8ff);
+  color: #ffffff;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22);
+}
+
+/* Transparent Outer Workspace & Wrappers (Avoid Nested Box Clutter) */
+#app .retro-workspace,
+#app .retro-workspace-body,
+#app .site-main .explore-command,
+#app .site-main .explore-gallery,
+#app .site-main .remaining-cover:not(.remaining-account-guest) {
+  border: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+#app .site-main .explore-command {
+  padding-inline: 0;
+}
+
+/* Clean White & Soft Pastel-Blue Surfaces for Cards & Controls */
+#app :is(.site-main, .tripi-window) :is(
+  .tp-panel,
+  .panel,
+  .auth-card,
+  .retro-auth-brand,
+  .remaining-account-guest,
+  .explore-place,
+  .explore-card-copy,
+  .explore-photo-card,
+  .remaining-compose,
+  .remaining-story,
+  .hub-hero,
+  .hub-stats-bar,
+  .console-trip-summary,
+  .mission-trip-overview,
+  .console-launch-facts > div,
+  .console-facts > div,
+  .console-launch-caption,
+  .orbit-card:not(.is-center)
+) {
+  background: var(--tb-glass-gradient) !important;
+  border: 1px solid rgba(20, 46, 94, 0.09) !important;
+  box-shadow: 0 8px 24px rgba(20, 44, 92, 0.06) !important;
+}
+
+#app .site-main :is(
+  .explore-filters,
+  .explore-results,
+  .explore-map
+).panel {
+  background: var(--tb-glass-soft) !important;
+}
+
+#app :is(.site-main, .tripi-window) :is(input:not([type="range"], [type="checkbox"]), select, textarea, .portal-search) {
+  background: #f5f8fe !important;
+  color: #13233d !important;
+  border: 1px solid rgba(20, 46, 94, 0.14) !important;
+}
+
+#app .site-main select option {
+  background: #ffffff;
+  color: #13233d;
+}
+
+#app :is(.site-main, .tripi-window) :is(input, textarea)::placeholder {
+  color: #7086a8 !important;
+}
+
+#app:not(:has(.site-main-home)) .tripi-window .tripi-composer .primary:not(:disabled) {
+  background: linear-gradient(135deg, #4b8ff7, #6da8ff) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 6px 14px rgba(59, 130, 246, 0.22) !important;
+}
+
+#app:not(:has(.site-main-home)) .tripi-window .tripi-result-link {
+  color: #1d4ed8 !important;
+  background: #e8f1ff !important;
+}
+
+#app:not(:has(.site-main-home)) .retro-workspace .retro-auth-terminal .auth-card a,
+#app:not(:has(.site-main-home)) .retro-workspace a:not(.primary, .tp-primary, .secondary, .tp-outline, .tp-button, .hub-btn-primary, .retro-button) {
+  color: #1d4ed8;
+}
+
+#app .site-main :is(.remaining-pill, .tp-tag, .tp-demo, .terminal-counter) {
+  background: #eaf3ff !important;
+  color: #1e4b8f !important;
+  text-shadow: none !important;
+}
+
+#app .site-main :is(.retro-pane-title, .hub-eyebrow) {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(20, 46, 94, 0.08) !important;
+  color: #13233d !important;
+}
+
+#app .site-main .travel-map-canvas {
+  background: #dceafc !important;
+}
+
+#app .site-main .terminal-kicker {
+  background: transparent !important;
+  color: #2563eb !important;
+}
+
+#app .site-main .travel-map-pin {
+  background: #ffffff !important;
+  color: #13233d !important;
+  border-color: rgba(20, 46, 94, 0.25) !important;
+  box-shadow: 0 4px 12px rgba(4, 12, 28, 0.32) !important;
+}
+
+#app .site-main .travel-map-pin[aria-pressed="true"] {
+  background: #3b82f6 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+
+#app .site-main .travel-map-label {
+  background: #ffffff !important;
+  color: #13233d !important;
+}
+
+#app .site-main .travel-map-detail {
+  background: #f8faff !important;
+  color: #13233d !important;
+}
+
+#app .site-main .travel-map-detail :is(strong, p) {
+  color: #13233d !important;
+}
+
+#app .site-main :is(.tp-outline, .tp-chip, .remaining-chip, .secondary, .explore-view-options button:not([aria-pressed="true"]), .remaining-tabs button:not([aria-pressed="true"]), .journeys-tabs button:not([aria-pressed="true"]), .orbit-nav-btn, .explore-carousel-arrow) {
+  background: #f3f7fe !important;
+  color: #1e3559 !important;
+  border: 1px solid rgba(20, 46, 94, 0.11) !important;
+  box-shadow: none !important;
+}
+
+#app .site-main :is(.explore-view-options button, .remaining-tabs button, .journeys-tabs button)[aria-pressed="true"] {
+  background: var(--tb-glass-selected) !important;
+  color: #10264c !important;
+  font-weight: 850;
+}
+
+#app .site-main:has(.desktop-folders, .mission-journeys:not(.is-editing), .mission-community, .console-journal, .clay-collection, .console-planner, .console-explore, .console-account, .remaining-account-guest) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--collage-nav-height, 68px));
+  padding-block: clamp(12px, 2vh, 24px) 14px;
+}
+
+#app .site-main:has(.desktop-folders, .mission-journeys:not(.is-editing), .mission-community, .console-journal, .clay-collection, .console-planner, .console-explore, .console-account, .remaining-account-guest) .retro-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 0;
+}
+
+#app .site-main:has(.desktop-folders, .mission-journeys:not(.is-editing), .mission-community, .console-journal, .clay-collection, .console-planner, .console-explore, .console-account, .remaining-account-guest) .retro-workspace-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-block: auto;
+}
+
+#app .site-main:has(.desktop-folders, .mission-journeys:not(.is-editing), .mission-community, .console-journal, .clay-collection, .console-planner, .console-explore, .console-account, .remaining-account-guest) > footer {
+  margin-top: auto;
+  padding: 10px 0 2px;
+}
+
+[draggable="true"] {
+  cursor: grab;
+}
+
+.is-dragging-to-trash {
+  opacity: 0.48;
+  transform: scale(0.98);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+#app .site-main :is(.desktop-back-link, .clay-collection-back) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin-bottom: 8px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 46, 94, 0.12);
+  background: #f3f7fe;
+  color: #1e3b6e !important;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+#app .site-main :is(.desktop-back-link, .clay-collection-back):hover {
+  background: #e5f1ff;
+  color: #0f2954 !important;
+  transform: translateX(-2px);
+}
+
+#app .journey-desktop-bar {
+  width: min(100%, 920px);
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline: clamp(4px, 1vw, 12px);
+}
+
+#app .mission-journeys:has(.journey-workspace.has-trip) .journey-desktop-bar {
+  width: min(100%, 1240px);
+  padding-inline: 0;
+}
+
+#app .console-explore {
+  width: min(100%, 1120px);
+  margin-inline: auto;
+}
+
+#app .console-account {
+  width: min(100%, 1020px);
+  margin-inline: auto;
+}
+
+/* Community: Transparent Clean Editorial Surfaces */
+#app .mission-community {
+  width: min(100%, 1080px);
+  margin-inline: auto;
+}
+
+#app .mission-community .remaining-feed.panel,
+#app .mission-community .console-feed-banner,
+#app .retro-workspace .mission-community .remaining-feed > .remaining-between,
+#app .mission-community .remaining-story,
+#app .mission-community .remaining-compose,
+#app .mission-community .console-dispatch,
+#app .mission-community .console-post-body {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+#app .mission-community .remaining-feed.panel {
+  border: 0 !important;
+}
+
+#app .mission-community .console-feed-banner {
+  border: 0 !important;
+  border-radius: 0;
+  padding: 4px 0 12px;
+}
+
+#app .retro-workspace .mission-community .remaining-feed > .remaining-between {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(20, 46, 94, 0.08) !important;
+}
+
+#app .mission-community .remaining-story-list {
+  padding: 12px 0 16px;
+}
+
+#app .mission-community .remaining-story {
+  border: 1px solid rgba(20, 46, 94, 0.09) !important;
+}
+
+#app .mission-community .remaining-compose {
+  border: 1px solid rgba(20, 46, 94, 0.12) !important;
+}
+
+#app .mission-community :is(input, select, textarea, .desktop-back-link, .console-course-pill, .remaining-chip:not([aria-pressed="true"])) {
+  background: transparent !important;
+}
+
+#app .mission-community .console-dispatch-image {
+  background: transparent !important;
+  border: 1px solid rgba(20, 46, 94, 0.1);
+}
+
+#app .mission-community .console-post-body {
+  border-top: 1px solid rgba(20, 46, 94, 0.08) !important;
+}
+
+#app .mission-community .remaining-tabs {
+  border-bottom: 0 !important;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+#app .mission-community .remaining-tabs button {
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  font-size: 13.5px;
+}
+
+#app .mission-community .remaining-tabs button:not([aria-pressed="true"]) {
+  background: transparent !important;
+}
+
+#app .mission-community .remaining-tabs button:not([aria-pressed="true"]):hover {
+  background: rgba(59, 130, 246, 0.07) !important;
+}
+
+#app .mission-community .remaining-tabs button[aria-pressed="true"] {
+  background: rgba(59, 130, 246, 0.12) !important;
+  color: #102952 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+#app .mission-community .console-dispatch:is(:hover, [aria-expanded="true"]) {
+  background: rgba(59, 130, 246, 0.05) !important;
+  color: #13233d !important;
+  box-shadow: inset 3px 0 #5b9bf8 !important;
+}
+
+#app .mission-community .console-dispatch-category {
+  background: rgba(59, 130, 246, 0.09) !important;
+  color: #1e4b8f !important;
+}
+
+#app .console-journal {
+  width: min(100%, 940px);
+  margin-inline: auto;
+}
+@media (min-width: 901px) and (max-width: 1460px) {
+  #app .console-journal {
+    width: min(calc(100% - 340px), 880px);
+  }
+}
+
+#app .console-journal .remaining-cover {
+  background: linear-gradient(138deg, #f4f9ff, #ebf4ff) !important;
+  border: 1px solid rgba(20, 46, 94, 0.09) !important;
+  border-radius: 18px;
+  padding: 18px 22px;
+}
+
+#app .console-journal .terminal-kicker {
+  color: #2563eb;
+}
+
+#app .console-journal .remaining-visit .remaining-between,
+#app .console-journal .retro-pane-title,
+#app .console-journal .retro-reader > h2 {
+  background: #f3f7fe !important;
 }
 
 #app :is(.site-main, .tripi-window) :is(
   .hub-hero,
-  .hub-side-card,
   .tp-panel,
   .tp-quiz,
-  .console-pane,
   .panel,
   .journeys-card,
   .journeys-editor,
@@ -362,11 +943,10 @@
   .console-trip-summary,
   .mission-timeline section,
   .mission-trip-overview,
-  .explore-gallery,
   .remaining-compose,
   .remaining-story
 ) {
-  box-shadow: 0 12px 30px rgba(2, 8, 18, 0.42);
+  box-shadow: 0 8px 24px rgba(20, 44, 92, 0.06);
 }
 
 #app .tp-choice[aria-pressed="true"],
@@ -380,18 +960,42 @@
   box-shadow: 0 10px 26px rgba(2, 8, 18, 0.56);
 }
 
-@media (max-width: 1380px) {
+@media (max-width: 1440px) {
   #app .tripbit-version { display: none; }
 }
 
 @media (max-width: 1320px) {
+  #app .tripbit-desktop .tripbit-shell-bar {
+    padding-inline: 12px;
+    gap: 6px 8px;
+  }
+  #app .tripbit-desktop .portal-nav {
+    gap: 2px;
+  }
   #app .tripbit-desktop .portal-nav .retro-button {
-    padding: 8px 10px;
-    font-size: 14.5px;
+    padding: 7px 7px;
+    font-size: 15px;
+    gap: 4px;
+  }
+  #app .tripbit-desktop .tripbit-nav-icon {
+    width: 15px;
+    height: 15px;
+  }
+  #app .tripbit-desktop .tripbit-right-tools {
     gap: 5px;
+  }
+  #app .tripbit-desktop .tripbit-shell-bar .portal-search {
+    padding: 0 9px;
+    gap: 4px;
   }
   #app .tripbit-desktop .tripbit-shell-bar .portal-search input {
     width: 96px;
+    font-size: 14px;
+  }
+  #app .tripbit-desktop .tripbit-shell-bar .tripi-launch,
+  #app .tripbit-desktop .tripbit-shell-bar .account {
+    padding: 0 11px;
+    font-size: 14.5px;
   }
 }
 
@@ -408,4 +1012,8 @@
 
 @media (max-width: 600px) {
   #app .tripbit-desktop .tripbit-shell-bar .portal-search input { width: 88px; }
+}
+
+@media (max-width: 440px) {
+  #app .tripbit-desktop .has-admin-tools .site-account-name { display: none; }
 }
