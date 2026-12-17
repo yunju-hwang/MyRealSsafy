@@ -68,6 +68,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
+  overscroll-behavior-x: none;
 }
 
 body {
@@ -79,6 +80,7 @@ body {
   color: var(--tb-ink);
   background: var(--tb-grid);
   background-attachment: fixed;
+  overscroll-behavior-x: none;
 }
 
 #app {
@@ -88,6 +90,7 @@ body {
   flex-direction: column;
   color: var(--tb-ink);
   background: transparent;
+  overscroll-behavior-x: none;
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }

@@ -14,7 +14,7 @@ const error = ref('')
 const message = ref('')
 const termsUrl = import.meta.env.VITE_TERMS_URL
 const privacyUrl = import.meta.env.VITE_PRIVACY_URL
-const returnPaths = new Set(['/', '/explore', '/planner', '/trips', '/island', '/records', '/community', '/account'])
+const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/account', '/admin'])
 const returnTarget = computed(() => {
   const next = route.query.next
   if (typeof next !== 'string' || !next.startsWith('/') || /^\/[/\\]/.test(next)) return null
@@ -53,7 +53,9 @@ function submit() {
     const { loginId, password, passwordConfirm, email, nickname, termsAgreed, newPassword } = form.value
     if (route.path === '/login') {
       await auth.login({ loginId, password })
-      await router.replace(returnTarget.value || '/account')
+      const { path, query, hash } = router.resolve(returnTarget.value || '/account')
+      const courseDraft = router.options.history.state.courseDraft
+      await router.replace({ path, query, hash, state: { courseDraft: path === '/community' ? courseDraft ?? null : null } })
     } else if (route.path === '/signup') {
       if (password !== passwordConfirm) throw new Error('비밀번호 확인이 일치하지 않습니다.')
       await api('/auth/signup', { method: 'POST', body: { loginId, password, passwordConfirm, email, nickname, termsAgreed: Boolean(termsAgreed) } })

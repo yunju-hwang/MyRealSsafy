@@ -9,6 +9,8 @@ import TravelMap from './TravelMap.vue'
 import TripInvite from './planner/TripInvite.vue'
 import { commitTrips, savedTrips } from './planner/storage'
 import ChoiceArt from './planner/ChoiceArt.vue'
+import SpaceFolderArt from './SpaceFolderArt.vue'
+import CuteTrashBin from './CuteTrashBin.vue'
 import './journeys.css'
 
 const busanCover = import.meta.env.BASE_URL + 'places/busan-neon-sunset.png'
@@ -30,7 +32,7 @@ const activeDay = ref(0)
 const editorFeedback = ref('')
 const heading = ref(null)
 const folderToggle = ref(null)
-const rootFolderTab = ref(null)
+const folderIndex = ref(null)
 const subfolderTab = ref(null)
 const preview = ref(null)
 const previewHeading = ref(null)
@@ -38,13 +40,21 @@ const titleField = ref(null)
 const pendingDelete = ref(null)
 const pendingDayDelete = ref(null)
 const scheduleFeedback = ref('')
+const draggingTripIndex = ref(null)
+const lastDeletedTrip = ref(null)
+const deletedTripMsg = ref('')
+let tripToastTimer = null
 const route = useRoute()
 const router = useRouter()
-watch(() => [route?.query.trip, route?.query.recent], ([tripId, recent]) => {
+watch(() => [route?.query.trip, route?.query.recent, route?.query.view], ([tripId, recent, view]) => {
   const index = typeof tripId === 'string' ? savedTrips.findIndex(trip => trip.plannerId === tripId) : recent === '1' && savedTrips.length ? 0 : -1
   if (index >= 0) {
     activeFolder.value = 'all'
     expanded.value = index
+    folderOpen.value = true
+  } else if (view === 'folders') {
+    activeFolder.value = null
+    expanded.value = null
     folderOpen.value = true
   }
 }, { immediate: true })
@@ -67,10 +77,10 @@ const upcoming = computed(() => entries.value.filter(entry => entry.status === '
 const complete = computed(() => entries.value.filter(entry => entry.status === 'complete').sort((a, b) => b.end.localeCompare(a.end)))
 const undated = computed(() => entries.value.filter(entry => entry.status === 'undated'))
 const folders = computed(() => [
-  ['all', '전체', entries.value.length],
-  ['upcoming', '여행 예정', upcoming.value.length],
-  ['undated', '날짜 미정', undated.value.length],
-  ['complete', '여행 완료', complete.value.length],
+  ['all', '전체', entries.value.length, 'planet'],
+  ['upcoming', '여행 예정', upcoming.value.length, 'orbit'],
+  ['undated', '날짜 미정', undated.value.length, 'star'],
+  ['complete', '여행 완료', complete.value.length, 'constellation'],
 ])
 const activeFolderLabel = computed(() => folders.value.find(([key]) => key === activeFolder.value)?.[1])
 const hasOpenTrip = computed(() => folderOpen.value && expanded.value !== null)
@@ -90,7 +100,10 @@ function selectFolder(key) {
   mapSelection.value = ''
   pendingDelete.value = null
   saveError.value = ''
-  if (folderOpen.value) nextTick(() => (key ? subfolderTab.value : rootFolderTab.value)?.focus({ preventScroll: true }))
+  if (folderOpen.value) nextTick(() => {
+    const target = key ? subfolderTab.value : folderIndex.value?.querySelector('button')
+    target?.focus({ preventScroll: true })
+  })
 }
 
 function toggleFolder() {
@@ -102,7 +115,7 @@ function toggleFolder() {
   }
   folderOpen.value = !folderOpen.value
   if (folderOpen.value) {
-    nextTick(() => rootFolderTab.value?.focus({ preventScroll: true }))
+    nextTick(() => folderIndex.value?.querySelector('button')?.focus({ preventScroll: true }))
     return
   }
   selectFolder(null)
@@ -123,7 +136,10 @@ const canLeave = () => !draftChanged.value || window.confirm('저장하지 않�
 const unregisterGuard = router?.beforeEach((to, from) =>
   from.path !== '/trips' || to.path === from.path || canLeave(),
 )
-onUnmounted(() => unregisterGuard?.())
+onUnmounted(() => {
+  unregisterGuard?.()
+  clearTimeout(tripToastTimer)
+})
 
 function moveToHeading() {
   nextTick(() => {
@@ -239,6 +255,53 @@ function removeTrip() {
   expanded.value = null
   saved.value = '일정을 삭제했어요.'
 }
+function startDragTrip(event, entry) {
+  draggingTripIndex.value = entry.index
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-tripbit-trash', String(entry.index))
+    event.dataTransfer.setData('text/plain', String(entry.index))
+  }
+}
+
+function endDragTrip() {
+  draggingTripIndex.value = null
+}
+
+function deleteTripByDrop(payload) {
+  const targetIndex = payload !== '' ? Number(payload) : draggingTripIndex.value
+  draggingTripIndex.value = null
+  if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= savedTrips.length) return
+  const removed = copy(savedTrips[targetIndex])
+  if (!commitTrips(savedTrips.filter((_, index) => index !== targetIndex))) {
+    saveError.value = '브라우저 저장 공간을 사용할 수 없어 일정을 삭제하지 못했습니다.'
+    return
+  }
+  saveError.value = ''
+  if (expanded.value === targetIndex) expanded.value = null
+  else if (expanded.value !== null && expanded.value > targetIndex) expanded.value -= 1
+  lastDeletedTrip.value = { trip: removed, index: targetIndex }
+  deletedTripMsg.value = `‘${removed.title}’ 일정을 버렸어요.`
+  clearTimeout(tripToastTimer)
+  tripToastTimer = setTimeout(() => {
+    deletedTripMsg.value = ''
+  }, 4500)
+}
+
+function undoDeleteTrip() {
+  if (!lastDeletedTrip.value) return
+  const { trip, index } = lastDeletedTrip.value
+  const next = [...savedTrips]
+  next.splice(Math.min(index, next.length), 0, trip)
+  if (!commitTrips(next)) {
+    saveError.value = '브라우저 저장 공간을 사용할 수 없어 일정을 복구할 수 없습니다.'
+    return
+  }
+  lastDeletedTrip.value = null
+  deletedTripMsg.value = ''
+  clearTimeout(tripToastTimer)
+}
+
 function jumpTo(id) {
   nextTick(() => {
     const section = document.getElementById(id)
@@ -304,9 +367,12 @@ function transfer(day, index, event) {
 </script>
 
 <template>
-  <div class="journeys-view mission-journeys" :class="{ 'is-editing': draft }">
+  <div class="journeys-view mission-journeys" :class="{ 'is-editing': draft, 'has-open-trip': hasOpenTrip }">
     <p v-if="saveError" class="notice error" role="alert">{{ saveError }}</p>
     <template v-if="!draft">
+      <div class="journey-desktop-bar">
+        <RouterLink class="desktop-back-link" to="/desktop">← My desktop</RouterLink>
+      </div>
       <p v-if="saved" class="notice" role="status">{{ saved }}</p>
       <section v-if="sharedCourse" class="panel stack">
         <h2>공유받은 일정 · {{ sharedCourse.title }}</h2>
@@ -314,21 +380,19 @@ function transfer(day, index, event) {
         <button type="button" class="primary" @click="importShared">내 일정으로 가져와 편집</button>
       </section>
       <div class="journey-workspace" :class="{ 'has-trip': hasOpenTrip }">
-      <section class="journey-explorer" :class="{ 'is-open': showFolderBrowser }" aria-label="여행 일정 탐색기">
-        <header v-if="showFolderBrowser" class="journey-explorer-toolbar">
+      <section class="journey-explorer" :class="{ 'is-open': showFolderBrowser, 'is-folder-index': showFolderBrowser && !activeFolder }" :data-folder="activeFolder || undefined" aria-label="여행 일정 탐색기">
+        <header v-if="showFolderBrowser && activeFolder" class="journey-explorer-toolbar">
           <div class="journey-explorer-path">
             <button
               type="button"
               class="journey-explorer-back"
-              :aria-label="activeFolder ? '상위 여행 폴더로 돌아가기' : '여행 폴더 닫기'"
-              @click="activeFolder ? selectFolder(null) : toggleFolder()"
+              aria-label="상위 여행 폴더로 돌아가기"
+              @click="selectFolder(null)"
             >←</button>
             <h1 ref="heading" tabindex="-1" class="journey-explorer-title">
               <button
-                ref="rootFolderTab"
                 type="button"
                 class="journey-explorer-tab"
-                :aria-current="activeFolder ? undefined : 'location'"
                 @click="selectFolder(null)"
               >여행 폴더</button>
             </h1>
@@ -366,9 +430,9 @@ function transfer(day, index, event) {
               </button>
             </h2>
             <div v-show="showFolderBrowser" id="journey-folder-contents" class="journey-folder-pocket">
-              <div v-if="!activeFolder" class="journey-subfolders" role="group" aria-label="여행 일정 하위 폴더">
+              <div v-if="!activeFolder" ref="folderIndex" class="journey-subfolders" role="group" aria-label="여행 일정 하위 폴더">
                 <button
-                  v-for="[key, label, count] in folders"
+                  v-for="[key, label, count, motif] in folders"
                   :key="key"
                   type="button"
                   class="journey-subfolder"
@@ -376,13 +440,20 @@ function transfer(day, index, event) {
                   aria-controls="journey-subfolder-contents"
                   @click="selectFolder(key)"
                 >
-                  <span>{{ label }}</span>
-                  <span class="journey-subfolder-count">{{ count }}</span>
+                  <SpaceFolderArt :motif="motif" :theme="key"/>
+                  <span class="journey-subfolder-label">{{ label }} <span class="journey-subfolder-count">{{ count }}</span></span>
                 </button>
               </div>
               <div v-show="activeFolder" id="journey-subfolder-contents" class="journey-subfolder-contents">
                 <ul v-if="visible.length" class="journey-folder-list" :aria-label="activeFolderLabel + ' 일정'">
-                  <li v-for="entry in visible" :key="entry.trip.plannerId ?? entry.index">
+                  <li
+                    v-for="entry in visible"
+                    :key="entry.trip.plannerId ?? entry.index"
+                    :class="{ 'is-dragging-to-trash': draggingTripIndex === entry.index }"
+                    draggable="true"
+                    @dragstart="startDragTrip($event, entry)"
+                    @dragend="endDragTrip"
+                  >
                     <button
                       type="button"
                       class="journey-folder-file"
@@ -409,7 +480,12 @@ function transfer(day, index, event) {
         <h2 ref="previewHeading" tabindex="-1" class="retro-pane-title">{{ savedTrips[expanded]?.title }}</h2>
         <div v-for="entry in visible" v-show="folderOpen && expanded === entry.index" :key="entry.trip.plannerId ?? entry.index" :id="'journey-days-' + entry.index" class="journeys-preview">
           <template v-if="folderOpen && expanded === entry.index">
-            <div class="mission-trip-overview">
+            <div
+              class="mission-trip-overview"
+              draggable="true"
+              @dragstart="startDragTrip($event, entry)"
+              @dragend="endDragTrip"
+            >
               <img v-if="entry.trip.region === '부산'" :src="busanCover" alt="">
               <div>
                 <strong>{{ entry.trip.region || '지역 미정' }}</strong>
@@ -509,5 +585,15 @@ function transfer(day, index, event) {
         </section>
       </form>
     </template>
+    <CuteTrashBin
+      :dragging="draggingTripIndex !== null"
+      :deleted-label="deletedTripMsg"
+      :can-undo="Boolean(lastDeletedTrip)"
+      :always-open="Boolean(!draft && activeFolder && visible.length)"
+      context-label="여행 일정"
+      guide-text="삭제할 일정을 여기에 버려요!"
+      @drop-item="deleteTripByDrop"
+      @undo="undoDeleteTrip"
+    />
   </div>
 </template>

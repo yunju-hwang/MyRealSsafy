@@ -1,3 +1,5 @@
+export const landmarkLayoutKey = 'enjoytrip.island.v1'
+
 export const collectionCatalog = [
   { id: 'palace', name: '경복궁', region: '서울' },
   { id: 'beach', name: '해운대', region: '부산' },

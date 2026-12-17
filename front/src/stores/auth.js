@@ -2,16 +2,49 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '../api'
 
+const previewSessionKey = 'tripbit.dev-admin-session'
+function previewAccount(loginId) {
+  switch (loginId) {
+    case '1': // Restore tabs that signed in before the preview supported two accounts.
+    case 'admin':
+      return { memberId: 0, loginId: 'admin', nickname: '개발용 관리자', role: 'ADMIN' }
+    case 'user':
+      return { memberId: -1, loginId: 'user', nickname: '개발용 일반 회원', role: 'USER' }
+    default:
+      return null
+  }
+}
+
+function previewLoginEnabled() {
+  return import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+}
+
 export const useAuth = defineStore('auth', () => {
   const token = ref('')
   const member = ref(null)
   const error = ref('')
   let refreshRequest
   let restoreRequest
+  let previewSession = false
 
   function clear() {
+    if (previewSession) sessionStorage.removeItem(previewSessionKey)
+    previewSession = false
     token.value = ''
     member.value = null
+  }
+
+  function startPreviewSession(account) {
+    sessionStorage.setItem(previewSessionKey, account.loginId)
+    previewSession = true
+    token.value = ''
+    member.value = {
+      ...account,
+      email: account.loginId + '@example.test',
+      emailVerified: true,
+      profileImageUrl: null,
+    }
+    error.value = ''
   }
 
   function refresh() {
@@ -26,6 +59,10 @@ export const useAuth = defineStore('auth', () => {
   }
 
   async function request(path, options) {
+    if (import.meta.env.DEV && previewSession) {
+      if (path === '/members/me' && (!options?.method || options.method === 'GET')) return { ...member.value }
+      throw new Error('이 기능은 서버 계정으로 로그인하면 사용할 수 있어요.')
+    }
     if (refreshRequest) await refreshRequest
     const attemptedToken = token.value
     try {
@@ -41,6 +78,13 @@ export const useAuth = defineStore('auth', () => {
 
   function restore() {
     error.value = ''
+    if (previewLoginEnabled()) {
+      const account = previewAccount(sessionStorage.getItem(previewSessionKey))
+      if (account) {
+        startPreviewSession(account)
+        return Promise.resolve()
+      }
+    }
     restoreRequest ??= refresh()
       .then(() => request('/members/me'))
       .then(data => { member.value = data })
@@ -54,14 +98,22 @@ export const useAuth = defineStore('auth', () => {
 
   async function login(body) {
     if (restoreRequest) await restoreRequest
+    if (previewLoginEnabled() && (body.loginId === 'user' || body.loginId === 'admin')) {
+      const account = previewAccount(body.loginId)
+      if (body.password === account.loginId) {
+        startPreviewSession(account)
+        return
+      }
+    }
     const data = await api('/auth/login', { method: 'POST', body })
+    clear()
     error.value = ''
     token.value = data.accessToken
     member.value = data.member
   }
 
   async function logout() {
-    await request('/auth/logout', { method: 'POST' })
+    if (!previewSession) await request('/auth/logout', { method: 'POST' })
     clear()
   }
 

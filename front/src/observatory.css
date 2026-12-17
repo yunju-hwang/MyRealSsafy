@@ -5,30 +5,21 @@
 
 /* One star field behind both landmark columns. */
 #app:has(.landmark-hub) {
-  --hub-accent: #88ccff;
-  --hub-accent-soft: #c8eaff;
-  --hub-accent-ink: #122b44;
+  --hub-accent: #2563eb;
+  --hub-accent-soft: #e0edff;
+  --hub-accent-ink: #1e40af;
   --collage-mint: var(--hub-accent-soft);
-  --collage-mint-hover: #dff3ff;
+  --collage-mint-hover: #d4e6ff;
   --collage-mint-ink: var(--hub-accent-ink);
   --tb-primary: var(--hub-accent);
-  --tb-primary-hover: var(--hub-accent-soft);
-  --tb-primary-soft: #243756;
-  --tb-primary-softer: #192943;
-  --tb-shadow-sm: 0 8px 25px #01040a6b, 0 0 16px #88ccff1a;
+  --tb-primary-hover: #1d4ed8;
+  --tb-primary-soft: #eef4ff;
+  --tb-primary-softer: #f7faff;
+  --tb-shadow-sm: 0 8px 24px rgba(30, 64, 175, 0.08);
   background:
-    radial-gradient(circle at 19% 21%, #fdf4dc 0 .8px, #cec7fe68 1.6px, transparent 4px) 15px 8px / 389px 297px,
-    radial-gradient(circle at 69% 71%, #d2faff 0 .65px, #88d8ff68 1.5px, transparent 3.6px) 9px 37px / 307px 241px,
-    radial-gradient(circle at 29% 43%, #efc9f48a 0 .6px, transparent 1.3px) 27px 51px / 119px 137px,
-    radial-gradient(circle at 80% 31%, #acdffb68 0 .6px, transparent 1.3px) 41px 18px / 157px 109px,
-    radial-gradient(1.2px 1.2px at 14% 18%, rgba(242, 236, 222, 0.45) 50%, transparent),
-    radial-gradient(1px 1px at 38% 12%, rgba(196, 222, 248, 0.38) 50%, transparent),
-    radial-gradient(1.3px 1.3px at 26% 74%, rgba(242, 236, 222, 0.36) 50%, transparent),
-    radial-gradient(1px 1px at 54% 86%, rgba(196, 222, 248, 0.32) 50%, transparent),
-    radial-gradient(1.2px 1.2px at 8% 46%, rgba(242, 236, 222, 0.34) 50%, transparent),
-    linear-gradient(145deg, #10182d, #090e20 78%);
-  background-size: 389px 297px, 307px 241px, 119px 137px, 157px 109px, 320px 260px, 410px 330px, 380px 310px, 460px 370px, 290px 250px, 100% 100%;
-  background-attachment: fixed;
+    radial-gradient(circle at 26% 38%, rgba(219, 234, 254, 0.42), transparent 54%),
+    radial-gradient(circle at 76% 62%, rgba(224, 242, 254, 0.34), transparent 50%),
+    #ffffff;
 }
 
 #app :is(.site-main, .retro-workspace, .retro-workspace-body):has(.landmark-hub) {
@@ -42,7 +33,7 @@
   max-width: none;
   margin: 0;
   display: grid;
-  color: #f4efe2;
+  color: #13233d;
   font-variant-numeric: tabular-nums;
 }
 .hub-nebula {
@@ -93,7 +84,7 @@
   width: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+  grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
   gap: 0;
   align-items: stretch;
 }
@@ -137,10 +128,10 @@
   font-size: clamp(18px, 1.5vw, 22px);
   font-weight: 850;
   letter-spacing: -0.025em;
-  color: #f6f3eb;
+  color: #13233d;
 }
 
-/* Quiet Dot Legend Matching Reference Colors */
+/* Quiet Dot Legend Matching Sky-Porcelain Palette */
 .hub-map-legend {
   display: inline-flex;
   align-items: center;
@@ -149,8 +140,8 @@
   padding: 0;
   background: transparent;
   font-size: 12px;
-  font-weight: 600;
-  color: #c2cfd9;
+  font-weight: 650;
+  color: #4c6489;
 }
 .hub-legend-item {
   display: inline-flex;
@@ -162,8 +153,11 @@
   height: 8px;
   border-radius: 50%;
 }
-.hub-legend-item.is-neutral i { background: #d9dde4; }
-.hub-legend-item.is-pastel i { background: linear-gradient(135deg, #ef9eb8, #f1d17e, #83d5d9); }
+.hub-legend-item.is-neutral i {
+  background: #e5effc;
+  border: 1px solid #86aee3;
+}
+.hub-legend-item.is-pastel i { background: linear-gradient(135deg, #0066ff, #14cfc2, #c8f225); }
 
 /* ==========================================================================
    Frameless Floating 2.5D Korea Map Stage
@@ -177,6 +171,8 @@
   isolation: isolate;
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 10px;
   padding: 6px 8px;
   border: 0 !important;
   border-radius: 0;
@@ -187,8 +183,8 @@
 
 .diorama-canvas-wrap {
   position: relative;
-  /* Matches tight viewBox 332 x 356 (ratio ~0.933) so Korea fills viewport height & centers cleanly */
-  width: min(100cqw, calc(100cqh * 0.933));
+  /* Matches tight viewBox 332 x 356 (ratio ~0.933) scaled generously on white canvas */
+  width: min(90cqw, calc(86cqh * 0.933), 530px);
   aspect-ratio: 332 / 356;
 }
 
@@ -220,7 +216,7 @@
 /* ==========================================================================
    Direct On-Landmass 3D Miniature Figurines & Clean Hover Tooltips
    ========================================================================== */
-#app .mapped-map-tag {
+#app .landmark-hub .mapped-map-tag {
   position: absolute;
   transform: translate(-50%, -50%);
   z-index: 4;
@@ -231,19 +227,17 @@
   margin: 0;
   min-width: 0;
   min-height: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: #f4efe2;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #13233d;
   cursor: pointer;
   overflow: visible;
 }
-#app .mapped-map-tag:hover,
-#app .mapped-map-tag:focus-visible,
-#app .mapped-map-tag.is-hovered,
-#app .mapped-map-tag.is-selected {
+#app .landmark-hub .mapped-map-tag:is(:hover, :focus, :focus-visible, .is-hovered, .is-selected) {
   z-index: 30;
-  box-shadow: none;
+  background: transparent !important;
+  box-shadow: none !important;
   filter: none;
 }
 #app .mapped-map-tag:active { translate: none; }
@@ -275,12 +269,13 @@
   background: radial-gradient(ellipse, #1d254bba, #38355860 49%, transparent 73%);
   transform: translate(8%, 22%) rotate(-7deg);
 }
-.mapped-map-figurine > * {
+#app .landmark-hub .diorama-stage .mapped-map-figurine > *,
+#app .landmark-hub .orbit-card-fig .orbit-fig-media:not(.is-dim) {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(-1px -1px 1px #ffe8ba6b) drop-shadow(3px 5px 4px #22274896);
+  filter: hue-rotate(var(--landmark-hue, 0deg)) saturate(1.12) drop-shadow(0 3px 6px rgba(24, 58, 114, 0.28));
 }
 .mapped-map-tag.is-displayed:hover .mapped-map-figurine,
 .mapped-map-tag.is-displayed.is-hovered .mapped-map-figurine,
@@ -293,13 +288,21 @@
   animation: map-figurine-land 680ms cubic-bezier(.22, 1, .36, 1) both;
 }
 .diorama-ink-drop {
-  animation: map-ink-diffuse 1.2s ease-out both;
+  transform-origin: 0 0;
+  animation: map-ink-diffuse 1.8s cubic-bezier(.22, 1, .36, 1) both;
+}
+.diorama-spread-ring {
+  transform-origin: 0 0;
+  animation: map-spread-ripple 1.45s cubic-bezier(.18, .85, .32, 1) both;
 }
 @keyframes map-ink-diffuse {
-  0% { r: 2px; }
-  28% { r: 13px; }
-  64% { r: 65px; }
-  100% { r: 225px; }
+  0% { transform: scale(.02); opacity: .45; }
+  35% { transform: scale(.28); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes map-spread-ripple {
+  0% { transform: scale(.08); opacity: .92; }
+  100% { transform: scale(1.65); opacity: 0; }
 }
 .map-placement-burst {
   position: absolute;
@@ -342,45 +345,147 @@
   16% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--spark-x), var(--spark-y)) rotate(155deg) scale(.25); }
 }
+/* Periodic Top-to-Bottom Watercolor Paint Sweep (Guides Landmark Collection) */
+.map-paint-sweep-band {
+  animation: map-vertical-wash 8.5s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+.map-paint-sweep-sheen {
+  animation: map-vertical-sheen 8.5s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+@keyframes map-vertical-wash {
+  0%, 34% { transform: translateY(0px); opacity: 0; }
+  40% { transform: translateY(70px); opacity: 1; }
+  66% { transform: translateY(370px); opacity: 1; }
+  88% { transform: translateY(650px); opacity: 0.9; }
+  94%, 100% { transform: translateY(670px); opacity: 0; }
+}
+@keyframes map-vertical-sheen {
+  0%, 34% { transform: translateY(0px); opacity: 0; }
+  40% { transform: translateY(60px); opacity: 0.85; }
+  86% { transform: translateY(435px); opacity: 0.7; }
+  94%, 100% { transform: translateY(460px); opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .diorama-ink-drop { animation: none; }
   .mapped-map-figurine.is-landing > * { animation: none; }
   .map-placement-burst { display: none; }
+  .map-paint-sweep-band,
+  .map-paint-sweep-sheen { animation: none; opacity: 0; }
 }
 
-/* Discreet Subtle Pin Marker on Uncollected Provinces (Clean Map at Rest, Clear on Hover) */
+/* Collected Checkmark Pin + Lock-Free Uncollected Hit Targets */
 .map-lock-dot {
   display: grid;
   place-items: center;
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  background: rgba(14, 26, 44, 0.42);
-  color: rgba(244, 239, 226, 0.72);
-  box-shadow: none;
-  opacity: 0.62;
-  transition: transform 160ms ease, opacity 160ms ease, background 160ms ease, color 160ms ease;
-}
-.map-pin-svg { width: 13px; height: 13px; display: block; }
-.mapped-map-tag.is-owned .map-lock-dot {
-  width: 18px;
-  height: 18px;
-  opacity: 0.94;
-  background: #3e729c;
+  background: #2563eb;
   color: #ffffff;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.24);
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
+.map-pin-svg { width: 12px; height: 12px; display: block; }
 .mapped-map-tag:hover .map-lock-dot,
 .mapped-map-tag:focus-visible .map-lock-dot,
 .mapped-map-tag.is-hovered .map-lock-dot,
 .mapped-map-tag.is-selected .map-lock-dot {
-  opacity: 1;
-  transform: scale(1.38);
-  background: #f4ebd9;
-  color: #162336;
-  box-shadow: 0 3px 8px rgba(5, 11, 22, 0.36);
+  transform: scale(1.24);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.36);
 }
 
-/* Clean Warm-Ivory Hover Tooltip (Appears Only on Hover / Focus / Selection) */
+.map-region-target {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.map-region-target::before,
+.map-region-target::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease, transform 180ms ease, background 180ms ease;
+}
+.map-region-target::before {
+  width: 9px;
+  height: 9px;
+  background: var(--pin-accent, #3b82f6);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+}
+.map-region-target.is-spotlight::before {
+  opacity: 0.92;
+  animation: map-spotlight-dot 2.8s ease-in-out infinite;
+}
+.map-region-target.is-spotlight::after {
+  width: 22px;
+  height: 22px;
+  border: 1.6px solid var(--pin-accent, #3b82f6);
+  animation: map-guide-halo 2.8s ease-out infinite;
+}
+.mapped-map-tag:hover .map-region-target::before,
+.mapped-map-tag:focus-visible .map-region-target::before,
+.mapped-map-tag.is-hovered .map-region-target::before,
+.mapped-map-tag.is-selected .map-region-target::before {
+  opacity: 1;
+  background: #2563eb;
+  transform: scale(1.2);
+}
+@keyframes map-spotlight-dot {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+@keyframes map-guide-halo {
+  0% { transform: scale(0.45); opacity: 0.75; }
+  75%, 100% { transform: scale(1.45); opacity: 0; }
+}
+
+/* Subtle Inviting Landmark Guide Pill Below Map */
+#app .landmark-hub .map-guide-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: 999px !important;
+  border: 1px solid rgba(59, 130, 246, 0.22) !important;
+  background: rgba(255, 255, 255, 0.94);
+  color: #294670;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(30, 64, 175, 0.08);
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+#app .landmark-hub .map-guide-pill strong {
+  color: #1d4ed8;
+  font-weight: 800;
+}
+#app .landmark-hub .map-guide-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.42) !important;
+  background: #f5f9ff;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14);
+}
+.map-guide-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+.map-guide-arrow {
+  color: #2563eb;
+  font-weight: 800;
+}
+
+/* Clean White-Blue Hover Tooltip (Appears Only on Hover / Focus / Selection) */
 .pill-dot {
   display: inline-block;
   width: 6px;
@@ -401,9 +506,10 @@
   gap: 1px;
   min-width: 82px;
   padding: 5px 10px;
-  border-radius: 8px;
-  background: #f4ebd9;
-  box-shadow: 0 6px 16px rgba(5, 11, 22, 0.38);
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  box-shadow: 0 10px 24px rgba(30, 64, 175, 0.14);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -419,20 +525,20 @@
   top: 100%;
   transform: translateX(-50%);
   border: 4px solid transparent;
-  border-top-color: #f4ebd9;
+  border-top-color: #ffffff;
 }
 #app .landmark-hub .map-hover-tooltip strong {
   display: inline-flex;
   align-items: center;
   font-size: 10.5px;
   font-weight: 850;
-  color: #162336 !important;
+  color: #13233d !important;
   line-height: 1.2;
 }
 #app .landmark-hub .map-hover-tooltip small {
   font-size: 9.5px;
   font-weight: 650;
-  color: #465a70 !important;
+  color: #3b65a6 !important;
   line-height: 1.2;
 }
 .mapped-map-tag:hover .map-hover-tooltip,
@@ -476,7 +582,7 @@
   font-size: clamp(18px, 1.5vw, 22px);
   font-weight: 850;
   letter-spacing: -0.025em;
-  color: #f6f3eb;
+  color: #13233d;
 }
 
 .hub-header-right {
@@ -487,8 +593,8 @@
 .hub-orbit-counter {
   padding: 5px 13px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e6edf5;
+  background: #eef4fc;
+  color: #1e3559;
   font-family: var(--tb-mono);
   font-size: 12.5px;
   font-weight: 750;
@@ -535,20 +641,20 @@
   border-radius: 999px !important;
   border: 0 !important;
   background: transparent;
-  color: #b8c6d4;
+  color: #4d6488;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   transition: background 150ms ease, color 150ms ease;
 }
 #app .landmark-hub .map-collection-filters button:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.06);
+  color: #13233d;
+  background: #eef4fc;
   box-shadow: none;
 }
 #app .landmark-hub .map-collection-filters button[aria-pressed="true"] {
-  background: var(--hub-accent-soft) !important;
-  color: var(--hub-accent-ink) !important;
+  background: #dceeff !important;
+  color: #0f2954 !important;
   border-radius: 999px !important;
   font-weight: 850;
   box-shadow: none !important;
@@ -580,24 +686,24 @@
 }
 
 .orbit-track {
-  --orbit-radius: clamp(115px, 50cqh, 212px);
+  --orbit-radius: clamp(110px, 46cqh, 194px);
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  padding-right: 34px;
+  padding-right: 30px;
 }
 
-/* Uniform Collectible Cards (Zero Inner Figurine Box, Warm Ivory Center Highlight) */
+/* Uniform Collectible Cards (Balanced Editorial Proportion) */
 #app .orbit-card {
   position: absolute;
-  width: min(86%, 356px);
-  height: 74px;
+  width: min(85%, 336px);
+  height: 66px;
   display: grid;
-  grid-template-columns: 66px minmax(0, 1fr) auto;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
-  padding: 6px 20px 6px 16px;
+  gap: 14px;
+  padding: 6px 17px 6px 13px;
   border-radius: 14px !important;
   text-align: left;
   border: 0 !important;
@@ -612,7 +718,7 @@
   transition: background 160ms ease;
 }
 
-/* Non-Center Verified Card: Deep Slate-Sage Matte Surface (Like 울릉도·독도 & 부산 in Reference!) */
+/* Non-Center Verified Card: Deep Slate-Sage Matte Surface */
 #app .landmark-hub .orbit-card.hub-vitrine-card {
   background: linear-gradient(135deg, #263b59, #232749);
 }
@@ -622,46 +728,47 @@
   box-shadow: inset 0 0 0 1px #92c9ff46, 0 6px 16px #080c2447;
 }
 
-/* Center Selected Card: Warm Editorial Ivory Highlight (Like 서울 in Reference!) */
+/* Center Selected Card: Luminous Pastel-Blue Highlight */
 #app .orbit-card.is-center {
-  height: 82px;
+  height: 74px;
   border-radius: 16px !important;
-  background: linear-gradient(120deg, #394e77, #343455 68%, #403558) !important;
-  box-shadow: inset 0 0 0 1px #b4d8ff64, 0 12px 26px #080c2466;
+  background: linear-gradient(135deg, #e5f0ff, #d4e6ff) !important;
+  color: #0f2447;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.28), 0 12px 26px rgba(24, 62, 128, 0.14) !important;
 }
 #app .orbit-card:hover { filter: brightness(1.04); }
 #app .orbit-card:active { translate: none; }
 
-/* Figurines Stand Directly on the Card Surface (No Inner Square Box!) */
+/* Figurines Stand Directly on the Card Surface */
 .orbit-card-fig {
   display: grid;
   place-items: center;
-  width: 66px;
-  height: 66px;
+  width: 58px;
+  height: 58px;
   background: transparent !important;
   overflow: visible;
   flex: none;
 }
 .orbit-fig-media {
-  width: 62px;
-  height: 62px;
+  width: 54px;
+  height: 54px;
   object-fit: contain;
-  filter: drop-shadow(0 5px 6px rgba(6, 13, 24, 0.36));
+  filter: drop-shadow(0 4px 5px rgba(6, 13, 24, 0.34));
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
 }
 .orbit-card.is-center .orbit-fig-media {
-  width: 74px;
-  height: 74px;
-  transform: translateY(-6px);
+  width: 64px;
+  height: 64px;
+  transform: translateY(-5px);
 }
 
 /* Unvisited Regions: Desaturated Muted Silhouette */
-.orbit-fig-media.is-dim {
-  filter: grayscale(.65) brightness(.88) url(#hub-paper-grain) drop-shadow(0 4px 5px rgba(5, 11, 22, .38));
+#app .landmark-hub .orbit-fig-media.is-dim {
+  filter: grayscale(.65) brightness(.9) drop-shadow(0 4px 5px rgba(20, 44, 92, .22));
   opacity: 0.86;
 }
-.orbit-card.is-center .orbit-fig-media.is-dim {
-  filter: grayscale(.55) brightness(.95) url(#hub-paper-grain) drop-shadow(0 4px 6px rgba(5, 11, 22, .3));
+#app .landmark-hub .orbit-card.is-center .orbit-fig-media.is-dim {
+  filter: grayscale(.52) brightness(.96) drop-shadow(0 4px 6px rgba(20, 44, 92, .2));
   opacity: 0.92;
 }
 
@@ -673,24 +780,27 @@
   align-items: start;
   gap: 3px;
 }
-.orbit-card-body small { color: #c4cee6; }
+#app .landmark-hub .orbit-card-body small { color: #4c6489 !important; }
 #app .landmark-hub .orbit-card-region {
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 800;
   letter-spacing: -0.025em;
   line-height: 1.2;
-  color: #c2d0de !important;
+  color: #13233d !important;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #app .landmark-hub .orbit-card.hub-vitrine-card .orbit-card-region {
-  color: #f6f9fa !important;
+  color: #13233d !important;
 }
 #app .landmark-hub .orbit-card.is-center .orbit-card-region {
-  font-size: 20px;
+  font-size: 18.5px;
   font-weight: 850;
-  color: #f4f7ff !important;
+  color: #0f2447 !important;
+}
+#app .landmark-hub .orbit-card.is-center .orbit-card-body small {
+  color: #314f7c !important;
 }
 
 /* Sage-Green Circular Check Seal (Verified) & Clean Lock Icon (Unvisited) */
@@ -702,14 +812,14 @@
 .orbit-status-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   flex: none;
 }
 .orbit-status-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   display: block;
 }
 .orbit-status-icon.is-verified {
@@ -717,14 +827,14 @@
   color: #ffffff;
 }
 .orbit-status-icon.is-locked {
-  width: 32px;
-  height: 32px;
-  background: #a5caff17;
-  color: #bed4ef;
+  width: 28px;
+  height: 28px;
+  background: rgba(20, 46, 94, 0.08);
+  color: #546d91;
 }
-.orbit-status-icon.is-locked svg { width: 22px; height: 22px; }
+.orbit-status-icon.is-locked svg { width: 19px; height: 19px; }
 .orbit-card.is-center .orbit-status-icon.is-locked {
-  color: #b8ceec;
+  color: #44628d;
 }
 
 /* Discreet DEV-only demo trigger (hidden in production build) */
@@ -757,7 +867,7 @@
   padding: 16px;
   text-align: center;
   font-size: 13px;
-  color: #93a6ba;
+  color: #4c6489;
 }
 
 /* ==========================================================================
@@ -778,16 +888,16 @@
   padding: 0;
   min-width: 0;
   min-height: 0;
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(59, 130, 246, 0.22);
   border: 0;
   transition: width 180ms ease, background 180ms ease;
 }
 #app .orbit-dot.is-owned {
-  background: #9dd8ff;
+  background: #60a5fa;
 }
 #app .orbit-dot.is-active {
   width: 14px;
-  background: var(--hub-accent-soft);
+  background: #2563eb;
 }
 
 /* ==========================================================================
@@ -885,7 +995,12 @@
   #app .landmark-hub .orbit-card-region { font-size: 16px; }
 }
 
-#app .landmark-hub .hub-btn-primary:not(:disabled),
+#app .site-main .landmark-hub .hub-btn-primary:not(:disabled) {
+  background: linear-gradient(135deg, #4b8ff7, #6da8ff);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22);
+}
 #app .landmark-hub .hub-region-badge[aria-pressed="true"] {
   background: var(--hub-accent-soft);
   color: var(--hub-accent-ink);
@@ -893,7 +1008,7 @@
   box-shadow: none;
 }
 #app .landmark-hub .hub-btn-primary:hover:not(:disabled) {
-  background: #e0f4ff;
+  background: linear-gradient(135deg, #3b82f6, #5a9bff);
 }
 .hub-collection-actions {
   display: grid;
@@ -901,8 +1016,11 @@
   justify-items: center;
   gap: 8px;
   padding: 8px 0 2px;
-  color: #c4cee6;
+  color: #4c6489;
   text-align: center;
+}
+.hub-collection-actions small {
+  color: #4c6489 !important;
 }
 #app .landmark-hub .hub-show-all {
   display: inline-flex;
@@ -912,15 +1030,15 @@
   gap: 8px;
   min-height: 36px;
   padding: 5px 15px;
-  border: 0;
+  border: 1px solid rgba(20, 46, 94, 0.12);
   border-radius: 999px;
-  background: #253858b3;
-  color: #e0edff;
+  background: #f3f7fe;
+  color: #13233d;
   font-size: 13px;
   font-weight: 700;
 }
 #app .landmark-hub .hub-show-all span {
-  color: var(--hub-accent);
+  color: #2563eb;
   letter-spacing: .12em;
 }
 .hub-collection-buttons {
@@ -931,8 +1049,9 @@
 }
 #app .landmark-hub .hub-collection-buttons button { min-height: 36px; }
 #app .landmark-hub .hub-collection-buttons .hub-region-badge:not([aria-pressed="true"]) {
-  background: #263453;
-  color: #e2edff;
+  background: #f3f7fe;
+  color: #1e3559;
+  border: 1px solid rgba(20, 46, 94, 0.12);
 }
 #app .site-main .landmark-hub button:hover:not(:disabled) {
   box-shadow: 0 0 12px #8ecaff42;
@@ -952,10 +1071,10 @@
   gap: 8px;
   padding: 5px;
   border-radius: 999px;
-  background: rgba(11, 20, 38, 0.82);
-  border: 1px solid rgba(168, 218, 255, 0.22);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(59, 130, 246, 0.22);
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 28px rgba(3, 8, 20, 0.48);
+  box-shadow: 0 10px 26px rgba(30, 64, 175, 0.1);
 }
 
 .hub-face-pills {
@@ -963,7 +1082,7 @@
   align-items: center;
   gap: 4px;
   padding-right: 6px;
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(59, 130, 246, 0.18);
 }
 
 #app .landmark-hub .hub-view-btn {
@@ -975,34 +1094,47 @@
   border-radius: 999px !important;
   border: 0 !important;
   background: transparent;
-  color: #bfd3ea;
+  color: #2563eb;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 180ms ease, color 180ms ease, transform 160ms ease;
+  text-decoration: none;
+  transition: background 180ms ease, color 180ms ease, transform 160ms ease, box-shadow 180ms ease;
 }
 
 #app .landmark-hub .hub-view-btn svg {
   width: 15px;
   height: 15px;
   flex: none;
+  color: currentColor;
 }
 
 #app .landmark-hub .hub-view-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background: rgba(59, 130, 246, 0.1);
+  color: #1d4ed8;
 }
 
 #app .landmark-hub .hub-view-btn[aria-pressed="true"] {
-  background: var(--hub-accent-soft) !important;
-  color: var(--hub-accent-ink) !important;
+  background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+  color: #ffffff !important;
   font-weight: 850;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
 }
 
 #app .landmark-hub .hub-view-btn.is-split-toggle:not([aria-pressed="true"]) {
-  background: rgba(136, 204, 255, 0.12);
-  color: #dcf0ff;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+#app .landmark-hub .hub-view-btn.hub-collection-return {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+#app .landmark-hub .hub-view-btn.hub-collection-return:hover {
+  background: #dbeafe;
+  color: #1e40af;
 }
 
 /* Split Mode: Preserves exact original Left Map + Right Landmark List 2-column layout */
@@ -1013,9 +1145,9 @@
   display: none;
 }
 
-/* 3D Rotating Twin-Hemisphere Celestial Globe Mode (Completely Transparent Backdrop, Larger Scale) */
+/* 3D Rotating Twin-Hemisphere Celestial Globe Mode (Larger Map Hero on White Canvas) */
 .landmark-hub.is-disc-mode .hub-stage-shell {
-  --disc-size: min(calc(100vw - 32px), calc(100dvh - 154px), 680px);
+  --disc-size: min(calc(100vw - 32px), calc(100dvh - 166px), 610px);
   position: relative;
   width: 100%;
   height: 100%;
@@ -1088,19 +1220,23 @@
   pointer-events: none;
 }
 
-/* Larger Map Sizing Inside Front Hemisphere */
+/* Compact Balanced Map Sizing Inside Front Hemisphere */
 #app .landmark-hub.is-disc-mode .diorama-stage {
   width: 100%;
   height: 100%;
   padding: 0;
 }
 
-/* Larger Landmark Orbital Stack Inside Back Hemisphere */
+#app .landmark-hub.is-disc-mode .diorama-canvas-wrap {
+  width: min(88cqw, calc(84cqh * 0.933));
+}
+
+/* Balanced Landmark Orbital Stack Inside Back Hemisphere */
 #app .landmark-hub.is-disc-mode .orbit-carousel-stage {
   width: 100%;
   flex: 1 1 0;
   min-height: 0;
-  --orbit-radius: min(158px, 26cqh);
+  --orbit-radius: min(144px, 24cqh);
 }
 
 #app .landmark-hub.is-disc-mode .orbit-track {
@@ -1108,39 +1244,39 @@
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card {
-  width: min(88%, 400px);
-  height: 70px;
-  grid-template-columns: 62px minmax(0, 1fr) auto;
-  gap: 14px;
-  padding: 6px 18px 6px 14px;
+  width: min(82%, 364px);
+  height: 63px;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  gap: 13px;
+  padding: 5px 16px 5px 13px;
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card.is-center {
-  height: 78px;
+  height: 71px;
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card-fig {
-  width: 60px;
-  height: 60px;
+  width: 54px;
+  height: 54px;
 }
 
 #app .landmark-hub.is-disc-mode .orbit-fig-media {
-  width: 58px;
-  height: 58px;
+  width: 52px;
+  height: 52px;
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card.is-center .orbit-fig-media {
-  width: 68px;
-  height: 68px;
+  width: 62px;
+  height: 62px;
   transform: translateY(-4px);
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card-region {
-  font-size: 17.5px;
+  font-size: 16.5px;
 }
 
 #app .landmark-hub.is-disc-mode .orbit-card.is-center .orbit-card-region {
-  font-size: 19.5px;
+  font-size: 18px;
 }
 
 #app .landmark-hub.is-disc-mode .hub-collection-actions {
@@ -1152,7 +1288,7 @@
   font-size: 12px;
 }
 
-/* Smooth Continuous Bottom Rotation Scrubber */
+/* Smooth Continuous Bottom Rotation Scrubber (White + Blue Pill) */
 .hub-globe-scrubber {
   position: absolute;
   bottom: 10px;
@@ -1164,22 +1300,23 @@
   gap: 10px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(10, 19, 36, 0.78);
-  border: 1px solid rgba(168, 218, 255, 0.2);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(59, 130, 246, 0.22);
   backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(30, 64, 175, 0.08);
 }
 
 .hub-scrub-label {
   font-size: 11.5px;
   font-weight: 700;
-  color: #b7d2ef;
+  color: #3b5984;
   white-space: nowrap;
 }
 
 .hub-globe-scrubber input[type="range"] {
   width: clamp(130px, 20vw, 220px);
   height: 4px;
-  accent-color: #a8dcff;
+  accent-color: #2563eb;
   cursor: ew-resize;
 }
 
@@ -1189,12 +1326,29 @@
   font-family: var(--tb-mono, monospace);
   font-size: 11.5px;
   font-weight: 750;
-  color: #dcf0ff;
+  color: #1d4ed8;
 }
 
 @media (max-width: 700px) {
+  .hub-view-controls {
+    width: max-content;
+    max-width: calc(100% - 16px);
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    border-radius: 16px;
+  }
+  .hub-face-pills {
+    padding-right: 0;
+    border-right: 0;
+  }
+  #app .landmark-hub .hub-view-btn {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
   .landmark-hub.is-disc-mode .hub-stage-shell {
-    --disc-size: min(calc(100vw - 24px), calc(100dvh - 188px), 440px);
+    --disc-size: min(calc(100vw - 64px), calc(100dvh - 180px), 440px);
+    grid-template-columns: minmax(0, 1fr);
     min-height: calc(100dvh - 80px);
   }
   #app .landmark-hub.is-disc-mode .orbit-carousel-stage {

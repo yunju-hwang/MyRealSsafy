@@ -71,18 +71,74 @@ const sparkles = [
 
 <template>
   <section class="orbital-scene collage-scene" aria-labelledby="orbital-title">
-    <!-- Layer 0: Seamless Deep Paper-Grain Sky Tile -->
-    <div
-      class="collage-sky-layer"
-      :style="{ backgroundImage: `url(${asset('sky-paper-tile.png')})` }"
-      aria-hidden="true"
-    ></div>
+    <!-- Layer 0: Large Subtle Diagonal Wave Space Backdrop -->
+    <div class="collage-sky-layer" aria-hidden="true">
+      <svg class="collage-sky-waves" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="sky-wave-base" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f7f9fc"/>
+            <stop offset="52%" stop-color="#ffffff"/>
+            <stop offset="100%" stop-color="#eff2f7"/>
+          </linearGradient>
+          <linearGradient id="sky-wave-band-a" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#dde3ed" stop-opacity="0.52"/>
+            <stop offset="48%" stop-color="#eaeff6" stop-opacity="0.42"/>
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0.1"/>
+          </linearGradient>
+          <linearGradient id="sky-wave-band-b" x1="12%" y1="95%" x2="92%" y2="5%">
+            <stop offset="0%" stop-color="#e5eaf3" stop-opacity="0.16"/>
+            <stop offset="50%" stop-color="#d8dfe9" stop-opacity="0.46"/>
+            <stop offset="100%" stop-color="#eef2f7" stop-opacity="0.22"/>
+          </linearGradient>
+          <linearGradient id="sky-wave-band-c" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+            <stop offset="55%" stop-color="#e2e7f0" stop-opacity="0.38"/>
+            <stop offset="100%" stop-color="#d6dde8" stop-opacity="0.48"/>
+          </linearGradient>
+          <linearGradient id="sky-wave-sheen" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#cfd6e3" stop-opacity="0"/>
+            <stop offset="45%" stop-color="#cfd6e3" stop-opacity="0.35"/>
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
 
-    <!-- Layer 1: Corner Torn-Paper Collages & Cut-Paper Space Props -->
-    <img class="collage-prop prop-corner-tl" :src="asset('corner-top-left.png')" alt="" aria-hidden="true">
-    <img class="collage-prop prop-corner-tr" :src="asset('corner-top-right.png')" alt="" aria-hidden="true">
-    <img class="collage-prop prop-corner-ml" :src="asset('corner-mid-left.png')" alt="" aria-hidden="true">
+        <rect width="1440" height="900" fill="url(#sky-wave-base)"/>
 
+        <!-- Broad Diagonal Sweeping Wave 1 (Top-Left to Bottom-Center wrap) -->
+        <path
+          d="M-160 640 C 140 500, 380 610, 680 390 C 960 185, 1180 245, 1580 -80 L 1580 180 C 1220 450, 980 370, 700 585 C 400 815, 160 725, -160 910 Z"
+          fill="url(#sky-wave-band-a)"
+        />
+
+        <!-- Broad Diagonal Sweeping Wave 2 (Full Center Diagonal S-Curve) -->
+        <path
+          d="M-120 880 C 210 700, 440 770, 770 500 C 1070 255, 1270 300, 1580 55 L 1580 340 C 1290 565, 1050 515, 760 745 C 470 975, 220 920, -120 1050 Z"
+          fill="url(#sky-wave-band-b)"
+        />
+
+        <!-- Broad Diagonal Sweeping Wave 3 (Upper Corner to Lower Diagonal Silk Fold) -->
+        <path
+          d="M-120 350 C 190 220, 420 310, 720 110 C 960 -50, 1180 -20, 1490 -160 L 1560 40 C 1260 175, 1020 130, 750 320 C 450 530, 210 435, -120 590 Z"
+          fill="url(#sky-wave-band-c)"
+        />
+
+        <!-- Delicate Luminous Diagonal Wave Crests -->
+        <path
+          d="M-120 690 C 190 545, 420 650, 730 420 C 1010 215, 1230 270, 1560 -20"
+          fill="none"
+          stroke="url(#sky-wave-sheen)"
+          stroke-width="3"
+        />
+        <path
+          d="M-100 845 C 240 675, 480 745, 810 485 C 1090 265, 1300 315, 1580 90"
+          fill="none"
+          stroke="rgba(255,255,255,0.85)"
+          stroke-width="2.5"
+        />
+      </svg>
+    </div>
+
+    <!-- Layer 1: Cut-Paper Space Props -->
     <img class="collage-prop prop-saturn" :src="asset('saturn-collage.png')" alt="" aria-hidden="true">
 
     <!-- Paper-Cut Sparkle Stars -->
@@ -112,11 +168,6 @@ const sparkles = [
       aria-hidden="true"
     ></span>
 
-    <!-- Layer 2: Layered Torn-Paper Mountains, Olive Hills & Pine Trees -->
-    <img class="collage-hills" :src="asset('hills-bottom.png')" alt="" aria-hidden="true">
-    <img class="collage-prop prop-pine-left" :src="asset('pine-left.png')" alt="" aria-hidden="true">
-    <img class="collage-prop prop-pine-right" :src="asset('pine-right.png')" alt="" aria-hidden="true">
-
     <!-- Layer 3: Torn-Paper Hero Title Lockup -->
     <h1 id="orbital-title" class="collage-title">
       <img class="collage-title-art" :src="asset('title-banner.png')" alt="TRIPBIT — AI TRAVEL & COLLECT">
@@ -137,10 +188,10 @@ const sparkles = [
       <span v-if="!station.bubbleBelow" class="collage-bubble">
         <span>{{ station.label }}</span>
         <svg class="collage-bubble-tail" viewBox="0 0 8 5" shape-rendering="crispEdges" aria-hidden="true">
-          <rect x="2" y="0" width="4" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="1" width="3" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="2" width="2" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="3" width="1" height="1" fill="#fbf8ec"/>
+          <rect x="2" y="0" width="4" height="1" fill="#ffffff"/>
+          <rect x="2" y="1" width="3" height="1" fill="#ffffff"/>
+          <rect x="2" y="2" width="2" height="1" fill="#ffffff"/>
+          <rect x="2" y="3" width="1" height="1" fill="#ffffff"/>
           <rect x="1" y="0" width="1" height="5" fill="#121a2b"/>
           <rect x="2" y="4" width="1" height="1" fill="#121a2b"/>
           <rect x="3" y="3" width="1" height="1" fill="#121a2b"/>
@@ -162,16 +213,17 @@ const sparkles = [
         <svg class="collage-earth-orbit-patch" viewBox="0 0 418 234" aria-hidden="true">
           <path d="M 326 111 Q 373 95 406 74" fill="none" stroke="#eee5d2" stroke-width="3.2" stroke-linecap="round"/>
         </svg>
+        <img class="collage-earth-occluder" :src="station.image" alt="">
         <span class="collage-earth-track"><img :src="asset('mini-satellite.png')" alt=""></span>
       </span>
       <img v-else class="collage-station-art" :src="station.image" alt="">
 
       <span v-if="station.bubbleBelow" class="collage-bubble is-below">
         <svg class="collage-bubble-tail is-up" viewBox="0 0 8 5" shape-rendering="crispEdges" aria-hidden="true">
-          <rect x="2" y="0" width="4" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="1" width="3" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="2" width="2" height="1" fill="#fbf8ec"/>
-          <rect x="2" y="3" width="1" height="1" fill="#fbf8ec"/>
+          <rect x="2" y="0" width="4" height="1" fill="#ffffff"/>
+          <rect x="2" y="1" width="3" height="1" fill="#ffffff"/>
+          <rect x="2" y="2" width="2" height="1" fill="#ffffff"/>
+          <rect x="2" y="3" width="1" height="1" fill="#ffffff"/>
           <rect x="1" y="0" width="1" height="5" fill="#121a2b"/>
           <rect x="2" y="4" width="1" height="1" fill="#121a2b"/>
           <rect x="3" y="3" width="1" height="1" fill="#121a2b"/>

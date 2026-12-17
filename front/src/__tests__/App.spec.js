@@ -3,6 +3,8 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import router from '../router'
+import { demoRewardsKey, landmarks, visitRewardsKey } from '../visitDemo'
+import { communityPosts, hiddenPosts } from '../communityData'
 
 const response = (data, status = 200) => new Response(
   status < 400 ? JSON.stringify({ success: true, data }) : JSON.stringify(data),
@@ -38,7 +40,15 @@ describe('My Real SSAFY', () => {
     expect(app.findAll('.orbital-station')).toHaveLength(5)
     expect(app.get('.station-rocket').attributes('href')).toBe('/planner')
     expect(app.get('.station-dome').attributes('href')).toBe('/island')
-    expect(app.get('.portal-nav a[href="/trips"]').text()).toContain('내 여행')
+    expect(app.findAll('.portal-nav a').map(link => [link.text(), link.attributes('href')])).toEqual([
+      ['홈', '/'],
+      ['관광지 탐색', '/explore'],
+      ['여행 유형 테스트', '/travel-test'],
+      ['AI 항로 설계소', '/planner'],
+      ['커뮤니티', '/community'],
+      ['My desktop', '/desktop'],
+    ])
+    expect(app.find('.portal-nav a[href="/trips"]').exists()).toBe(false)
     expect(app.get('.site-header .account').attributes('href')).toBe('/login')
     expect(app.find('aside a[aria-label="마이페이지"]').exists()).toBe(false)
     expect(app.find('aside a[href="/admin"]').exists()).toBe(false)
@@ -47,7 +57,69 @@ describe('My Real SSAFY', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.keyword).toBe('제주')
     expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 항로 설계소')
-    app.unmount()
+    await router.push('/desktop')
+    expect(app.findAll('.desktop-folder').map(folder => [folder.text(), folder.attributes('href')])).toEqual([
+      ['내 여행', '/trips?view=folders'],
+      ['여행 기록', '/records'],
+      ['수집한 랜드마크', '/collection'],
+    ])
+    await app.get('.desktop-folder[href="/trips?view=folders"]').trigger('click')
+    await flushPromises()
+    expect(app.get('.journey-folder-toggle').attributes('aria-expanded')).toBe('true')
+    expect(app.findAll('.journey-subfolders .journey-subfolder')).toHaveLength(4)
+    const previousRewards = localStorage.getItem(visitRewardsKey)
+    const previousDemo = localStorage.getItem(demoRewardsKey)
+    const originalLocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+    const { latitude, longitude } = landmarks.find(item => item.id === 'namsan').visit
+    const getCurrentPosition = vi.fn()
+      .mockImplementationOnce(success => success({ coords: { latitude: 0, longitude: 0, accuracy: 10 } }))
+      .mockImplementationOnce(success => success({ coords: { latitude, longitude, accuracy: 10 } }))
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    try {
+      localStorage.setItem(visitRewardsKey, JSON.stringify(['hallasan']))
+      localStorage.removeItem(demoRewardsKey)
+      await router.push('/collection')
+      expect(app.get('.portal-nav a[href="/desktop"]').classes()).toContain('retro-accent')
+      expect(app.find('.landmark-hub').exists()).toBe(false)
+      expect(app.findAll('button.clay-collection-slot')).toHaveLength(17)
+      expect(app.findAll('.clay-collection-slot.is-empty')).toHaveLength(8)
+      expect(app.get('[aria-label="G1–H2 · 한라산 · 수집 완료"]').classes()).not.toContain('is-locked')
+      expect(app.get('.clay-collection-count').text()).toContain('1 / 17')
+      await app.get('[aria-label="A1–B2 · 남산 서울타워 · 미수집"]').trigger('click')
+      expect(app.get('.clay-collection-details').text()).toContain('남산 서울타워')
+      await app.get('.clay-collection-action').trigger('click')
+      expect(app.get('.clay-collection-details [role="status"]').text()).toContain('인증 범위까지')
+      expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan'])
+      await app.get('.clay-collection-action').trigger('click')
+      expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan', 'namsan'])
+      await app.get('.clay-collection-demo').trigger('click')
+      expect(app.get('.clay-collection-action').text()).toBe('체험 수집')
+      await app.get('.clay-collection-action').trigger('click')
+      expect(JSON.parse(localStorage.getItem(demoRewardsKey))).toEqual(['namsan'])
+      expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan', 'namsan'])
+      expect(getCurrentPosition).toHaveBeenCalledTimes(2)
+      await router.push('/desktop')
+      await router.push('/collection')
+      await app.get('.clay-collection-demo').trigger('click')
+      expect(app.get('.clay-collection-count').text()).toContain('1 / 17')
+      const mapLink = app.get('.clay-collection-map-link')
+      expect(mapLink.attributes('href')).toBe('/collection?view=map')
+      expect(mapLink.find('button').exists()).toBe(false)
+      await mapLink.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/collection')
+      expect(app.get('.hub-main-grid').classes()).toContain('is-disc-rotor')
+      expect(app.get('.hub-collection-return').attributes('href')).toBe('/collection')
+      expect(app.find('.portal-nav a[href="/island"]').exists()).toBe(false)
+    } finally {
+      if (previousRewards === null) localStorage.removeItem(visitRewardsKey)
+      else localStorage.setItem(visitRewardsKey, previousRewards)
+      if (previousDemo === null) localStorage.removeItem(demoRewardsKey)
+      else localStorage.setItem(demoRewardsKey, previousDemo)
+      if (originalLocation) Object.defineProperty(navigator, 'geolocation', originalLocation)
+      else delete navigator.geolocation
+      app.unmount()
+    }
   })
 
   it('loads the account with the bearer token returned by login', async () => {
@@ -76,6 +148,10 @@ describe('My Real SSAFY', () => {
       headers: { Authorization: 'Bearer test-access' },
       credentials: 'include',
     }))
+    await router.push('/community')
+    await app.get('.console-dispatch').trigger('click')
+    expect(app.find('.tripbit-admin-link').exists()).toBe(false)
+    expect(app.find('[aria-label="게시글 관리"]').exists()).toBe(false)
     app.unmount()
   })
 
@@ -85,22 +161,53 @@ describe('My Real SSAFY', () => {
     const app = mount(App, { global: { plugins: [createPinia(), router] } })
     await flushPromises()
     expect(app.get('main h1').text()).toBe('페이지를 찾을 수 없어요')
-    expect(router.resolve('/admin').name).toBe('admin-preview')
+    expect(router.resolve('/admin').name).toBe('admin')
+    expect(app.find('.tripbit-admin-link').exists()).toBe(false)
     expect(app.find('aside a[href="/admin"]').exists()).toBe(false)
     app.unmount()
   })
 
-  it('shows the development dashboard in the account menu for an admin', async () => {
+  it('keeps normal navigation and lets an admin manage posts in the community', async () => {
     const member = { memberId: 8, nickname: '관리자', role: 'ADMIN' }
     vi.stubGlobal('fetch', vi.fn(async url => response(
       url.endsWith('/auth/refresh') ? { accessToken: 'test-access' } : member,
     )))
+    const post = { id: 'test-moderation', title: '관리 테스트', body: '테스트 글', category: '질문', likes: 0 }
+    const keys = ['enjoytrip.community.posts.v1', 'enjoytrip.admin.hidden.v1']
+    const previous = keys.map(key => localStorage.getItem(key))
+    communityPosts.unshift(post)
     await router.push('/')
     const app = mount(App, { global: { plugins: [createPinia(), router] } })
-    await flushPromises()
-    expect(app.get('.site-account-links a[href="/admin"]').text()).toBe('관리자 대시보드')
-    expect(app.find('aside a[href="/admin"]').exists()).toBe(false)
-    app.unmount()
+    try {
+      await flushPromises()
+      expect(app.get('.tripbit-admin-link + .portal-search').exists()).toBe(true)
+      expect(app.get('.portal-nav a[href="/community"]').exists()).toBe(true)
+      await router.push('/admin')
+      await vi.dynamicImportSettled()
+      expect(app.get('main h1').text()).toBe('관리자 대시보드')
+      expect(app.text()).not.toContain('게시글 관리')
+      await router.push('/community')
+      await app.get('.console-dispatch').trigger('click')
+      const moderation = app.get('[aria-label="게시글 관리"]')
+      await moderation.findAll('button')[0].trigger('click')
+      expect(hiddenPosts).toContain(post.id)
+      await moderation.findAll('button')[0].trigger('click')
+      expect(hiddenPosts).not.toContain(post.id)
+      await moderation.findAll('button')[1].trigger('click')
+      expect(communityPosts.some(item => item.id === post.id)).toBe(true)
+      await moderation.findAll('button')[1].trigger('click')
+      expect(communityPosts.some(item => item.id === post.id)).toBe(false)
+    } finally {
+      const index = communityPosts.findIndex(item => item.id === post.id)
+      if (index >= 0) communityPosts.splice(index, 1)
+      const hiddenIndex = hiddenPosts.indexOf(post.id)
+      if (hiddenIndex >= 0) hiddenPosts.splice(hiddenIndex, 1)
+      keys.forEach((key, index) => {
+        if (previous[index] === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, previous[index])
+      })
+      app.unmount()
+    }
   })
 
   it('returns to the internal page requested before signing in', async () => {
