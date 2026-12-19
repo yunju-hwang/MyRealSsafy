@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.ai.service;
 
+import com.openai.errors.OpenAIServiceException;
 import com.ssafy.myrealssafy.ai.dto.AiConversationView.Message;
 import com.ssafy.myrealssafy.ai.service.ChatbotAttractionSearchTool.Attraction;
 import com.ssafy.myrealssafy.ai.service.ChatbotAttractionSearchTool.Query;
@@ -18,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -40,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class AiChatbotMessageService {
+    private static final Logger log = LoggerFactory.getLogger(AiChatbotMessageService.class);
     private static final RedisScript<Long> COUNT_REQUEST = RedisScript.of("""
             local count = redis.call('INCR', KEYS[1])
             if count == 1 then redis.call('EXPIRE', KEYS[1], 60) end
@@ -143,7 +147,7 @@ public class AiChatbotMessageService {
                     근거가 부족하면 확인할 수 없다고 설명한다.
                     """), new UserMessage(json.writeValueAsString(new DocumentQuestion(question, excerpts))));
         } catch (RuntimeException ex) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "AI 모델 응답을 받지 못했습니다.");
+            throw modelFailure("RAG", ex);
         }
         if (output == null || output.isBlank() || output.length() > 10000) throw invalidAnswer();
         return new Answer(output.strip(), List.of(), null, null);
@@ -226,18 +230,32 @@ public class AiChatbotMessageService {
         } catch (ApiException ex) {
             throw ex;
         } catch (RuntimeException ex) {
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-                if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException) {
-                    throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_TIMEOUT", "AI 응답 시간이 초과됐습니다.");
-                }
-            }
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "AI 모델 응답을 받지 못했습니다.");
+            throw modelFailure("CHATBOT", ex);
         }
         if (answer == null || answer.isBlank() || answer.length() > 10000) {
             throw invalidAnswer();
         }
         return new Answer(answer.strip(), result.get().attractions(), weatherResult.get(), conditions.get());
     }
+
+    private ApiException modelFailure(String operation, RuntimeException error) {
+        Throwable root = error;
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            root = cause;
+            if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException) {
+                log.warn("GMS {} 응답 시간 초과: {}", operation, cause.getClass().getSimpleName());
+                return new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_TIMEOUT", "AI 응답 시간이 초과됐습니다.");
+            }
+            if (cause instanceof OpenAIServiceException providerError) {
+                // 외부 오류 본문과 예외 전문에는 키나 대화 내용이 포함될 수 있다.
+                log.warn("GMS {} 호출 실패: HTTP {}", operation, providerError.statusCode());
+                return new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "AI 모델 응답을 받지 못했습니다.");
+            }
+        }
+        log.warn("GMS {} 호출 실패: {}", operation, root.getClass().getSimpleName());
+        return new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "AI 모델 응답을 받지 못했습니다.");
+    }
+
 
     private static Prompt toolPrompt(List<org.springframework.ai.chat.messages.Message> history, List<ToolCallback> tools) {
         var options = OpenAiChatOptions.builder().maxRetries(0).timeout(Duration.ofSeconds(15));
