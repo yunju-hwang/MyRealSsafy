@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import { api } from '../api'
 import { analyze, initConditions, normalizeAnswers, questions, regions } from './data'
-import { copy, createItinerary, durationLabel } from './itinerary'
-import { commitTrips, readLocal, savedTrips, writeLocal } from './storage'
+import { copy, durationLabel } from './itinerary'
+import { readLocal, savedTrips, writeLocal } from './storage'
 import ChoiceArt from './ChoiceArt.vue'
 import TripConditions from './TripConditions.vue'
 import TripResult from './TripResult.vue'
@@ -40,12 +41,14 @@ const trip = ref(initConditions(props.testOnly ? copy(savedProfile.value || {}) 
 if (!props.testOnly && regions.includes(route?.query.region)) trip.value.region = route.query.region
 const itinerary = ref([])
 const focusedStep = ref(null)
-const variant = ref(0)
-const preparing = ref(0)
+const proposal = ref(null)
+const approvedPlanId = ref(null)
+const approving = ref(false)
+const requestingProposal = ref(false)
 const notice = ref('')
 const savedId = ref(null)
 const saved = ref(false)
-let timer
+let generation = 0
 let advanceTimer
 let loadingWasResult = false
 
@@ -146,7 +149,9 @@ const topScoreTrait = computed(() => {
   const index = values.indexOf(max)
   return index >= 0 ? { label: scores[index], score: max } : null
 })
-const preparations = ['여행 취향 분석 중', '어울리는 관광지 탐색 중', '효율적인 이동 동선 구성 중', '예상 여행 비용 계산 중', '나만의 여행 일정 완성 중']
+const regionCodes = { 서울: '11', 부산: '26', 대구: '27', 인천: '28', 광주: '29', 대전: '30', 울산: '31',
+  세종: '36', 경기: '41', 강원: '51', 충북: '43', 충남: '44', 전북: '52', 전남: '46', 경북: '47', 경남: '48', 제주: '50' }
+const transportCodes = { 대중교통: 'PUBLIC_TRANSPORT', 자가용: 'CAR', 렌터카: 'CAR', 도보: 'WALK', 자전거: 'BICYCLE' }
 const typeSymbols = {
   '여유로운 낭만 수집가': '🌿', '위장이 이끄는 여행가': '🍜', '지갑 지킴이 탐험대': '🪙',
   '오늘만 사는 부르주아': '💎', '분 단위 여행 설계자': '🗓️', '발길 닿는 대로 방랑자': '🧭',
@@ -224,24 +229,55 @@ function saveProfile() {
   notice.value = writeLocal(profileKey, savedProfile.value) ? '이 브라우저에 여행 취향을 저장했어요.' : '이 브라우저에 저장할 수 없습니다.'
 }
 function stopLoading() {
-  clearInterval(timer)
+  generation++
   go(loadingWasResult ? 'result' : 'conditions')
 }
-function generate(regenerate = false) {
-  clearInterval(timer)
+async function generate(regenerate = false) {
+  const current = copy(trip.value)
+  if (!current.start || !current.end) {
+    notice.value = '여행 조건에서 날짜를 선택한 후 다시 시도해 주세요.'
+    return
+  }
+  if (current.days > 7) {
+    notice.value = 'AI 일정은 최대 7일까지 생성할 수 있어요.'
+    return
+  }
+  if (!auth.member) {
+    if (!writeLocal(latestKey + '.draft', { trip: current, answers: copy(answers.value) })) {
+      notice.value = '여행 조건을 보관할 수 없어요. 로그인 후 다시 입력해 주세요.'
+      return
+    }
+    return router.push({ path: '/login', query: { next: '/planner?start=conditions' } })
+  }
+  const attempt = ++generation
   loadingWasResult = regenerate
-  if (regenerate) variant.value++
-  else { variant.value = 0; savedId.value = null }
-  preparing.value = 0
+  requestingProposal.value = false
   go('loading')
-  timer = setInterval(() => {
-    if (preparing.value < preparations.length - 1) { preparing.value++; return }
-    clearInterval(timer)
-    itinerary.value = createItinerary(trip.value, answers.value, variant.value)
-    saved.value = false
+  try {
+    const catalog = await api('/regions')
+    if (attempt !== generation) return
+    const provinces = catalog.filter(item => item.parentRegionId == null)
+    const region = provinces.find(item => item.regionCode === regionCodes[current.region])
+      || provinces.find(item => item.regionName.startsWith(current.region))
+      || (['광주', '전남'].includes(current.region) && provinces.find(item => item.regionName.startsWith('전남광주')))
+    if (!region) throw new Error('선택한 지역의 관광 데이터가 아직 없어요.')
+    requestingProposal.value = true
+    const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body: {
+      regionId: region.regionId, startDate: current.start, endDate: current.end,
+      travelerCount: current.people, budget: current.budget,
+      transportType: transportCodes[current.transport] || null,
+      preferences: [...new Set([...current.tags, ...profile.value.tags])].slice(0, 20),
+      message: current.notes?.trim() || null,
+    } })
+    if (attempt !== generation) return
+    proposal.value = result
+    approvedPlanId.value = null
     go('result')
-    persistLatest()
-  }, 380)
+  } catch (error) {
+    if (attempt !== generation) return
+    go(regenerate ? 'result' : 'conditions')
+    notice.value = error.message || 'AI 여행 일정을 생성하지 못했어요.'
+  }
 }
 function persistLatest() {
   const item = { trip: copy(trip.value), answers: copy(answers.value), itinerary: copy(itinerary.value), savedId: savedId.value, saved: saved.value }
@@ -263,36 +299,34 @@ function openLatest() {
   saved.value = Boolean(item.saved) && savedTrips.some(value => value.plannerId === savedId.value)
   go('result')
 }
-function saveTrip() {
-  if (!auth.member) {
-    const next = router.resolve({ path: '/planner', query: { ...route.query, start: 'result' } }).fullPath
-    return router.push({ path: '/login', query: { next } })
+async function saveTrip() {
+  if (!proposal.value) return generate(true)
+  if (approving.value || approvedPlanId.value) return
+  approving.value = true
+  notice.value = ''
+  try {
+    const result = await auth.request('/ai/plan-suggestions/' + proposal.value.suggestionId + '/approve',
+      { method: 'POST' })
+    approvedPlanId.value = result.planId
+    notice.value = '내 여행에 서버 일정으로 저장했어요.'
+  } catch (error) {
+    notice.value = error.message || '여행 일정을 저장하지 못했어요.'
+  } finally {
+    approving.value = false
   }
-  const current = trip.value
-  savedId.value ||= globalThis.crypto?.randomUUID?.() || String(Date.now())
-  const item = {
-    plannerId: savedId.value,
-    title: current.region + '에서 보내는 ' + durationLabel(current.days),
-    region: current.region,
-    start: current.start,
-    startTime: current.startTime,
-    endTime: current.endTime,
-    days: itinerary.value.map(day => day.stops.map(stop => stop.name)),
-  }
-  const index = savedTrips.findIndex(value => value.plannerId === item.plannerId)
-  const next = [...savedTrips]
-  if (index < 0) next.unshift(item)
-  else next.splice(index, 1, item)
-  if (!commitTrips(next)) {
-    notice.value = '브라우저 저장 공간을 사용할 수 없습니다. 현재 일정은 이 화면에 남아 있습니다.'
-    return
-  }
-  saved.value = true
-  if (!persistLatest()) notice.value = '내 여행에 담았어요. 플래너의 최근 일정 정보는 갱신하지 못했어요.'
 }
 if (!props.testOnly && initialStart === 'result') openLatest()
+if (!props.testOnly && initialStart === 'conditions') {
+  const draft = readLocal(latestKey + '.draft', null)
+  if (draft) {
+    answers.value = normalizeAnswers(draft.answers)
+    trip.value = { ...initConditions(answers.value), ...draft.trip }
+    writeLocal(latestKey + '.draft', null)
+  }
+  stage.value = 'conditions'
+}
 onBeforeUnmount(() => {
-  clearInterval(timer)
+  generation++
   clearTimeout(advanceTimer)
 })
 </script>
@@ -311,7 +345,7 @@ onBeforeUnmount(() => {
           <RouterLink class="tp-button tp-outline console-quiz-link" to="/travel-test">내 여행 유형 알아보기 →</RouterLink>
         </template>
         <button v-else-if="stage !== 'welcome' && (savedProfile || latest)" class="tp-home" @click="go('welcome')">플래너 홈</button>
-        <span class="tp-demo">시연용</span>
+        <span class="tp-demo">{{ testOnly ? '여행 유형 테스트' : 'AI 일정' }}</span>
       </div>
     </header>
     <p v-if="notice" class="tp-notice" role="status">{{ notice }}</p>
@@ -592,14 +626,21 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <section v-else class="console-pane console-plan-output" aria-label="여행 일정">
-    <section v-if="stage === 'loading'" class="tp-panel tp-loading" aria-label="예시 여행 일정 생성">
+    <section v-if="stage === 'loading'" class="tp-panel tp-loading" aria-label="AI 여행 일정 생성">
       <div class="tp-loading-art"><img :src="artwork" alt=""><span aria-hidden="true">✦</span></div>
       <h1>나만의 여행을 준비하고 있어요</h1>
-      <ol aria-live="polite"><li v-for="(item, index) in preparations" :key="item" :aria-current="preparing === index ? 'step' : undefined"><span aria-hidden="true">{{ preparing > index ? '✓' : '·' }}</span>{{ item }}</li></ol>
-      <button class="tp-button tp-outline" @click="stopLoading">생성 취소</button>
+      <ol aria-live="polite">
+        <li :aria-current="!requestingProposal ? 'step' : undefined"><span aria-hidden="true">{{ requestingProposal ? '✓' : '·' }}</span>여행 지역과 조건 확인 중</li>
+        <li :aria-current="requestingProposal ? 'step' : undefined"><span aria-hidden="true">·</span>AI 여행 일정 생성 중</li>
+      </ol>
+      <button class="tp-button tp-outline" @click="stopLoading">조건으로 돌아가기</button>
     </section>
 
-    <TripResult v-else-if="stage === 'result'" v-model="itinerary" :trip="trip" :profile="profile" :saved="saved" :saved-id="savedId" :cover="destinationImage(trip.region)" @edit="go('conditions')" @regenerate="generate(true)" @save="saveTrip"/>
+    <TripResult v-else-if="stage === 'result' && (proposal || itinerary.length)"
+      v-model="itinerary" :trip="trip" :profile="profile"
+      :proposal="proposal" :approved-plan-id="approvedPlanId" :approving="approving"
+      :saved="saved" :saved-id="savedId" :cover="destinationImage(trip.region)"
+      @edit="go('conditions')" @regenerate="generate(true)" @save="saveTrip"/>
         </section>
     </div>
   </div>

@@ -179,3 +179,17 @@
 ## 검증 범위
 
 OpenAPI 문법과 로컬 `$ref`, operationId 중복, path parameter 일치를 정적 검증한다. Apidog 실제 Import는 별도 수행 전까지 검증 완료로 간주하지 않는다.
+
+
+### 관광지 탐색 화면 연동
+
+`/explore`는 지역·유형 선택지를 `GET /regions`, `GET /attraction-types`에서 읽는다. `GET /attractions`에 키워드와 선택한 `regionId`, `typeId`를 전달하고 `page`, `size=12`로 페이지를 나눈다. 목록이나 지도 핀에서 관광지를 선택하면 `GET /attractions/{attractionId}`에서 상세 정보를 읽는다.
+
+백엔드는 MySQL에 수집한 한국관광공사 TourAPI 데이터를 조회한다. 화면의 사진은 응답의 `thumbnailUrl`을 사용하며 개략도는 현재 검색 페이지의 위도·경도를 기준으로 핀을 표시한다.
+
+
+### AI 항로 설계소 화면 연동
+
+`/planner`에서 로그인한 회원은 선택한 지역의 `regionId`, 시작일, 종료일, 인원, 예산, 이동수단, 취향과 기타 요청을 `POST /ai/plan-suggestions`로 보낸다. 시작일과 종료일이 있는 최대 7일 여행을 지원한다. 당일치기는 달력에서 고른 날짜를 시작일과 종료일에 동일하게 전달한다. 화면은 응답의 `proposedPlan.days`에 있는 관광지를 일차별 타임라인에 표시하고, 선택 일차의 `GET /attractions/{attractionId}` 응답 좌표로 경로 개략도를 구성한다.
+
+사용자가 내 여행에 담기를 선택하면 `POST /ai/plan-suggestions/{suggestionId}/approve`로 제안을 승인한다. `/trips?server=1`은 `GET /plans`의 목록을 표시하며, 승인으로 받은 `planId`의 상세 화면은 `GET /plans/{planId}`를 호출한다.

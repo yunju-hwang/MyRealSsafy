@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 import { photoUrl } from './placePhotos'
 
-const props = defineProps({ stops: { type: Array, required: true }, route: Boolean })
+const props = defineProps({ stops: { type: Array, required: true }, route: Boolean, mapLabel: { type: String, default: '시연 개략도' } })
 const selection = defineModel({ type: String, default: '' })
 const patternId = useId()
 const active = computed(() => props.stops.find(stop => stop.id === selection.value))
@@ -30,7 +30,7 @@ const points = computed(() => props.stops.map(stop => stop.x + ',' + stop.y).joi
         <path d="M2 76Q28 59 48 48T98 19M35 0Q43 29 66 49T80 100" fill="none" stroke="#ffffff" stroke-width="1.5"/>
         <polyline v-if="route" :points="points" fill="none" stroke="#3b82f6" stroke-width="2.2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
       </svg>
-      <span class="travel-map-label">시연 개략도</span>
+      <span class="travel-map-label">{{ mapLabel }}</span>
       <button v-for="(stop, index) in stops" :key="stop.id" type="button" class="travel-map-pin"
         :style="{ left: stop.x + '%', top: stop.y + '%' }" :aria-label="stop.name"
         :aria-pressed="selection === stop.id" @click="selection = stop.id">{{ route ? index + 1 : stop.name }}</button>

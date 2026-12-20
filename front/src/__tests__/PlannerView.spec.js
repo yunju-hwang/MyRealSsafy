@@ -3,8 +3,6 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import PlannerView from '../planner/PlannerView.vue'
-import { savedTrips } from '../planner/storage'
-import { plusDays } from '../planner/data'
 import { useAuth } from '../stores/auth'
 
 const button = (view, label) => view.findAll('button').find(item => item.text() === label || item.find('strong').exists() && item.find('strong').text() === label)
@@ -18,10 +16,10 @@ beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('여행 플래너', () => {
-  it('retains selections, produces an itinerary, and restores it on revisit', async () => {
+  it('retains selections through login and saves the AI proposal through the server', async () => {
     const emptyView = { render: () => null }
     const router = createRouter({
       history: createMemoryHistory(),
@@ -53,12 +51,12 @@ describe('여행 플래너', () => {
     expect(button(view, '친구').attributes('aria-pressed')).toBe('true')
     await click(view, '지도에서 선택')
     await click(view, '서울')
-    await click(view, '달력에서 날짜 고르기 →')
-    await click(view, '2박 3일')
+    await click(view, '당일치기')
+    expect(view.get('.route-step-pane[aria-hidden="false"] .tp-calendar').exists()).toBe(true)
     const firstDay = view.findAll('.tp-calendar-grid button').find(day => !day.element.disabled)
     await firstDay.trigger('click')
     const start = firstDay.attributes('aria-label')
-    expect(view.get('.tp-summary').text()).toContain(start + ' ~ ' + plusDays(start, 2))
+    expect(view.get('.tp-summary').text()).toContain(start + ' ~ ' + start)
     await vi.advanceTimersByTimeAsync(200)
     expect(view.findAll('input[type="time"]')).toHaveLength(0)
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('누구와 함께하나요?')
@@ -72,40 +70,38 @@ describe('여행 플래너', () => {
     await click(view, '맛집 위주')
     expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('여행 조건 확인')
     await click(view, '나만의 여행 일정 생성하기')
-    expect(view.get('h1').text()).toContain('준비하고 있어요')
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(view.get('h1').text()).toBe('서울에서 보내는 2박 3일')
-    expect(view.findAll('.tp-days button')).toHaveLength(3)
-    await click(view, 'DAY 2')
-    expect(button(view, 'DAY 2').attributes('aria-pressed')).toBe('true')
-    const pin = view.get('.travel-map-pin')
-    await pin.trigger('click')
-    expect(view.get('.travel-map-detail strong').text()).toBe(pin.attributes('aria-label'))
-    await click(view, 'DAY 1')
-    const original = view.findAll('.tp-stop h3').map(item => item.text())
-    await view.get('[aria-label="' + original[0] + ' 아래로"]').trigger('click')
-    expect(view.findAll('.tp-stop h3')[0].text()).toBe(original[1])
-    const previouslySaved = [...savedTrips]
-    await click(view, '내 여행에 담기')
     expect(router.currentRoute.value.path).toBe('/login')
-    expect([...savedTrips]).toEqual(previouslySaved)
     const returnPath = router.currentRoute.value.query.next
     view.unmount()
 
-    useAuth(pinia).member = { nickname: '일반 회원', role: 'USER' }
+    const auth = useAuth(pinia)
+    auth.member = { nickname: '일반 회원', role: 'USER' }
+    const send = vi.fn(async (url, options) => {
+      let data
+      if (url.endsWith('/regions')) data = [{ regionId: 21, regionCode: '11', regionName: '서울특별시', parentRegionId: null }]
+      else if (url.endsWith('/attractions/4')) data = { attractionId: 4, name: '서버 추천 관광지', latitude: 37.57, longitude: 126.98 }
+      else if (url.endsWith('/ai/plan-suggestions')) {
+        expect(options.method).toBe('POST')
+        expect(JSON.parse(options.body)).toMatchObject({ regionId: 21, startDate: start, endDate: start, transportType: 'PUBLIC_TRANSPORT' })
+        data = { suggestionId: 72, proposedPlan: { title: '서울특별시 여행', startDate: start, endDate: start,
+          travelerCount: 2, days: [{ travelDate: start, items: [{ attractionId: 4, name: '서버 추천 관광지' }] }] } }
+      } else if (url.endsWith('/ai/plan-suggestions/72/approve')) {
+        expect(options.method).toBe('POST')
+        data = { planId: 43 }
+      } else throw new Error('Unexpected API request')
+      return new Response(JSON.stringify({ success: true, data }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', send)
     await router.replace(returnPath)
     view = mount(PlannerView, options)
-    expect(view.findAll('.tp-stop h3')[0].text()).toBe(original[1])
+    await click(view, '나만의 여행 일정 생성하기')
+    expect(view.get('h1').text()).toBe('서울특별시 여행')
+    expect(view.get('.tp-days').text()).toContain('DAY 1')
+    expect(view.get('.tp-stop h3').text()).toBe('서버 추천 관광지')
+    expect(view.get('.travel-map-pin').attributes('aria-label')).toBe('서버 추천 관광지')
     await click(view, '내 여행에 담기')
-    expect(savedTrips[0].days[0][0]).toBe(original[1])
+    expect(view.findAll('a').some(link => link.attributes('href') === '/trips?planId=43')).toBe(true)
+    expect(send).toHaveBeenCalledTimes(4)
     view.unmount()
-
-    await router.replace('/planner')
-    const revisited = mount(PlannerView, options)
-    await click(revisited, '최근 일정')
-    expect(revisited.get('h1').text()).toBe('서울에서 보내는 2박 3일')
-    expect(revisited.text()).toContain('이 브라우저의 나의 여행 일정에 저장했어요.')
-    revisited.unmount()
-    savedTrips.shift()
   })
 })

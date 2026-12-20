@@ -88,6 +88,19 @@
 `SHOW COLUMNS FROM ai_conversations LIKE 'conversation_type';`로 확인한다. 컬럼이 없으면 [AI 대화 유형 추가 SQL](database/migrations/002-ai-conversation-type.sql)을 한 번 적용한다. 기존 행이 있다면 모두 플래너 대화라는 v1.1 마이그레이션 전제와 일치하는지 확인한다.
 
 
+### 기존 DB에 방문 인증 중복 방지 컬럼 적용
+
+새 DB에는 초기 스키마의 `visit_records.request_hash`와 `response_snapshot`이 포함된다. 기존 DB에서는 아래 쿼리로 두 컬럼을 확인하고, 둘 다 없다면 [방문 인증 중복 방지 SQL](database/migrations/003-visit-request-idempotency.sql)을 한 번 적용한다. 하나만 있다면 누락된 컬럼을 확인한 뒤 보완한다.
+
+```sql
+SHOW COLUMNS FROM visit_records WHERE Field IN ('request_hash', 'response_snapshot');
+```
+
+2026-12-19 로컬 MySQL에서 두 컬럼 누락을 확인했다. 로그인과 방문 목록 조회는 성공했지만 방문 인증 요청은 `/error`에서 401을 반환했다. 마이그레이션 적용 후 8081에서 최초 방문과 재방문 저장(201), 동일 요청 재응답(200), 변경된 요청 키 재사용 거부(409), 인증 반경 초과 거부(422), 방문 상세 재조회를 확인했다.
+
+최초 방문 보상 시연에는 활성 오브젝트와 해당 관광지 또는 관광지 유형의 활성 `FIRST_VISIT` 규칙이 필요하다. MySQL 통합 테스트는 테스트 전용 규칙을 트랜잭션 안에서 만들고 종료 시 롤백한다. 2026-12-19 로컬 MySQL에서 최초 방문 보상·인벤토리·알림 각 1건과 동일 요청 재시도 및 재방문 시 중복 지급 방지를 검증했다. `back/`에서 로컬 환경변수를 불러온 뒤 `RUN_MYSQL_TESTS=true ./gradlew test --tests '*VisitRewardMySqlIntegrationTests'`로 실행한다.
+
+
 ### AI 플래너 메시지 검증
 
 `back/.env`에 `AI_CHAT_MODEL=openai`와 SSAFY의 `GMS_API_KEY`를 설정한 뒤 서버를 재시작한다. `openai`는 Spring AI의 호환 클라이언트를 선택하는 값이다. 호출 대상은 GMS OpenAI 호환 경로이며, 기본 `GMS_CHAT_MODEL`은 `gpt-4.1-mini`, 최대 응답은 256토큰이다. Swagger에서 로그인하고 PLANNER 대화를 생성한 후 메시지 요청을 보낸다. 필수 조건을 일부만 보내면 추가 질문이 나타나고, 나머지 조건을 이어서 보내면 `ready=true`인지 확인한다. 자동 테스트는 모델 응답을 대체한다.
