@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { analyticsToday, report } from './analytics'
+import AdminOperations from './AdminOperations.vue'
 
 const period = ref(7)
 const sample = ref(false)
@@ -38,8 +39,8 @@ function csv() {
   <div class="ops-view">
     <section class="remaining-cover ops-cover console-band">
       <div><h1>관리자 대시보드</h1><p>페이지 조회 추이를 확인하고 운영 현황을 관리하세요.</p></div>
-      <span class="remaining-pill">로컬 운영 미리보기</span>
     </section>
+    <AdminOperations/>
     <div class="ops-toolbar ops-dataset"><div><h2>페이지 방문 현황</h2><p>{{ sample ? '시연용 예시 데이터 · 실제 집계와 별도' : '이 브라우저의 페이지 조회 수 · 한국 시간 기준 · 관리자 및 인증 화면 제외' }}</p></div><div class="actions"><button class="secondary" :aria-pressed="sample" @click="sample = !sample">{{ sample ? '내 브라우저 데이터 보기' : '예시 데이터 보기' }}</button><button class="secondary" @click="csv">CSV 내려받기</button></div></div>
     <div class="ops-metrics">
         <article class="panel"><span>기간 내 페이지 조회</span><strong>{{ number(total) }}회</strong><p>{{ delta }}</p></article>

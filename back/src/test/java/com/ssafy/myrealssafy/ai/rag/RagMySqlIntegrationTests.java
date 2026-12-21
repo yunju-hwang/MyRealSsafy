@@ -12,7 +12,11 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.ArgumentMatchers;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,6 +80,8 @@ class RagMySqlIntegrationTests {
             assertTrue(message.getText().contains("10×10"));
             return "기본 여행섬은 10×10이고 비공개입니다.";
         });
+        when(chat.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(
+                new Generation(new AssistantMessage("여행섬 정보는 내 여행섬에서 확인할 수 있어요.")))));
 
         mvc.perform(get("/api/v1/ai/documents").with(member)).andExpect(status().isForbidden());
         var created = mvc.perform(multipart("/api/v1/ai/documents").file(file).param("title", "여행섬 안내").with(admin))
@@ -85,7 +91,7 @@ class RagMySqlIntegrationTests {
                 Integer.class, document));
 
         String question = """
-                {"message":"기본 여행섬 크기는?","useDocuments":true}
+                {"message":"기본 여행섬 크기는?"}
                 """;
         mvc.perform(post("/api/v1/ai/conversations/{id}/messages", conversation).with(member)
                         .contentType("application/json").content(question))
@@ -102,8 +108,9 @@ class RagMySqlIntegrationTests {
         mvc.perform(post("/api/v1/ai/conversations/{id}/messages", conversation).with(member)
                         .contentType("application/json").content(question))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.sources").isEmpty())
-                .andExpect(jsonPath("$.data.content").value("등록된 문서에서 답변할 근거를 찾지 못했어요."));
+                .andExpect(jsonPath("$.data.content").value("여행섬 정보는 내 여행섬에서 확인할 수 있어요."));
         verify(chat).call(any(SystemMessage.class), any(UserMessage.class));
+        verify(chat).call(any(Prompt.class));
         verifyNoMoreInteractions(chat);
     }
 

@@ -10,13 +10,15 @@
             <arg column="profile_image_url" javaType="string"/>
             <arg column="role" javaType="string"/>
             <arg column="email_verified" javaType="_boolean"/>
+            <arg column="social_provider" javaType="string"/>
         </constructor>
     </resultMap>
 
     <select id="findActiveProfile" resultMap="memberProfile">
-        SELECT member_id, login_id, email, nickname, profile_image_url, role, email_verified
-        FROM members
-        WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL
+        SELECT m.member_id, m.login_id, m.email, m.nickname, m.profile_image_url, m.role, m.email_verified,
+            (SELECT MIN(s.provider) FROM social_accounts s WHERE s.member_id = m.member_id) AS social_provider
+        FROM members m
+        WHERE m.member_id = #{memberId} AND m.status = 'ACTIVE' AND m.deleted_at IS NULL
     </select>
     <update id="updateProfile">
         UPDATE members

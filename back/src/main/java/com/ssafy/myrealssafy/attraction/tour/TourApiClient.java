@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 class TourApiClient {
     private static final String BASE_URL = "https://apis.data.go.kr/B551011/KorService2/";
+    private static final String HUB_BASE_URL = "https://apis.data.go.kr/B551011/LocgoHubTarService1/";
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final ObjectMapper json = new ObjectMapper();
     private final String key;
@@ -53,7 +54,16 @@ class TourApiClient {
     }
 
     private Page request(String operation, Map<String, String> filters, int page, int size) {
-        UriComponentsBuilder uri = UriComponentsBuilder.fromUriString(BASE_URL + operation)
+        return request(BASE_URL, operation, filters, page, size);
+    }
+
+    Page hubRankings(String baseYm, String districtCode, int page, int size) {
+        return request(HUB_BASE_URL, "areaBasedList1",
+                Map.of("baseYm", baseYm, "areaCd", districtCode.substring(0, 2), "signguCd", districtCode), page, size);
+    }
+
+    private Page request(String baseUrl, String operation, Map<String, String> filters, int page, int size) {
+        UriComponentsBuilder uri = UriComponentsBuilder.fromUriString(baseUrl + operation)
                 .queryParam("MobileOS", "ETC").queryParam("MobileApp", "MyRealSsafy")
                 .queryParam("_type", "json").queryParam("pageNo", page).queryParam("numOfRows", size)
                 .queryParam("serviceKey", "{serviceKey}");

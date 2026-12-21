@@ -78,6 +78,18 @@
 
 실행 전 공공데이터포털의 인증키 호출 잔여량을 확인한다. TourAPI 요청 실패 시 작업이 멈추고 이미 저장한 데이터는 남는다. 같은 명령으로 다시 실행하면 기존 콘텐츠 ID는 갱신된다. 특정 실패 페이지만 재시도하려면 로그에서 시도 코드와 페이지를 확인해 단일 페이지 명령에 입력한다.
 
+### 부산 중심 관광지 순위 수집
+
+1. 기존 DB에 [006 마이그레이션](database/migrations/006-attraction-hub-rankings.sql)을 적용한다. 신규 DB는 기준 스키마에 테이블이 포함된다.
+2. 기본 관광지 수집을 먼저 실행한다. [기초지자체 중심 관광지 API](https://www.data.go.kr/data/15128559/openapi.do)의 인증키는 `back/.env`의 `TOUR_HUB_API_KEY`로 설정한다.
+3. `back/.env`의 설정을 프로세스 환경에 불러온 상태에서 `back` 폴더에서 아래 명령을 실행한다.
+
+```powershell
+.\gradlew.bat importTourHubRankings -PhubMonth=202611
+```
+
+기준 월 인수를 생략하면 한국 시간 기준 지난달을 요청한다. 부산 16개 구·군에서 전체 페이지를 받은 뒤 해당 월 자료를 한 트랜잭션에서 교체한다. 같은 구·군에서 정규화된 이름이 일치하고 좌표가 가까운 관광지만 연결한다. 연결이 모호한 순위는 원본과 함께 미연결 상태로 저장한다. 관광지 탐색의 중심 관광지 우선 정렬과 챗봇은 최신 순위를 사용하고, AI 항로 설계소는 취향과 동선에 맞는 중심 관광지를 우선 고려한다.
+
 ### 기존 DB에 여행 계획 대표 지역 적용
 
 새 DB는 초기 스키마에 `travel_plans.region_id`가 포함된다. 기존 DB는 먼저 `SHOW COLUMNS FROM travel_plans LIKE 'region_id';`와 `SELECT COUNT(*) FROM travel_plans;`로 확인한다. 컬럼이 없고 계획이 0건이면 [대표 지역 추가 SQL](database/migrations/001-travel-plan-region.sql)을 해당 DB에 한 번 적용한다. 기존 계획이 있다면 각 계획에 매핑할 지역을 확인한 뒤 이관한다.
@@ -117,7 +129,7 @@ SHOW COLUMNS FROM visit_records WHERE Field IN ('request_hash', 'response_snapsh
 
 - [ ] 기존 DB에는 `docs/database/migrations/005-rag-documents.sql`을 적용한다. 새 DB는 초기 스키마에 포함돼 있다.
 - [ ] `back/.env`에 `AI_EMBEDDING_MODEL=openai`, `GMS_API_KEY`, 필요 시 `AI_EMBEDDING_BASE_URL`과 `GMS_EMBEDDING_MODEL`을 설정한다. 임베딩 호출이 허용된 키인지 확인한다.
-- [ ] 관리자 계정으로 TXT·MD 가이드를 등록하고, 회원의 CHATBOT 대화에서 `useDocuments: true`로 근거 답변과 출처를 검증한다.
+- [ ] 관리자 계정으로 TXT·MD 가이드를 등록하고, 회원의 CHATBOT 대화에서 일반 메시지로 근거 답변과 출처를 검증한다. 문서에 근거가 없는 질문이 일반 AI 답변으로 이어지는지 확인한다.
 - [ ] 문서 삭제 후 새 검색에서 해당 문서가 제외되는지 확인한다. 모델을 변경하면 기존 문서는 새 모델로 다시 등록한다.
 
 GMS 키를 갱신하기 전에는 MySQL과 테스트용 AI 모델을 연결해 문서 등록, 검색, 출처 저장과 삭제를 검증할 수 있다. 마이그레이션 적용 후 `back/`에서 로컬 환경변수를 불러오고 `RUN_RAG_MYSQL_TESTS=true ./gradlew test --tests '*RagMySqlIntegrationTests'`를 실행한다. 테스트는 트랜잭션으로 롤백하며 외부 AI API를 호출하지 않는다.

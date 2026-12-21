@@ -2,7 +2,7 @@
 import SpaceFolderArt from './SpaceFolderArt.vue'
 import CuteTrashBin from './CuteTrashBin.vue'
 const folders = [
-  { label: '내 여행', to: { path: '/trips', query: { view: 'folders' } }, motif: 'planet' },
+  { label: '내 여행', to: { path: '/trips', query: { server: '1' } }, motif: 'planet' },
   { label: '여행 기록', to: '/records', motif: 'orbit' },
   { label: '수집한 랜드마크', to: '/collection', motif: 'constellation' },
 ]

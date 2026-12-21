@@ -41,10 +41,11 @@ public class AttractionRecommendationService {
 
         return catalog.findRecommendations(regionId, typeId, scores, size).stream().map(row -> {
             String reason = row.score() > 0 ? "저장한 여행 취향과 관광지 유형이 일치해요."
+                    : row.hubRank() != null ? "한국관광공사 중심 관광지 순위를 반영했어요."
                     : row.popularity() > 0 ? "회원의 찜과 방문 기록을 기준으로 추천해요."
                     : "선택한 검색 조건에 해당하는 관광지예요.";
             return new Recommendation(row.attractionId(), row.name(), row.typeId(), row.address(),
-                    row.latitude(), row.longitude(), row.score(), reason);
+                    row.latitude(), row.longitude(), row.score(), reason, row.hubRank());
         }).toList();
     }
 
@@ -66,5 +67,5 @@ public class AttractionRecommendationService {
     }
 
     public record Recommendation(long attractionId, String name, int typeId, String address, BigDecimal latitude,
-                                 BigDecimal longitude, int score, String reason) {}
+                                 BigDecimal longitude, int score, String reason, Integer hubRank) {}
 }

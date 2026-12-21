@@ -1701,7 +1701,8 @@
               "type": "string",
               "enum": [
                 "name,asc",
-                "name,desc"
+                "name,desc",
+                "popularity,desc"
               ],
               "default": "name,asc"
             }
@@ -10687,8 +10688,8 @@
           },
           "useDocuments": {
             "type": "boolean",
-            "default": false,
-            "description": "CHATBOT 대화에서만 true로 지정한다. 등록 문서를 검색하고 sources에 RAG_DOCUMENT 출처를 반환한다."
+            "deprecated": true,
+            "description": "기존 클라이언트 호환용 필드. CHATBOT은 자동으로 등록 문서를 검색하며, 문서로 답변한 경우 sources에 RAG_DOCUMENT 출처를 반환한다."
           },
           "suggestionId": {
             "type": "integer",

@@ -248,6 +248,7 @@ defineExpose({ open: () => toggle(true) })
             <template v-if="message.weather.forecast.precipitationProbability != null"> · 강수확률 {{ message.weather.forecast.precipitationProbability }}%</template>
           </small>
           <small v-if="message.sources?.some(source => source.type === 'ATTRACTION_DATABASE')">출처 · 관광지 데이터베이스</small>
+          <small v-for="source in message.sources?.filter(source => source.type === 'RAG_DOCUMENT')" :key="source.resourceId">참고 문서 · {{ source.title }}</small>
           <RouterLink v-for="place in message.attractions" :key="place.attractionId"
             class="tripi-result-link" :to="{ path: '/explore', query: { attractionId: place.attractionId } }"
             @click="opened = false">{{ place.name }} 상세 보기 →</RouterLink>

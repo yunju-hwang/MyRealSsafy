@@ -303,6 +303,8 @@ function formatDate(value) {
     <section class="panel stack" aria-label="여행 게시판">
       <div class="actions">
         <RouterLink v-if="selectedId" class="secondary" to="/community">게시글 목록</RouterLink>
+        <RouterLink v-else class="secondary" to="/hot-places">핫플레이스</RouterLink>
+        <RouterLink v-if="!selectedId" class="secondary" to="/tourism-updates">공지·관광 소식</RouterLink>
         <button v-if="!draft" type="button" class="primary" @click="startDraft()">글쓰기</button>
         <button v-if="admin && !selectedId" type="button" class="secondary" :aria-pressed="moderation" @click="moderation = !moderation">
           {{ moderation ? '일반 게시판' : '게시글 관리' }}

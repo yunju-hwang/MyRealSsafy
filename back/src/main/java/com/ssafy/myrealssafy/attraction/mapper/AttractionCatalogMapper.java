@@ -45,7 +45,12 @@ public interface AttractionCatalogMapper {
             @Param("scores") Map<Integer, Integer> scores, @Param("size") int size);
 
     record RecommendationRow(long attractionId, String name, int typeId, String address,
-                             BigDecimal latitude, BigDecimal longitude, int score, long popularity) {}
+                             BigDecimal latitude, BigDecimal longitude, int score, long popularity, Integer hubRank) {
+        public RecommendationRow(long attractionId, String name, int typeId, String address,
+                                 BigDecimal latitude, BigDecimal longitude, int score, long popularity) {
+            this(attractionId, name, typeId, address, latitude, longitude, score, popularity, null);
+        }
+    }
 
     record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
