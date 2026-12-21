@@ -1652,10 +1652,10 @@ class MyrealssafyApplicationTests {
     @Test
     void defaultsPublicAttractionSearchToPopularityAndAllowsExplicitNameOrder() throws Exception {
         mvc.perform(get("/api/v1/attractions")).andExpect(status().isOk());
-        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, true, 20, 0L));
+        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, true, 24, 0L));
 
         mvc.perform(get("/api/v1/attractions").param("sort", "name,asc")).andExpect(status().isOk());
-        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, false, 20, 0L));
+        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, false, 24, 0L));
     }
 
     @Test

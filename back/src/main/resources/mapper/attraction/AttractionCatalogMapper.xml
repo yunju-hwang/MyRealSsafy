@@ -141,17 +141,7 @@
         SELECT COUNT(*) <include refid="searchFrom"/> <include refid="searchConditions"/>
     </select>
 
-    <select id="findPage" resultMap="summary">
-        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
-            <include refid="thumbnailColumn"/>,
-            <include refid="bookmarkColumn"/>
-        <include refid="searchFrom"/>
-        <if test="search.popular"><include refid="latestHubRankJoin"/></if>
-        <if test="search.popular and search.typeId == null and search.keyword == null">
-            <include refid="regionalHighlightJoin"/>
-        </if>
-        <include refid="searchConditions"/>
-        ORDER BY
+    <sql id="searchOrdering">
         <if test="search.keyword != null">
             (a.title = #{search.keyword}) DESC,
         </if>
@@ -174,6 +164,32 @@
         </if>
         a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
             a.attraction_id ASC
+    </sql>
+
+    <select id="findPage" resultMap="summary">
+        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
+            <include refid="thumbnailColumn"/>,
+            <include refid="bookmarkColumn"/>
+        <include refid="searchFrom"/>
+        <if test="search.popular"><include refid="latestHubRankJoin"/></if>
+        <if test="search.popular and search.typeId == null and search.keyword == null">
+            <include refid="regionalHighlightJoin"/>
+        </if>
+        <include refid="searchConditions"/>
+        ORDER BY
+        <choose>
+            <when test="search.popular and search.regionId == null and search.keyword == null">
+                <!-- Interleave the first result of each province, then the second, and so on. -->
+                ROW_NUMBER() OVER (
+                    PARTITION BY COALESCE(r.parent_region_id, r.region_id)
+                    ORDER BY <include refid="searchOrdering"/>
+                ) ASC,
+                COALESCE(r.parent_region_id, r.region_id) ASC
+            </when>
+            <otherwise>
+                <include refid="searchOrdering"/>
+            </otherwise>
+        </choose>
         LIMIT #{search.size} OFFSET #{search.offset}
     </select>
     <select id="findDetail" resultMap="detail">
