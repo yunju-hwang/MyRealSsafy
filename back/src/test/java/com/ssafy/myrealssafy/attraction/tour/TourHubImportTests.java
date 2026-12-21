@@ -18,6 +18,14 @@ class TourHubImportTests {
     }
 
     @Test
+    void recognizesNamsanTowerAliasesWithoutMergingPalaceEntrances() {
+        assertEquals(TourHubImportCommand.normalizedName("남산서울타워"), TourHubImportCommand.normalizedName("N서울타워"));
+        assertEquals(TourHubImportCommand.normalizedName("남산서울타워"), TourHubImportCommand.normalizedName("남산타워"));
+        org.junit.jupiter.api.Assertions.assertNotEquals(TourHubImportCommand.normalizedName("경복궁"),
+                TourHubImportCommand.normalizedName("신무문/경복궁"));
+    }
+
+    @Test
     void linksNearbyNameMatchAndLeavesAmbiguousOrDistantCandidatesUnlinked() {
         var nearby = new TourHubImportCommand.LocalAttraction(10, "해운대해수욕장", 35.158700, 129.160370, "26350");
         var wrongDistrict = new TourHubImportCommand.LocalAttraction(11, "해운대해수욕장", 35.158695, 129.160370, "26500");

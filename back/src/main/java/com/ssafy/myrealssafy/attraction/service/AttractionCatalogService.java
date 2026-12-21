@@ -45,6 +45,7 @@ public class AttractionCatalogService {
             default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 관광지 정렬 방식입니다.");
         };
         String term = keyword == null || keyword.isBlank() ? null : keyword.strip();
+        if ("남산타워".equals(term) || "N서울타워".equalsIgnoreCase(term)) term = "남산서울타워";
         var query = new AttractionSearch(regionId, typeId, term, environmentType, descending,
                 "popularity,desc".equals(sort), size, (long) page * size);
         long total = mapper.count(query);

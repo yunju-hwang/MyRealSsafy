@@ -111,6 +111,16 @@ CREATE TABLE attraction_hub_rankings (
     CONSTRAINT ck_hub_rank_positive CHECK (hub_rank BETWEEN 1 AND 100)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE attraction_regional_highlights (
+    region_code VARCHAR(30) NOT NULL,
+    content_id BIGINT NOT NULL,
+    display_order INT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (region_code, content_id),
+    CONSTRAINT ck_regional_highlight_display_order CHECK (display_order > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE attraction_images (
     image_id BIGINT AUTO_INCREMENT NOT NULL,
     attraction_id BIGINT NOT NULL,

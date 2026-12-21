@@ -161,7 +161,12 @@ public class TourHubImportCommand {
     }
 
     static String normalizedName(String name) {
-        return Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        return switch (normalized) {
+            case "n서울타워", "남산타워" -> "남산서울타워";
+            default -> normalized;
+        };
     }
 
     static Long match(Hub hub, List<LocalAttraction> candidates) {

@@ -643,7 +643,7 @@ GET /api/v1/attractions
 | environmentType | String | N | 실내외 분류 |
 | page | Integer | N | 페이지 |
 | size | Integer | N | 조회 개수 |
-| sort | String | N | 정렬 |
+| sort | String | N | 기본 `popularity,desc`. `name,asc`와 `name,desc`도 지원 |
 
 #### 요청 예시
 

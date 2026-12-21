@@ -1704,7 +1704,7 @@
                 "name,desc",
                 "popularity,desc"
               ],
-              "default": "name,asc"
+              "default": "popularity,desc"
             }
           },
           {
