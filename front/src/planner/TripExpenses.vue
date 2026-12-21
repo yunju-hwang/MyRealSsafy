@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useAuth } from '../stores/auth'
+import OsIcon from '../os/OsIcon.vue'
+import OsPixelSprites from '../os/OsPixelSprites.vue'
 
 const props = defineProps({ plan: { type: Object, required: true } })
 const auth = useAuth()
@@ -12,6 +14,20 @@ const notice = ref('')
 const path = computed(() => `/plans/${props.plan.planId}/expenses`)
 const items = computed(() => props.plan.days.flatMap(day => day.items.map(item => ({ ...item, date: day.travelDate }))))
 const won = value => value == null ? '미설정' : new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 }).format(value) + '원'
+
+const budgetPercent = computed(() => {
+  const budget = overview.value?.budget
+  const actual = overview.value?.actualTotal ?? 0
+  if (!budget || budget <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((actual / budget) * 100)))
+})
+
+const overBudget = computed(() => {
+  const budget = overview.value?.budget
+  const actual = overview.value?.actualTotal ?? 0
+  return budget != null && budget > 0 && actual > budget
+})
+
 let version = 0
 
 watch(path, () => {
@@ -79,35 +95,337 @@ function remove(expenseId) {
 </script>
 
 <template>
-  <section class="stack" aria-label="여행 경비">
-    <h2>여행 경비</h2>
-    <button type="button" class="secondary" :disabled="busy" @click="load">{{ overview ? '경비 새로고침' : '경비 불러오기' }}</button>
-    <p v-if="busy" role="status">경비를 처리하고 있어요.</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
+  <fieldset class="os-group exp-ledger" aria-label="여행 경비">
+    <legend>BUDGET LEDGER · 여행 경비</legend>
+
+    <div class="exp-head">
+      <div class="exp-head__title">
+        <OsIcon name="records" :size="18" />
+        <h2 class="exp-title">여행 경비</h2>
+        <span v-if="overview" class="os-badge os-badge--blue os-mono">
+          {{ overview.expenses.length }}건
+        </span>
+      </div>
+      <div class="exp-actions">
+        <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="load">
+          <OsIcon name="refresh" :size="13" />{{ overview ? '경비 새로고침' : '경비 불러오기' }}
+        </button>
+        <button v-if="overview && !draft" type="button" class="os-btn os-btn--sm os-btn--lime" :disabled="busy" @click="edit()">
+          <OsIcon name="plus" :size="13" />경비 추가
+        </button>
+      </div>
+    </div>
+
+    <p v-if="busy" class="os-alert os-alert--info" role="status">경비를 처리하고 있어요.</p>
+    <p v-if="error" class="os-alert error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="os-alert os-alert--ok" role="status">{{ notice }}</p>
+
     <template v-if="overview">
-      <p>예산 {{ won(overview.budget) }} · 예상 {{ won(overview.estimatedTotal) }} · 지출 {{ won(overview.actualTotal) }} · 남은 예산 {{ won(overview.remainingBudget) }}</p>
-      <button v-if="!draft" type="button" class="secondary" :disabled="busy" @click="edit()">경비 추가</button>
-      <form v-if="draft" class="panel stack" @submit.prevent="save">
-        <label class="field">경비 이름<input v-model="draft.title" maxlength="100" required :readonly="busy"></label>
-        <label class="field">분류<input v-model="draft.category" maxlength="30" placeholder="교통, 식비, 숙박 등" required :readonly="busy"></label>
-        <label class="field">예상 금액<input v-model.number="draft.estimatedAmount" type="number" min="0" max="9999999999999.99" step="0.01" :readonly="busy"></label>
-        <label class="field">실제 지출<input v-model.number="draft.actualAmount" type="number" min="0" max="9999999999999.99" step="0.01" :readonly="busy"></label>
-        <label class="field">지출일<input v-model="draft.expenseDate" type="date" :readonly="busy"></label>
-        <label class="field">연결할 일정<select v-model="draft.itemId" :disabled="busy"><option :value="null">연결 안 함</option>
-          <option v-for="item in items" :key="item.itemId" :value="item.itemId">{{ item.date }} · {{ item.attractionName }}</option></select></label>
-        <label class="field">메모<textarea v-model="draft.memo" maxlength="500" :readonly="busy"></textarea></label>
-        <div class="actions"><button class="primary" :disabled="busy">저장</button><button type="button" :disabled="busy" @click="draft = null">취소</button></div>
-      </form>
-      <p v-if="!overview.expenses.length">등록한 경비가 없어요.</p>
-      <article v-for="item in overview.expenses" :key="item.expenseId" class="panel stack">
-        <h3>{{ item.title }}</h3><p>{{ item.category }} · 예상 {{ won(item.estimatedAmount) }} · 실제 {{ won(item.actualAmount) }}</p>
-        <p v-if="item.expenseDate || item.memo">{{ [item.expenseDate, item.memo].filter(Boolean).join(' · ') }}</p>
-        <div class="actions">
-          <button type="button" class="secondary" :disabled="busy" @click="edit(item)">수정</button>
-          <button type="button" class="secondary" :disabled="busy" @click="remove(item.expenseId)">삭제</button>
+      <!-- KPI Strip -->
+      <div class="os-well exp-kpis" role="region" aria-label="예산 요약">
+        <div class="exp-kpi">
+          <span class="exp-kpi__label">예산 </span>
+          <strong class="exp-kpi__value os-mono">{{ won(overview.budget) }}</strong>
         </div>
-      </article>
+        <div class="exp-kpi">
+          <span class="exp-kpi__label">예상 </span>
+          <strong class="exp-kpi__value os-mono">{{ won(overview.estimatedTotal) }}</strong>
+        </div>
+        <div class="exp-kpi">
+          <span class="exp-kpi__label">지출 </span>
+          <strong class="exp-kpi__value os-mono">{{ won(overview.actualTotal) }}</strong>
+        </div>
+        <div class="exp-kpi" :class="overBudget ? 'exp-kpi--over' : 'exp-kpi--remain'">
+          <span class="exp-kpi__label">남은 예산 </span>
+          <strong class="exp-kpi__value os-mono">{{ won(overview.remainingBudget) }}</strong>
+        </div>
+      </div>
+
+      <!-- Budget Meter -->
+      <div class="exp-meter">
+        <div class="exp-meter__head">
+          <span class="os-kicker">BUDGET USAGE</span>
+          <div class="exp-meter__meta">
+            <span class="os-badge" :class="overBudget ? 'os-badge--coral' : overview.budget ? 'os-badge--lime' : ''">
+              {{ overBudget ? '예산 초과' : overview.budget ? `${budgetPercent}% 사용` : '예산 미설정' }}
+            </span>
+          </div>
+        </div>
+        <div class="os-progress" :aria-label="`예산 사용률 ${budgetPercent}%`">
+          <span :style="{ width: budgetPercent + '%' }" :class="{ 'is-over': overBudget }" />
+        </div>
+      </div>
+
+      <!-- Compact Add / Edit Form -->
+      <form v-if="draft" class="os-panel exp-form" @submit.prevent="save">
+        <div class="exp-form__head">
+          <span class="os-kicker">{{ draft.expenseId ? 'EDIT ENTRY' : 'NEW ENTRY' }}</span>
+          <strong class="exp-form__title">{{ draft.expenseId ? '경비 수정' : '경비 기록' }}</strong>
+        </div>
+        <div class="exp-form__grid">
+          <label class="os-field">
+            <span>경비 이름</span>
+            <input v-model="draft.title" class="os-input" maxlength="100" required :readonly="busy">
+          </label>
+          <label class="os-field">
+            <span>분류</span>
+            <input v-model="draft.category" class="os-input" maxlength="30" placeholder="교통, 식비, 숙박 등" required :readonly="busy">
+          </label>
+          <label class="os-field">
+            <span>예상 금액</span>
+            <input v-model.number="draft.estimatedAmount" class="os-input os-mono" type="number" min="0" max="9999999999999.99" step="0.01" :readonly="busy">
+          </label>
+          <label class="os-field">
+            <span>실제 지출</span>
+            <input v-model.number="draft.actualAmount" class="os-input os-mono" type="number" min="0" max="9999999999999.99" step="0.01" :readonly="busy">
+          </label>
+          <label class="os-field">
+            <span>지출일</span>
+            <input v-model="draft.expenseDate" class="os-input os-mono" type="date" :readonly="busy">
+          </label>
+          <label class="os-field">
+            <span>연결할 일정</span>
+            <select v-model="draft.itemId" class="os-select" :disabled="busy">
+              <option :value="null">연결 안 함</option>
+              <option v-for="item in items" :key="item.itemId" :value="item.itemId">
+                {{ item.date }} · {{ item.attractionName }}
+              </option>
+            </select>
+          </label>
+          <label class="os-field exp-form__full">
+            <span>메모</span>
+            <textarea v-model="draft.memo" class="os-textarea exp-memo" maxlength="500" :readonly="busy" />
+          </label>
+        </div>
+        <div class="exp-actions">
+          <button class="os-btn os-btn--primary os-btn--sm" :disabled="busy">저장</button>
+          <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="draft = null">취소</button>
+        </div>
+      </form>
+
+      <!-- Expense Ledger Table -->
+      <div v-if="!overview.expenses.length" class="os-well os-empty exp-empty">
+        <OsPixelSprites kind="ghost" :size="36" />
+        <p>등록한 경비가 없어요.</p>
+      </div>
+
+      <div v-else class="os-well exp-table-wrap">
+        <table class="os-table exp-table">
+          <thead>
+            <tr>
+              <th scope="col">항목</th>
+              <th scope="col">분류</th>
+              <th scope="col">지출일</th>
+              <th scope="col">예상</th>
+              <th scope="col">실제</th>
+              <th scope="col">관리</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in overview.expenses" :key="item.expenseId">
+              <td>
+                <div class="exp-cell-title">
+                  <strong>{{ item.title }}</strong>
+                  <span v-if="item.memo" class="os-meta">{{ item.memo }}</span>
+                </div>
+              </td>
+              <td>
+                <span class="os-badge os-badge--blue">{{ item.category }}</span>
+              </td>
+              <td class="os-mono os-meta">{{ item.expenseDate || '—' }}</td>
+              <td class="os-mono">{{ won(item.estimatedAmount) }}</td>
+              <td class="os-mono exp-actual">{{ won(item.actualAmount) }}</td>
+              <td>
+                <div class="exp-row-actions">
+                  <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="edit(item)">수정</button>
+                  <button type="button" class="os-btn os-btn--sm os-btn--danger" :disabled="busy" @click="remove(item.expenseId)">삭제</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
-  </section>
+  </fieldset>
 </template>
+
+<style scoped>
+.exp-ledger {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.exp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+
+.exp-head__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exp-title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+.exp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.exp-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+}
+
+.exp-kpi {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-right: 1px solid var(--os-line-soft);
+  background: var(--os-white);
+}
+
+.exp-kpi:last-child {
+  border-right: 0;
+}
+
+.exp-kpi--remain {
+  background: linear-gradient(180deg, rgba(245, 255, 184, .45), rgba(255, 255, 255, .92));
+}
+
+.exp-kpi--over {
+  background: var(--os-coral-soft);
+}
+
+.exp-kpi__label {
+  font-size: var(--os-text-xs);
+  font-weight: 650;
+  color: var(--os-ink-3);
+}
+
+.exp-kpi__value {
+  font-size: var(--os-text-md);
+  font-weight: 750;
+  color: var(--os-ink);
+  word-break: break-word;
+}
+
+.exp-kpi--over .exp-kpi__value {
+  color: var(--os-coral-dark);
+}
+
+.exp-meter {
+  display: grid;
+  gap: 6px;
+}
+
+.exp-meter__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.exp-meter__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.os-progress > span.is-over {
+  background: repeating-linear-gradient(90deg, #e04667 0 7px, #ff8ca4 7px 9px, transparent 9px 11px);
+}
+
+.exp-form {
+  display: grid;
+  gap: var(--os-s3);
+  padding: 12px 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(238, 247, 255, .94));
+}
+
+.exp-form__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exp-form__title {
+  font-size: var(--os-text-sm);
+}
+
+.exp-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--os-s2) var(--os-s3);
+}
+
+.exp-form__full {
+  grid-column: 1 / -1;
+}
+
+.exp-memo {
+  min-height: 64px;
+}
+
+.exp-empty {
+  padding: 24px 16px;
+}
+
+.exp-table-wrap {
+  overflow-x: auto;
+}
+
+.exp-table {
+  min-width: 520px;
+}
+
+.exp-cell-title {
+  display: grid;
+  gap: 2px;
+}
+
+.exp-actual {
+  font-weight: 700;
+  color: var(--os-blue-700);
+}
+
+.exp-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 720px) {
+  .exp-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .exp-kpi {
+    border-bottom: 1px solid var(--os-line-soft);
+  }
+}
+
+@media (max-width: 520px) {
+  .exp-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .exp-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .exp-kpi {
+    border-right: 0;
+  }
+}
+</style>

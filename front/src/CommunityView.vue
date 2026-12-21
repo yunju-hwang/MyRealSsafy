@@ -3,11 +3,20 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './stores/auth'
+import OsIcon from './os/OsIcon.vue'
+import OsPixelSprites from './os/OsPixelSprites.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const boards = { FREE: '자유', REVIEW: '여행 후기', COURSE: '코스 추천', ISLAND: '여행섬', QNA: '질문' }
+const boardBadge = {
+  FREE: 'os-badge--blue',
+  REVIEW: 'os-badge--green',
+  COURSE: 'os-badge--lime',
+  ISLAND: 'os-badge--sun',
+  QNA: 'os-badge--coral',
+}
 const van = import.meta.env.BASE_URL + 'collage/community-travel-van.png'
 const board = ref('')
 const keyword = ref('')
@@ -295,130 +304,778 @@ function formatDate(value) {
 </script>
 
 <template>
-  <div class="remaining-page mission-community">
-    <header class="console-band console-feed-banner community-road-banner">
-      <div><h1>커뮤니티</h1><p>여행 후기와 코스를 나누고 궁금한 점을 물어보세요.</p></div>
-      <img class="community-travel-van" :src="van" width="450" height="300" alt="">
-    </header>
-    <section class="panel stack" aria-label="여행 게시판">
-      <div class="actions">
-        <RouterLink v-if="selectedId" class="secondary" to="/community">게시글 목록</RouterLink>
-        <RouterLink v-else class="secondary" to="/hot-places">핫플레이스</RouterLink>
-        <RouterLink v-if="!selectedId" class="secondary" to="/tourism-updates">공지·관광 소식</RouterLink>
-        <button v-if="!draft" type="button" class="primary" @click="startDraft()">글쓰기</button>
-        <button v-if="admin && !selectedId" type="button" class="secondary" :aria-pressed="moderation" @click="moderation = !moderation">
-          {{ moderation ? '일반 게시판' : '게시글 관리' }}
-        </button>
-      </div>
-      <p v-if="actionError" role="alert">{{ actionError }}</p>
-      <form v-if="draft" class="stack" @submit.prevent="savePost">
-        <h2>{{ draft.postId ? '게시글 수정' : '게시글 작성' }}</h2>
-        <label class="field">게시판<select v-model="draft.boardType" :disabled="busy"><option v-for="(label, key) in boards" :key="key" :value="key">{{ label }}</option></select></label>
-        <label class="field">제목<input v-model="draft.title" maxlength="200" required :readonly="busy"></label>
-        <label class="field">내용<textarea v-model="draft.content" maxlength="10000" rows="6" required :readonly="busy"></textarea></label>
-        <details>
-          <summary>이미지와 공개 리소스 첨부</summary>
-          <div class="stack">
-            <label class="field">이미지 주소 (한 줄에 하나)<textarea v-model="draft.images" rows="3" :readonly="busy"></textarea></label>
-            <button type="button" class="secondary" :disabled="busy" @click="loadPlans">내 공개 여행 일정 불러오기</button>
-            <label v-if="publicPlans.length" class="field">공개 여행 일정
-              <select v-model="draft.planId" :disabled="busy">
-                <option :value="draft.originalPlanId || ''">{{ draft.originalPlanId ? '기존 일정 유지' : '첨부 안 함' }}</option>
-                <option v-for="item in publicPlans" :key="item.planId" :value="item.planId">{{ item.title }}</option>
+  <div class="os-app cm-app">
+    <div class="os-toolbar cm-toolbar">
+      <RouterLink v-if="selectedId" class="os-btn os-btn--sm" to="/community">
+        <OsIcon name="back" :size="14"/>
+        <span>게시글 목록</span>
+      </RouterLink>
+      <template v-else>
+        <RouterLink class="os-btn os-btn--sm" to="/hot-places">
+          <OsIcon name="pin" :size="14"/>
+          <span>핫플레이스</span>
+        </RouterLink>
+        <RouterLink class="os-btn os-btn--sm" to="/tourism-updates">
+          <OsIcon name="bell" :size="14"/>
+          <span>공지·관광 소식</span>
+        </RouterLink>
+      </template>
+
+      <span class="os-toolbar__spacer"/>
+
+      <button
+        v-if="admin && !selectedId"
+        type="button"
+        class="os-btn os-btn--sm"
+        :aria-pressed="moderation"
+        @click="moderation = !moderation"
+      >
+        <OsIcon name="lock" :size="13"/>
+        <span>{{ moderation ? '일반 게시판' : '게시글 관리' }}</span>
+      </button>
+      <button
+        v-if="!draft"
+        type="button"
+        class="os-btn os-btn--lime os-btn--sm"
+        @click="startDraft()"
+      >
+        <OsIcon name="edit" :size="13"/>
+        <span>글쓰기</span>
+      </button>
+    </div>
+
+    <nav v-if="!selectedId && !moderation" class="os-tabs cm-tabs" aria-label="게시글 분류">
+      <button
+        type="button"
+        class="os-tab"
+        :class="{ 'is-active': !board }"
+        :aria-pressed="!board"
+        @click="board = ''"
+      >
+        전체
+      </button>
+      <button
+        v-for="(label, key) in boards"
+        :key="key"
+        type="button"
+        class="os-tab"
+        :class="{ 'is-active': board === key }"
+        :aria-pressed="board === key"
+        @click="board = key"
+      >
+        {{ label }}
+      </button>
+    </nav>
+
+    <section class="os-content cm-content" aria-label="여행 게시판">
+      <p v-if="actionError" class="os-alert" role="alert">
+        <OsIcon name="info" :size="15"/>
+        <span>{{ actionError }}</span>
+      </p>
+
+      <!-- Compose / Edit Form -->
+      <form v-if="draft" class="os-panel cm-compose" @submit.prevent="savePost">
+        <div class="cm-compose__head">
+          <OsIcon name="edit" :size="16"/>
+          <h2>{{ draft.postId ? '게시글 수정' : '게시글 작성' }}</h2>
+        </div>
+
+        <div class="cm-compose__body">
+          <fieldset class="os-group cm-group">
+            <legend>게시글 내용</legend>
+            <label class="os-field">
+              <span>게시판</span>
+              <select v-model="draft.boardType" class="os-select" :disabled="busy">
+                <option v-for="(label, key) in boards" :key="key" :value="key">{{ label }}</option>
               </select>
             </label>
-            <p v-if="draft.postId && draft.planId">연결된 일정 #{{ draft.planId }}</p>
-            <label class="field">내 공개 여행섬 번호<input v-model="draft.islandId" type="number" min="1" step="1" :readonly="busy"></label>
-            <p v-if="attachmentsError" role="status">{{ attachmentsError }}</p>
+            <label class="os-field">
+              <span>제목</span>
+              <input v-model="draft.title" class="os-input" maxlength="200" required :readonly="busy">
+            </label>
+            <label class="os-field">
+              <span>내용</span>
+              <textarea v-model="draft.content" class="os-textarea" maxlength="10000" rows="6" required :readonly="busy"></textarea>
+            </label>
+          </fieldset>
+
+          <details class="os-well cm-details">
+            <summary class="cm-details__summary">
+              <OsIcon name="plus" :size="14"/>
+              <span>이미지와 공개 리소스 첨부</span>
+            </summary>
+            <div class="cm-details__body">
+              <label class="os-field">
+                <span>이미지 주소 (한 줄에 하나)</span>
+                <textarea v-model="draft.images" class="os-textarea" rows="3" :readonly="busy" placeholder="https://..."></textarea>
+              </label>
+              <div>
+                <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="loadPlans">
+                  <OsIcon name="calendar" :size="13"/>
+                  <span>내 공개 여행 일정 불러오기</span>
+                </button>
+              </div>
+              <label v-if="publicPlans.length" class="os-field">
+                <span>공개 여행 일정</span>
+                <select v-model="draft.planId" class="os-select" :disabled="busy">
+                  <option :value="draft.originalPlanId || ''">{{ draft.originalPlanId ? '기존 일정 유지' : '첨부 안 함' }}</option>
+                  <option v-for="item in publicPlans" :key="item.planId" :value="item.planId">{{ item.title }}</option>
+                </select>
+              </label>
+              <p v-if="draft.postId && draft.planId" class="os-badge os-badge--blue os-mono">연결된 일정 #{{ draft.planId }}</p>
+              <label class="os-field">
+                <span>내 공개 여행섬 번호</span>
+                <input v-model="draft.islandId" class="os-input os-mono" type="number" min="1" step="1" :readonly="busy">
+              </label>
+              <p v-if="attachmentsError" class="os-alert os-alert--info" role="status">{{ attachmentsError }}</p>
+            </div>
+          </details>
+
+          <div class="cm-actions">
+            <button class="os-btn os-btn--primary" :disabled="busy">
+              <OsIcon name="check" :size="14"/>
+              <span>저장</span>
+            </button>
+            <button type="button" class="os-btn" :disabled="busy" @click="draft = null">취소</button>
           </div>
-        </details>
-        <div class="actions"><button class="primary" :disabled="busy">저장</button><button type="button" class="secondary" :disabled="busy" @click="draft = null">취소</button></div>
+        </div>
       </form>
+
+      <!-- Detail View -->
       <template v-if="selectedId">
-        <p v-if="detailError" role="alert">{{ detailError }}</p>
-        <p v-else-if="!detail" role="status">게시글을 불러오는 중이에요.</p>
-        <article v-else class="stack">
-          <p>{{ boards[detail.post.boardType] }} · {{ detail.post.nickname }} · {{ formatDate(detail.post.createdAt) }} · 조회 {{ detail.post.viewCount }}</p>
-          <h2>{{ detail.post.title }}</h2>
-          <p class="community-content">{{ detail.post.content }}</p>
-          <img v-for="(url, index) in detail.imageUrls.filter(webUrl)" :key="index" class="community-attachment" :src="url" alt="" loading="lazy">
-          <div class="actions">
-            <RouterLink v-if="detail.post.planId" class="secondary" :to="{ path: '/trips', query: { planId: detail.post.planId } }">첨부 일정 보기</RouterLink>
-            <button v-if="detail.post.islandId" type="button" class="secondary" :aria-expanded="Boolean(sharedIsland)"
-              @click="showIsland(detail.post.islandId)">첨부 여행섬 보기</button>
-            <button type="button" class="secondary" :aria-pressed="detail.likes.liked" :disabled="busy" @click="like">좋아요 {{ detail.likes.likeCount }}</button>
-            <template v-if="isAuthor"><button type="button" class="secondary" :disabled="busy" @click="editPost">수정</button><button type="button" class="secondary" :disabled="busy" @click="deletePost">삭제</button></template>
-          </div>
-          <section v-if="sharedIsland" class="panel stack">
-            <h3>{{ sharedIsland.name }}</h3>
-            <p v-if="sharedIsland.description">{{ sharedIsland.description }}</p>
-            <ul v-if="sharedIsland.placements.length"><li v-for="item in sharedIsland.placements" :key="item.placementId">{{ item.name }}</li></ul>
-          </section>
-          <section class="stack" aria-label="댓글">
-            <h3>{{ detail.post.boardType === 'QNA' ? '답변' : '댓글' }}</h3>
-            <p v-if="commentsError" role="alert">{{ commentsError }}</p>
-            <p v-else-if="!comments" role="status">댓글을 불러오는 중이에요.</p>
-            <p v-else-if="!comments.content.length">아직 댓글이 없어요.</p>
-            <div v-for="item in comments?.content" :key="item.commentId" class="panel stack" :class="{ 'community-reply': item.parentCommentId }">
-              <p>{{ item.parentCommentId ? '답글 · ' : '' }}{{ item.nickname }} · {{ formatDate(item.createdAt) }} <strong v-if="item.accepted">채택된 답변</strong></p>
-              <p class="community-content">{{ item.content }}</p>
-              <div v-if="auth.member" class="actions">
-                <button v-if="!item.parentCommentId" type="button" class="secondary" :disabled="busy" @click="resetComment(); replyTo = item">답글</button>
-                <button v-if="auth.member.memberId === item.memberId" type="button" class="secondary" :disabled="busy" @click="resetComment(); editingComment = item.commentId; commentText = item.content">수정</button>
-                <button v-if="admin || auth.member.memberId === item.memberId" type="button" class="secondary" :disabled="busy" @click="commentAction(item)">삭제</button>
-                <button v-if="isAuthor && detail.post.boardType === 'QNA' && !item.parentCommentId && !item.accepted" type="button" class="secondary" :disabled="busy" @click="commentAction(item, true)">답변 채택</button>
+        <p v-if="detailError" class="os-alert" role="alert">
+          <OsIcon name="info" :size="15"/>
+          <span>{{ detailError }}</span>
+        </p>
+        <div v-else-if="!detail" class="os-well os-empty" role="status">
+          <OsPixelSprites kind="bubble" mood="dots" :size="40"/>
+          <p>게시글을 불러오는 중이에요.</p>
+        </div>
+        <article v-else class="cm-detail">
+          <div class="os-panel cm-article">
+            <header class="cm-article__head">
+              <div class="cm-article__meta">
+                <span class="os-badge" :class="boardBadge[detail.post.boardType] || 'os-badge--blue'">
+                  {{ boards[detail.post.boardType] }}
+                </span>
+                <span class="os-meta">
+                  {{ detail.post.nickname }} · <span class="os-mono">{{ formatDate(detail.post.createdAt) }}</span> · 조회 <span class="os-mono">{{ detail.post.viewCount }}</span>
+                </span>
+              </div>
+              <h2 class="cm-article__title">{{ detail.post.title }}</h2>
+            </header>
+
+            <div class="cm-article__body">
+              <p class="community-content">{{ detail.post.content }}</p>
+              <div v-if="detail.imageUrls.filter(webUrl).length" class="cm-gallery">
+                <figure v-for="(url, index) in detail.imageUrls.filter(webUrl)" :key="index" class="os-well cm-gallery__item">
+                  <img class="community-attachment" :src="url" alt="" loading="lazy">
+                </figure>
               </div>
             </div>
-            <div v-if="comments?.totalPages > 1" class="actions">
-              <button type="button" class="secondary" :disabled="!commentPage" @click="commentPage--">이전 댓글</button>
-              <button type="button" class="secondary" :disabled="!comments.hasNext" @click="commentPage++">다음 댓글</button>
+
+            <footer class="cm-article__foot">
+              <div class="cm-actions">
+                <RouterLink
+                  v-if="detail.post.planId"
+                  class="os-btn os-btn--sm"
+                  :to="{ path: '/trips', query: { planId: detail.post.planId } }"
+                >
+                  <OsIcon name="calendar" :size="13"/>
+                  <span>첨부 일정 보기</span>
+                </RouterLink>
+                <button
+                  v-if="detail.post.islandId"
+                  type="button"
+                  class="os-btn os-btn--sm"
+                  :aria-expanded="Boolean(sharedIsland)"
+                  @click="showIsland(detail.post.islandId)"
+                >
+                  <OsIcon name="map" :size="13"/>
+                  <span>첨부 여행섬 보기</span>
+                </button>
+                <button
+                  type="button"
+                  class="os-btn os-btn--sm"
+                  :aria-pressed="detail.likes.liked"
+                  :disabled="busy"
+                  @click="like"
+                >
+                  <OsIcon name="heart" :size="13"/>
+                  <span>좋아요 {{ detail.likes.likeCount }}</span>
+                </button>
+                <template v-if="isAuthor">
+                  <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="editPost">
+                    <OsIcon name="edit" :size="13"/>
+                    <span>수정</span>
+                  </button>
+                  <button type="button" class="os-btn os-btn--sm os-btn--danger" :disabled="busy" @click="deletePost">
+                    <OsIcon name="trash" :size="13"/>
+                    <span>삭제</span>
+                  </button>
+                </template>
+              </div>
+            </footer>
+          </div>
+
+          <fieldset v-if="sharedIsland" class="os-group cm-island">
+            <legend>첨부 여행섬</legend>
+            <h3>{{ sharedIsland.name }}</h3>
+            <p v-if="sharedIsland.description" class="os-muted">{{ sharedIsland.description }}</p>
+            <ul v-if="sharedIsland.placements.length" class="cm-island__tags">
+              <li v-for="item in sharedIsland.placements" :key="item.placementId" class="os-badge os-badge--blue">
+                {{ item.name }}
+              </li>
+            </ul>
+          </fieldset>
+
+          <section class="os-panel cm-comments" aria-label="댓글">
+            <div class="cm-comments__head">
+              <OsIcon name="community" :size="20"/>
+              <h3>{{ detail.post.boardType === 'QNA' ? '답변' : '댓글' }}</h3>
+              <span v-if="comments" class="os-badge os-mono">{{ comments.content.length }}</span>
             </div>
-            <form v-if="auth.member" class="stack" @submit.prevent="saveComment">
-              <label class="field">{{ editingComment ? '댓글 수정' : replyTo ? replyTo.nickname + '님에게 답글' : '댓글 작성' }}
-                <textarea v-model="commentText" required maxlength="2000" :readonly="busy"></textarea>
-              </label>
-              <div class="actions"><button class="primary" :disabled="busy || !commentText.trim()">저장</button><button v-if="editingComment || replyTo" type="button" class="secondary" :disabled="busy" @click="resetComment">취소</button></div>
-            </form>
-            <button v-else type="button" class="secondary" @click="login()">로그인하고 댓글 쓰기</button>
+
+            <div class="cm-comments__body">
+              <p v-if="commentsError" class="os-alert" role="alert">{{ commentsError }}</p>
+              <div v-else-if="!comments" class="os-empty cm-empty--compact" role="status">
+                <OsPixelSprites kind="bubble" mood="dots" :size="36"/>
+                <p>댓글을 불러오는 중이에요.</p>
+              </div>
+              <div v-else-if="!comments.content.length" class="os-well os-empty cm-empty--compact">
+                <OsPixelSprites kind="ghost" :size="44"/>
+                <p>아직 댓글이 없어요.</p>
+              </div>
+
+              <div v-else class="cm-comment-list">
+                <div
+                  v-for="item in comments.content"
+                  :key="item.commentId"
+                  class="os-well cm-comment"
+                  :class="{ 'community-reply': item.parentCommentId, 'is-accepted': item.accepted }"
+                >
+                  <div class="cm-comment__meta">
+                    <span v-if="item.parentCommentId" class="os-badge">답글</span>
+                    <strong class="cm-comment__author">{{ item.nickname }}</strong>
+                    <span class="os-meta os-mono">{{ formatDate(item.createdAt) }}</span>
+                    <strong v-if="item.accepted" class="os-badge os-badge--lime">채택된 답변</strong>
+                  </div>
+                  <p class="community-content">{{ item.content }}</p>
+                  <div v-if="auth.member" class="cm-actions">
+                    <button
+                      v-if="!item.parentCommentId"
+                      type="button"
+                      class="os-btn os-btn--sm"
+                      :disabled="busy"
+                      @click="resetComment(); replyTo = item"
+                    >
+                      답글
+                    </button>
+                    <button
+                      v-if="auth.member.memberId === item.memberId"
+                      type="button"
+                      class="os-btn os-btn--sm"
+                      :disabled="busy"
+                      @click="resetComment(); editingComment = item.commentId; commentText = item.content"
+                    >
+                      수정
+                    </button>
+                    <button
+                      v-if="admin || auth.member.memberId === item.memberId"
+                      type="button"
+                      class="os-btn os-btn--sm os-btn--danger"
+                      :disabled="busy"
+                      @click="commentAction(item)"
+                    >
+                      삭제
+                    </button>
+                    <button
+                      v-if="isAuthor && detail.post.boardType === 'QNA' && !item.parentCommentId && !item.accepted"
+                      type="button"
+                      class="os-btn os-btn--sm os-btn--lime"
+                      :disabled="busy"
+                      @click="commentAction(item, true)"
+                    >
+                      <OsIcon name="check" :size="12"/>
+                      <span>답변 채택</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="comments?.totalPages > 1" class="cm-pagination">
+                <button type="button" class="os-btn os-btn--sm" :disabled="!commentPage" @click="commentPage--">이전 댓글</button>
+                <span class="os-badge os-mono">{{ commentPage + 1 }} / {{ comments.totalPages }}</span>
+                <button type="button" class="os-btn os-btn--sm" :disabled="!comments.hasNext" @click="commentPage++">다음 댓글</button>
+              </div>
+
+              <form v-if="auth.member" class="os-group cm-comment-form" @submit.prevent="saveComment">
+                <label class="os-field">
+                  <span>{{ editingComment ? '댓글 수정' : replyTo ? replyTo.nickname + '님에게 답글' : '댓글 작성' }}</span>
+                  <textarea v-model="commentText" class="os-textarea" required maxlength="2000" rows="3" :readonly="busy"></textarea>
+                </label>
+                <div class="cm-actions">
+                  <button class="os-btn os-btn--primary os-btn--sm" :disabled="busy || !commentText.trim()">
+                    <OsIcon name="send" :size="13"/>
+                    <span>저장</span>
+                  </button>
+                  <button v-if="editingComment || replyTo" type="button" class="os-btn os-btn--sm" :disabled="busy" @click="resetComment">
+                    취소
+                  </button>
+                </div>
+              </form>
+              <div v-else class="cm-login-prompt">
+                <button type="button" class="os-btn os-btn--primary os-btn--sm" @click="login()">
+                  <OsIcon name="user" :size="13"/>
+                  <span>로그인하고 댓글 쓰기</span>
+                </button>
+              </div>
+            </div>
           </section>
         </article>
       </template>
+
+      <!-- List View -->
       <template v-else>
-        <template v-if="!moderation">
-          <nav class="remaining-tabs community-filter-bar" aria-label="게시글 분류">
-            <button type="button" :aria-pressed="!board" @click="board = ''">전체</button>
-            <button v-for="(label, key) in boards" :key="key" type="button" :aria-pressed="board === key" @click="board = key">{{ label }}</button>
-          </nav>
-          <form class="actions" role="search" @submit.prevent="search = keyword.trim()">
-            <input v-model="keyword" type="search" maxlength="100" aria-label="게시글 검색어" placeholder="제목 또는 내용 검색">
-            <button type="submit" class="secondary">검색</button>
-          </form>
-        </template>
-        <p v-if="loading" role="status">게시글을 불러오는 중이에요.</p>
-        <p v-else-if="listError" role="alert">{{ listError }} <button type="button" @click="refreshList++">다시 시도</button></p>
-        <p v-else-if="!list?.content.length">게시글이 없어요.</p>
-        <article v-for="item in list?.content" :key="item.postId" class="panel stack">
-          <button v-if="item.status !== 'HIDDEN'" type="button" class="console-dispatch" @click="openPost(item.postId)">
-            <span><strong>{{ item.title }}</strong><small>{{ boards[item.boardType] }} · {{ item.nickname || formatDate(item.createdAt) }}</small></span>
-          </button>
-          <strong v-else>{{ item.title }} · 숨김</strong>
-          <div v-if="moderation" class="actions" aria-label="게시글 관리">
-            <button type="button" class="secondary" :disabled="busy" @click="changeVisibility(item)">{{ item.status === 'HIDDEN' ? '다시 공개' : '숨기기' }}</button>
+        <div class="os-panel cm-banner">
+          <div class="cm-banner__copy">
+            <span class="os-kicker">TRIPBIT BBS // COMMUNITY</span>
+            <h1>커뮤니티</h1>
+            <p class="os-meta">여행 후기와 코스를 나누고 궁금한 점을 물어보세요.</p>
           </div>
-        </article>
-        <nav v-if="list?.totalPages > 1" class="actions" aria-label="게시글 페이지">
-          <button type="button" class="secondary" :disabled="!page" @click="page--">이전</button><span>{{ page + 1 }} / {{ list.totalPages }}</span>
-          <button type="button" class="secondary" :disabled="!list.hasNext" @click="page++">다음</button>
+          <img class="cm-banner__van" :src="van" width="160" height="106" alt="">
+        </div>
+
+        <form v-if="!moderation" class="cm-search-bar" role="search" @submit.prevent="search = keyword.trim()">
+          <div class="os-search cm-search-input">
+            <OsIcon name="search" :size="15"/>
+            <input
+              v-model="keyword"
+              class="os-input"
+              type="search"
+              maxlength="100"
+              aria-label="게시글 검색어"
+              placeholder="제목 또는 내용 검색"
+            >
+          </div>
+          <button type="submit" class="os-btn os-btn--primary">검색</button>
+        </form>
+
+        <p v-else class="os-alert os-alert--info" role="status">
+          <OsIcon name="lock" :size="15"/>
+          <span>관리자 모드 · 게시글 공개 상태를 전환할 수 있어요.</span>
+        </p>
+
+        <div v-if="loading" class="os-well os-empty" role="status">
+          <OsPixelSprites kind="bubble" mood="dots" :size="40"/>
+          <p>게시글을 불러오는 중이에요.</p>
+        </div>
+
+        <div v-else-if="listError" class="os-alert" role="alert">
+          <OsIcon name="info" :size="15"/>
+          <span class="cm-error-text">{{ listError }}</span>
+          <button type="button" class="os-btn os-btn--sm" @click="refreshList++">다시 시도</button>
+        </div>
+
+        <div v-else-if="!list?.content.length" class="os-well os-empty">
+          <OsPixelSprites kind="ghost" :size="44"/>
+          <p>게시글이 없어요.</p>
+        </div>
+
+        <div v-else class="os-well cm-list-well">
+          <article v-for="item in list.content" :key="item.postId" class="cm-post-entry">
+            <button
+              v-if="item.status !== 'HIDDEN'"
+              type="button"
+              class="os-row console-dispatch"
+              @click="openPost(item.postId)"
+            >
+              <span class="os-badge" :class="boardBadge[item.boardType] || 'os-badge--blue'">
+                {{ boards[item.boardType] }}
+              </span>
+              <span class="cm-dispatch-body">
+                <strong class="cm-dispatch-title">{{ item.title }}</strong>
+                <small class="os-meta">{{ boards[item.boardType] }} · {{ item.nickname || formatDate(item.createdAt) }}</small>
+              </span>
+              <OsIcon name="chevron" :size="14" class="cm-dispatch-arrow"/>
+            </button>
+            <div v-else class="os-row cm-hidden-row">
+              <span class="os-badge os-badge--coral">숨김</span>
+              <strong>{{ item.title }} · 숨김</strong>
+            </div>
+
+            <div v-if="moderation" class="cm-mod-actions" aria-label="게시글 관리">
+              <button
+                type="button"
+                class="os-btn os-btn--sm"
+                :class="item.status === 'HIDDEN' ? 'os-btn--lime' : 'os-btn--danger'"
+                :disabled="busy"
+                @click="changeVisibility(item)"
+              >
+                {{ item.status === 'HIDDEN' ? '다시 공개' : '숨기기' }}
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <nav v-if="list?.totalPages > 1" class="cm-pagination" aria-label="게시글 페이지">
+          <button type="button" class="os-btn os-btn--sm" :disabled="!page" @click="page--">
+            <OsIcon name="back" :size="12"/>
+            <span>이전</span>
+          </button>
+          <span class="os-badge os-mono">{{ page + 1 }} / {{ list.totalPages }}</span>
+          <button type="button" class="os-btn os-btn--sm" :disabled="!list.hasNext" @click="page++">
+            <span>다음</span>
+            <OsIcon name="forward" :size="12"/>
+          </button>
         </nav>
       </template>
     </section>
+
+    <footer class="os-statusbar">
+      <span>{{ moderation ? '관리자 모드' : selectedId ? `게시글 #${selectedId}` : `분류: ${board ? boards[board] : '전체'}` }}</span>
+      <span v-if="!selectedId && list" class="os-mono">{{ list.content.length }}건 표시</span>
+      <span class="os-mono">{{ auth.member ? auth.member.nickname : '게스트' }}</span>
+    </footer>
   </div>
 </template>
 
 <style scoped>
-.community-content { white-space: pre-wrap; overflow-wrap: anywhere; }
-.community-reply { margin-inline-start: 1rem; }
-.community-attachment { max-width: 100%; max-height: 28rem; object-fit: contain; }
-.console-dispatch { width: 100%; text-align: left; }
-.console-dispatch small { display: block; }
+.cm-tabs {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.cm-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(231, 243, 255, .9) 100%);
+}
+
+.cm-banner__copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cm-banner__copy h1 {
+  font-size: var(--os-text-xl);
+}
+
+.cm-banner__van {
+  width: 118px;
+  height: auto;
+  border-radius: var(--os-radius-sm);
+  flex: none;
+  object-fit: contain;
+}
+
+.cm-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cm-error-text {
+  flex: 1;
+}
+
+.cm-list-well {
+  overflow: hidden;
+}
+
+.cm-post-entry {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--os-line-soft);
+}
+
+.cm-post-entry:last-child {
+  border-bottom: 0;
+}
+
+.console-dispatch {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+
+.cm-dispatch-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cm-dispatch-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--os-text-md);
+}
+
+.cm-dispatch-arrow {
+  color: var(--os-ink-3);
+}
+
+.cm-hidden-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  color: var(--os-ink-3);
+}
+
+.cm-mod-actions {
+  padding: 0 12px 0 6px;
+  flex: none;
+}
+
+.cm-compose {
+  overflow: hidden;
+}
+
+.cm-compose__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+}
+
+.cm-compose__head h2 {
+  font-size: var(--os-text-md);
+}
+
+.cm-compose__body {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.cm-group {
+  display: grid;
+  gap: 10px;
+}
+
+.cm-details {
+  padding: 8px 12px;
+}
+
+.cm-details__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: var(--os-text-sm);
+  font-weight: 650;
+  color: var(--os-blue-700);
+}
+
+.cm-details__body {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.cm-detail {
+  display: grid;
+  gap: 14px;
+}
+
+.cm-article {
+  overflow: hidden;
+}
+
+.cm-article__head {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+}
+
+.cm-article__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cm-article__title {
+  font-size: var(--os-text-xl);
+}
+
+.cm-article__body {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.community-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+
+.cm-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.cm-gallery__item {
+  margin: 0;
+  padding: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--os-sky-25);
+}
+
+.community-attachment {
+  max-width: 100%;
+  max-height: 28rem;
+  object-fit: contain;
+  border-radius: var(--os-radius-xs);
+}
+
+.cm-article__foot {
+  padding: 10px 16px;
+  border-top: 1px solid var(--os-line-soft);
+  background: var(--os-sky-25);
+}
+
+.cm-island {
+  display: grid;
+  gap: 8px;
+}
+
+.cm-island__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.cm-comments {
+  overflow: hidden;
+}
+
+.cm-comments__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+}
+
+.cm-comments__head h3 {
+  font-size: var(--os-text-md);
+}
+
+.cm-comments__body {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.cm-comment-list {
+  display: grid;
+  gap: 8px;
+}
+
+.cm-comment {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+}
+
+.cm-comment.is-accepted {
+  border-color: var(--os-lime-border);
+  background: linear-gradient(180deg, rgba(245, 255, 184, .45) 0%, var(--os-white) 100%);
+}
+
+.community-reply {
+  margin-inline-start: 20px;
+  border-left: 3px solid var(--os-sky-300);
+}
+
+.cm-comment__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cm-comment__author {
+  font-size: var(--os-text-sm);
+}
+
+.cm-comment-form {
+  display: grid;
+  gap: 10px;
+}
+
+.cm-login-prompt {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.cm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.cm-empty--compact {
+  padding: 24px 16px;
+}
+
+@media (max-width: 560px) {
+  .cm-content {
+    padding: 12px;
+  }
+
+  .cm-banner__van {
+    display: none;
+  }
+
+  .cm-post-entry {
+    flex-wrap: wrap;
+  }
+
+  .cm-mod-actions {
+    width: 100%;
+    padding: 0 12px 10px;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .community-reply {
+    margin-inline-start: 10px;
+  }
+}
 </style>

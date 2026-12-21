@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { api } from './api'
 import { useAuth } from './stores/auth'
 import { adminLabels, adminResources } from './adminResources'
+import OsIcon from './os/OsIcon.vue'
+import OsPixelSprites from './os/OsPixelSprites.vue'
 
 const auth = useAuth()
 const resource = ref('')
@@ -27,6 +29,8 @@ const documentFile = ref(null)
 const fileInput = ref(null)
 let context = 0
 
+const badgeColumns = new Set(['role', 'status', 'boardType', 'isPublic', 'isHidden', 'indoorType', 'isActive', 'rarity', 'isPinned'])
+
 watch(resource, () => {
   context++
   page.value = 0
@@ -45,7 +49,6 @@ watch([resource, page, applied, refresh], async ([section, index, ownFilters], _
   loading.value = Boolean(section)
   if (!section) return
   try {
-    const resource = adminResources[section]
     const params = new URLSearchParams({ page: index, size: 12 })
     for (const [key, value] of Object.entries(ownFilters)) {
       if (value !== '' && value != null) params.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value)
@@ -182,86 +185,558 @@ function format(value) {
   if (typeof value === 'boolean') return value ? '예' : '아니요'
   return value
 }
+
+function badgeTone(key, value) {
+  if (value == null) return ''
+  if (key === 'isHidden') return value ? 'os-badge--coral' : 'os-badge--green'
+  if (key === 'isActive' || key === 'isPublic') return value ? 'os-badge--green' : 'os-badge--coral'
+  if (key === 'isPinned') return value ? 'os-badge--lime' : ''
+  if (value === 'ACTIVE') return 'os-badge--green'
+  if (value === 'HIDDEN' || value === 'SUSPENDED' || value === 'WITHDRAWN') return 'os-badge--coral'
+  if (value === 'ADMIN' || value === 'RARE') return 'os-badge--blue'
+  if (value === 'LEGENDARY' || value === 'EPIC') return 'os-badge--lime'
+  return 'os-badge--blue'
+}
 </script>
 
 <template>
-  <section class="panel stack" aria-label="서버 운영 도구">
-    <h2>서버 운영 도구</h2>
-    <nav class="actions" aria-label="관리 항목">
-      <button v-for="(item, key) in adminResources" :key="key" type="button" class="secondary"
-        :aria-pressed="resource === key" :disabled="busy" @click="resource = key">{{ item.label }}</button>
+  <section class="os-panel ops-console" aria-label="서버 운영 도구">
+    <header class="ops-head">
+      <div class="ops-head__left">
+        <OsIcon name="admin" :size="18" />
+        <div class="ops-head__titles">
+          <span class="os-kicker">SYSTEM OPERATIONS CONSOLE</span>
+          <h2 class="ops-title">서버 운영 도구</h2>
+        </div>
+      </div>
+      <span class="os-badge" :class="config ? 'os-badge--lime' : 'os-badge--blue'">
+        {{ config ? config.label : '모듈 선택 대기' }}
+      </span>
+    </header>
+
+    <nav class="os-tabs ops-tabs" aria-label="관리 항목">
+      <button
+        v-for="(item, key) in adminResources"
+        :key="key"
+        type="button"
+        class="os-tab ops-tab"
+        :class="{ 'is-active': resource === key }"
+        :aria-pressed="resource === key"
+        :disabled="busy"
+        @click="resource = key"
+      >{{ item.label }}</button>
     </nav>
-    <template v-if="config">
-      <h3>{{ config.label }}</h3>
-      <form v-if="config.filters?.length" class="actions" @submit.prevent="applyFilters">
-        <label v-for="item in config.filters" :key="item.key" class="field">{{ item.label }}
-          <select v-if="item.kind === 'select'" v-model="filters[item.key]">
-            <option value="">전체</option><option v-for="choice in item.choices" :key="choice" :value="choice">{{ choice }}</option>
-          </select>
-          <input v-else v-model="filters[item.key]" :type="item.kind" :min="item.min" :maxlength="item.max">
-        </label>
-        <button class="secondary" :disabled="busy">조회</button>
-      </form>
-      <p v-if="loading || busy" role="status">요청을 처리하는 중이에요.</p>
-      <p v-if="error || actionError" role="alert">{{ error || actionError }} <button v-if="error" type="button" @click="refresh++">다시 시도</button></p>
-      <p v-if="notice" role="status">{{ notice }}</p>
-      <button v-if="config.fields && !form" type="button" class="primary" :disabled="busy" @click="edit()">등록</button>
-      <form v-if="form" class="panel stack" @submit.prevent="save">
-        <h4>{{ form.id ? '수정' : '등록' }}</h4>
-        <p v-if="resource === 'reward-rules'">관광지 번호 또는 관광지 유형 번호 중 하나를 입력하세요.</p>
-        <template v-for="item in config.fields" :key="item.key">
-          <label v-if="!form.id || !item.createOnly" class="field">{{ item.label }}
-            <textarea v-if="item.kind === 'textarea'" v-model="form.values[item.key]" :maxlength="item.max" :required="item.required" :readonly="busy"></textarea>
-            <select v-else-if="item.kind === 'select'" v-model="form.values[item.key]" :disabled="busy">
+
+    <div v-if="!config" class="os-empty ops-idle">
+      <OsPixelSprites kind="ghost" :size="36" />
+      <p>위 운영 탭에서 항목을 선택하면 실시간 서버 데이터를 조회하고 제어할 수 있어요.</p>
+    </div>
+
+    <div v-else class="ops-body">
+      <div class="ops-bar">
+        <div class="ops-bar__left">
+          <h3 class="ops-section-title">{{ config.label }}</h3>
+          <span v-if="rows" class="os-badge os-badge--blue os-mono">
+            {{ rows.content.length }}건 · P{{ page + 1 }}
+          </span>
+        </div>
+        <div class="ops-actions">
+          <button
+            v-if="config.fields && !form"
+            type="button"
+            class="os-btn os-btn--primary os-btn--sm"
+            :disabled="busy"
+            @click="edit()"
+          >
+            <OsIcon name="plus" :size="13" />등록
+          </button>
+          <button type="button" class="os-btn os-btn--sm" :disabled="busy || loading" @click="refresh++">
+            <OsIcon name="refresh" :size="13" />새로고침
+          </button>
+        </div>
+      </div>
+
+      <!-- 필터 영역 -->
+      <fieldset v-if="config.filters?.length" class="os-group ops-filter-group">
+        <legend>필터 조회</legend>
+        <form class="ops-filter-form" @submit.prevent="applyFilters">
+          <label v-for="item in config.filters" :key="item.key" class="os-field ops-filter-field">
+            <span>{{ item.label }}</span>
+            <select v-if="item.kind === 'select'" v-model="filters[item.key]" class="os-select">
+              <option value="">전체</option>
               <option v-for="choice in item.choices" :key="choice" :value="choice">{{ choice }}</option>
             </select>
-            <input v-else-if="item.kind === 'number'" v-model.number="form.values[item.key]" type="number" :min="item.min" :max="item.max" :step="item.step" :required="item.required" :readonly="busy">
-            <input v-else-if="item.kind === 'checkbox'" v-model="form.values[item.key]" type="checkbox" :disabled="busy">
-            <input v-else v-model="form.values[item.key]" :maxlength="item.max" :required="item.required" :readonly="busy">
+            <input
+              v-else
+              v-model="filters[item.key]"
+              class="os-input"
+              :type="item.kind"
+              :min="item.min"
+              :maxlength="item.max"
+            >
           </label>
-        </template>
-        <div class="actions"><button class="primary" :disabled="busy">저장</button><button type="button" :disabled="busy" @click="form = null">취소</button></div>
-      </form>
-      <details v-if="resource === 'attractions'">
-        <summary>TourAPI 관광지 동기화</summary>
-        <form class="stack" @submit.prevent="syncAttractions">
-          <label class="field">시도 코드<input v-model="sync.province" pattern="[0-9]{2}" maxlength="2" required></label>
-          <label class="field">관광지 유형 번호<input v-model.number="sync.typeId" type="number" min="1"></label>
-          <label class="field">페이지<input v-model.number="sync.page" type="number" min="1" required></label>
-          <label class="field">페이지 크기<input v-model.number="sync.size" type="number" min="1" max="100" required></label>
-          <button class="secondary" :disabled="busy">한 페이지 동기화</button>
+          <button class="os-btn os-btn--sm ops-filter-btn" :disabled="busy">조회</button>
+        </form>
+      </fieldset>
+
+      <!-- 상태 피드백 -->
+      <p v-if="loading || busy" class="os-alert os-alert--info" role="status">요청을 처리하는 중이에요.</p>
+      <div v-if="error || actionError" class="os-alert ops-alert" role="alert">
+        <span class="ops-alert__text">{{ error || actionError }}</span>
+        <button v-if="error" type="button" class="os-btn os-btn--sm" @click="refresh++">다시 시도</button>
+      </div>
+      <p v-if="notice" class="os-alert os-alert--ok" role="status">{{ notice }}</p>
+
+      <!-- 등록 / 수정 폼 -->
+      <fieldset v-if="form" class="os-group ops-editor-group">
+        <legend>{{ config.label }} · {{ form.id ? '수정' : '등록' }}</legend>
+        <form class="ops-form" @submit.prevent="save">
+          <h4 class="ops-form__heading">{{ form.id ? '수정' : '등록' }}</h4>
+          <p v-if="resource === 'reward-rules'" class="os-alert os-alert--info">
+            관광지 번호 또는 관광지 유형 번호 중 하나를 입력하세요.
+          </p>
+          <div class="ops-form-grid">
+            <template v-for="item in config.fields" :key="item.key">
+              <label
+                v-if="!form.id || !item.createOnly"
+                :class="[
+                  item.kind === 'checkbox' ? 'os-check ops-check-cell' : 'os-field',
+                  item.kind === 'textarea' ? 'ops-field-full' : '',
+                ]"
+              >
+                <input
+                  v-if="item.kind === 'checkbox'"
+                  v-model="form.values[item.key]"
+                  type="checkbox"
+                  :disabled="busy"
+                >
+                <span>{{ item.label }}</span>
+                <textarea
+                  v-if="item.kind === 'textarea'"
+                  v-model="form.values[item.key]"
+                  class="os-textarea"
+                  :maxlength="item.max"
+                  :required="item.required"
+                  :readonly="busy"
+                />
+                <select
+                  v-else-if="item.kind === 'select'"
+                  v-model="form.values[item.key]"
+                  class="os-select"
+                  :disabled="busy"
+                >
+                  <option v-for="choice in item.choices" :key="choice" :value="choice">{{ choice }}</option>
+                </select>
+                <input
+                  v-else-if="item.kind === 'number'"
+                  v-model.number="form.values[item.key]"
+                  class="os-input os-mono"
+                  type="number"
+                  :min="item.min"
+                  :max="item.max"
+                  :step="item.step"
+                  :required="item.required"
+                  :readonly="busy"
+                >
+                <input
+                  v-else-if="item.kind !== 'checkbox'"
+                  v-model="form.values[item.key]"
+                  class="os-input"
+                  :maxlength="item.max"
+                  :required="item.required"
+                  :readonly="busy"
+                >
+              </label>
+            </template>
+          </div>
+          <div class="ops-actions">
+            <button class="os-btn os-btn--primary os-btn--sm" :disabled="busy">저장</button>
+            <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="form = null">취소</button>
+          </div>
+        </form>
+      </fieldset>
+
+      <!-- TourAPI 동기화 -->
+      <details v-if="resource === 'attractions'" class="os-group ops-sync">
+        <summary class="ops-sync__summary">TourAPI 관광지 동기화</summary>
+        <form class="ops-sync__form" @submit.prevent="syncAttractions">
+          <div class="ops-form-grid">
+            <label class="os-field">
+              <span>시도 코드</span>
+              <input v-model="sync.province" class="os-input os-mono" pattern="[0-9]{2}" maxlength="2" placeholder="예: 39" required>
+            </label>
+            <label class="os-field">
+              <span>관광지 유형 번호</span>
+              <input v-model.number="sync.typeId" class="os-input os-mono" type="number" min="1">
+            </label>
+            <label class="os-field">
+              <span>페이지</span>
+              <input v-model.number="sync.page" class="os-input os-mono" type="number" min="1" required>
+            </label>
+            <label class="os-field">
+              <span>페이지 크기</span>
+              <input v-model.number="sync.size" class="os-input os-mono" type="number" min="1" max="100" required>
+            </label>
+          </div>
+          <div class="ops-actions">
+            <button class="os-btn os-btn--lime os-btn--sm" :disabled="busy">한 페이지 동기화</button>
+          </div>
         </form>
       </details>
-      <form v-if="resource === 'documents'" class="stack" @submit.prevent="upload">
-        <label class="field">문서 제목<input v-model="documentTitle" maxlength="150" required></label>
-        <label class="field">참고 문서 (.txt, .md)<input ref="fileInput" type="file" accept=".txt,.md" required @change="documentFile = $event.target.files[0]"></label>
-        <button class="secondary" :disabled="busy">문서 색인</button>
-      </form>
-      <form v-if="member" class="panel stack" @submit.prevent="setMemberStatus">
-        <h4>{{ member.nickname }} (#{{ member.memberId }})</h4><p>{{ member.role }} · {{ member.status }}</p>
-        <label class="field">회원 상태<select v-model="memberStatus" :disabled="busy || member.role !== 'USER' || member.status === 'WITHDRAWN'">
-          <option v-if="member.status === 'WITHDRAWN'" value="WITHDRAWN">WITHDRAWN</option>
-          <option v-for="status in ['ACTIVE', 'SUSPENDED']" :key="status" :value="status">{{ status }}</option>
-        </select></label>
-        <button class="secondary" :disabled="busy || memberStatus === member.status || member.memberId === auth.member?.memberId">상태 변경</button>
-      </form>
-      <p v-if="rows && !rows.content.length">조회된 항목이 없어요.</p>
-      <article v-for="row in rows?.content" :key="row[config.id]" class="panel stack">
-        <h4>#{{ row[config.id] }} · {{ row[config.title] }}</h4>
-        <p>{{ config.columns.map(key => adminLabels[key] + ' ' + format(row[key])).join(' · ') }}</p>
-        <div class="actions">
-          <button v-if="config.fields" type="button" class="secondary" :disabled="busy" @click="edit(row)">수정</button>
-          <button v-if="resource === 'members'" type="button" class="secondary" :disabled="busy" @click="openMember(row.memberId)">상세·상태 변경</button>
-          <button v-if="resource === 'posts'" type="button" class="secondary" :disabled="busy" @click="patchRow(row, 'status', { status: row.status === 'HIDDEN' ? 'ACTIVE' : 'HIDDEN' })">{{ row.status === 'HIDDEN' ? '다시 공개' : '숨기기' }}</button>
-          <button v-if="resource === 'hot-places'" type="button" class="secondary" :disabled="busy" @click="patchRow(row, 'hidden', { hidden: !row.isHidden })">{{ row.isHidden ? '숨김 해제' : '숨기기' }}</button>
-          <button v-if="resource === 'attractions'" type="button" class="secondary" :disabled="busy" @click="patchRow(row, 'active', { status: row.isActive ? 'INACTIVE' : 'ACTIVE' })">{{ row.isActive ? '비활성화' : '활성화' }}</button>
-          <button v-if="['comments', 'notices', 'documents'].includes(resource)" type="button" class="secondary" :disabled="busy" @click="remove(row)">삭제</button>
-        </div>
-      </article>
-      <nav v-if="page || rows?.hasNext" class="actions" aria-label="관리 목록 페이지">
-        <button type="button" class="secondary" :disabled="!page || busy" @click="page--">이전</button>
-        <button type="button" class="secondary" :disabled="!rows?.hasNext || busy" @click="page++">다음</button>
+
+      <!-- AI RAG 문서 색인 -->
+      <fieldset v-if="resource === 'documents'" class="os-group">
+        <legend>AI 참고 문서 색인</legend>
+        <form class="ops-form" @submit.prevent="upload">
+          <div class="ops-form-grid">
+            <label class="os-field">
+              <span>문서 제목</span>
+              <input v-model="documentTitle" class="os-input" maxlength="150" required>
+            </label>
+            <label class="os-field">
+              <span>참고 문서 (.txt, .md)</span>
+              <input ref="fileInput" class="os-input" type="file" accept=".txt,.md" required @change="documentFile = $event.target.files[0]">
+            </label>
+          </div>
+          <div class="ops-actions">
+            <button class="os-btn os-btn--lime os-btn--sm" :disabled="busy">문서 색인</button>
+          </div>
+        </form>
+      </fieldset>
+
+      <!-- 회원 상세 및 상태 제어 -->
+      <fieldset v-if="member" class="os-group ops-member-group">
+        <legend>회원 상세 · 상태 제어</legend>
+        <form class="ops-form" @submit.prevent="setMemberStatus">
+          <div class="ops-member-head">
+            <h4>{{ member.nickname }} <span class="os-mono os-meta">(#{{ member.memberId }})</span></h4>
+            <div class="ops-actions">
+              <span class="os-badge" :class="badgeTone('role', member.role)">{{ member.role }}</span>
+              <span class="os-badge" :class="badgeTone('status', member.status)">{{ member.status }}</span>
+            </div>
+          </div>
+          <div class="ops-member-controls">
+            <label class="os-field ops-member-select">
+              <span>회원 상태</span>
+              <select
+                v-model="memberStatus"
+                class="os-select"
+                :disabled="busy || member.role !== 'USER' || member.status === 'WITHDRAWN'"
+              >
+                <option v-if="member.status === 'WITHDRAWN'" value="WITHDRAWN">WITHDRAWN</option>
+                <option v-for="status in ['ACTIVE', 'SUSPENDED']" :key="status" :value="status">{{ status }}</option>
+              </select>
+            </label>
+            <button
+              class="os-btn os-btn--primary os-btn--sm"
+              :disabled="busy || memberStatus === member.status || member.memberId === auth.member?.memberId"
+            >상태 변경</button>
+          </div>
+        </form>
+      </fieldset>
+
+      <!-- 데이터 테이블 / 빈 상태 -->
+      <div v-if="rows && !rows.content.length" class="os-well os-empty ops-empty">
+        <OsPixelSprites kind="ghost" :size="36" />
+        <p>조회된 항목이 없어요.</p>
+      </div>
+
+      <div v-else-if="rows?.content?.length" class="os-well ops-table-wrap">
+        <table class="os-table ops-table">
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">항목</th>
+              <th v-for="key in config.columns" :key="key" scope="col">{{ adminLabels[key] }}</th>
+              <th scope="col">작업</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows.content" :key="row[config.id]">
+              <td class="os-mono os-meta">#{{ row[config.id] }}</td>
+              <td class="ops-cell-title">{{ row[config.title] ?? '—' }}</td>
+              <td v-for="key in config.columns" :key="key">
+                <span v-if="badgeColumns.has(key)" class="os-badge" :class="badgeTone(key, row[key])">
+                  {{ format(row[key]) }}
+                </span>
+                <span v-else class="os-mono">{{ format(row[key]) }}</span>
+              </td>
+              <td>
+                <div class="ops-row-actions">
+                  <button v-if="config.fields" type="button" class="os-btn os-btn--sm" :disabled="busy" @click="edit(row)">수정</button>
+                  <button v-if="resource === 'members'" type="button" class="os-btn os-btn--sm" :disabled="busy" @click="openMember(row.memberId)">상세·상태 변경</button>
+                  <button
+                    v-if="resource === 'posts'"
+                    type="button"
+                    class="os-btn os-btn--sm"
+                    :class="row.status === 'HIDDEN' ? '' : 'os-btn--danger'"
+                    :disabled="busy"
+                    @click="patchRow(row, 'status', { status: row.status === 'HIDDEN' ? 'ACTIVE' : 'HIDDEN' })"
+                  >{{ row.status === 'HIDDEN' ? '다시 공개' : '숨기기' }}</button>
+                  <button
+                    v-if="resource === 'hot-places'"
+                    type="button"
+                    class="os-btn os-btn--sm"
+                    :class="row.isHidden ? '' : 'os-btn--danger'"
+                    :disabled="busy"
+                    @click="patchRow(row, 'hidden', { hidden: !row.isHidden })"
+                  >{{ row.isHidden ? '숨김 해제' : '숨기기' }}</button>
+                  <button
+                    v-if="resource === 'attractions'"
+                    type="button"
+                    class="os-btn os-btn--sm"
+                    :class="row.isActive ? 'os-btn--danger' : ''"
+                    :disabled="busy"
+                    @click="patchRow(row, 'active', { status: row.isActive ? 'INACTIVE' : 'ACTIVE' })"
+                  >{{ row.isActive ? '비활성화' : '활성화' }}</button>
+                  <button
+                    v-if="['comments', 'notices', 'documents'].includes(resource)"
+                    type="button"
+                    class="os-btn os-btn--sm os-btn--danger"
+                    :disabled="busy"
+                    @click="remove(row)"
+                  >삭제</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 페이지네이션 -->
+      <nav v-if="page || rows?.hasNext" class="ops-pager" aria-label="관리 목록 페이지">
+        <button type="button" class="os-btn os-btn--sm" :disabled="!page || busy" @click="page--">이전</button>
+        <span class="os-meta os-mono">{{ page + 1 }} 페이지</span>
+        <button type="button" class="os-btn os-btn--sm" :disabled="!rows?.hasNext || busy" @click="page++">다음</button>
       </nav>
-    </template>
+    </div>
   </section>
 </template>
+
+<style scoped>
+.ops-console {
+  overflow: hidden;
+}
+
+.ops-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--os-s3);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: linear-gradient(180deg, rgba(246, 251, 255, .98), rgba(226, 240, 255, .92));
+  flex-wrap: wrap;
+}
+
+.ops-head__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ops-head__titles {
+  display: grid;
+  gap: 1px;
+}
+
+.ops-title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+.ops-tabs {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 6px;
+}
+
+.ops-tab {
+  min-height: 29px;
+  padding: 0 11px;
+  font-size: var(--os-text-xs);
+}
+
+.ops-idle {
+  padding: 28px 16px;
+}
+
+.ops-body {
+  display: grid;
+  gap: var(--os-s3);
+  padding: 14px;
+  background: var(--os-white);
+}
+
+.ops-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+
+.ops-bar__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ops-section-title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+.ops-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ops-filter-group {
+  background: var(--os-sky-25);
+}
+
+.ops-filter-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+
+.ops-filter-field {
+  flex: 1 1 150px;
+  min-width: 130px;
+}
+
+.ops-filter-btn {
+  min-height: 34px;
+}
+
+.ops-alert {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ops-alert__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ops-editor-group {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(238, 247, 255, .94));
+}
+
+.ops-form {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.ops-form__heading {
+  font-size: var(--os-text-sm);
+  color: var(--os-blue-700);
+}
+
+.ops-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--os-s2) var(--os-s3);
+}
+
+.ops-field-full {
+  grid-column: 1 / -1;
+}
+
+.ops-check-cell {
+  align-self: end;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--os-line-soft);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+}
+
+.ops-sync__summary {
+  cursor: pointer;
+  font-size: var(--os-text-sm);
+  font-weight: 700;
+  color: var(--os-blue-700);
+}
+
+.ops-sync__form {
+  display: grid;
+  gap: var(--os-s3);
+  margin-top: var(--os-s3);
+}
+
+.ops-member-group {
+  background: var(--os-sky-25);
+}
+
+.ops-member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ops-member-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+
+.ops-member-select {
+  flex: 0 1 220px;
+  min-width: 160px;
+}
+
+.ops-empty {
+  padding: 26px 16px;
+}
+
+.ops-table-wrap {
+  overflow-x: auto;
+}
+
+.ops-table {
+  min-width: 540px;
+}
+
+.ops-cell-title {
+  font-weight: 600;
+  max-width: 280px;
+  word-break: break-word;
+}
+
+.ops-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ops-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--os-s3);
+}
+
+@media (max-width: 600px) {
+  .ops-body {
+    padding: 10px;
+  }
+
+  .ops-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops-filter-field {
+    flex: 1 1 100%;
+  }
+}
+</style>
