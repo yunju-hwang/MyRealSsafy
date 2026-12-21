@@ -3,14 +3,15 @@ const base = (import.meta.env.VITE_API_BASE_URL || defaultBase).replace(/\/$/, '
 
 export async function api(path, { method = 'GET', body, token } = {}) {
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const multipart = body instanceof FormData
+  if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
   let response
   try {
     response = await fetch(base + path, {
       method, headers, credentials: 'include',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || multipart ? body : JSON.stringify(body),
     })
   } catch {
     throw new Error('서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.')

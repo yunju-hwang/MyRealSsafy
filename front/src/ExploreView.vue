@@ -1,14 +1,19 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { api } from './api'
 import TravelMap from './TravelMap.vue'
+import AttractionDiscovery from './AttractionDiscovery.vue'
+import { useAuth } from './stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuth()
 const keyword = ref(String(route.query.keyword || ''))
 const region = ref('')
 const type = ref('')
+const sort = ref('')
 const selectedId = ref('')
 const carouselIndex = ref(0)
 const viewMode = ref('list')
@@ -25,6 +30,8 @@ const filterError = ref('')
 const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
+const bookmarkBusy = ref(false)
+const bookmarkError = ref('')
 const linkedId = computed(() => {
   const id = route.query.attractionId
   return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : ''
@@ -34,6 +41,12 @@ const hasFilters = computed(() => Boolean(keyword.value.trim() || region.value |
 const provinces = computed(() => regions.value.filter(item => item.parentRegionId == null))
 const provinceNames = computed(() => new Map(provinces.value.map(item => [item.regionId, item.regionName])))
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
+const order = computed(() => {
+  if (sort.value) return sort.value
+  const selected = regions.value.find(item => String(item.regionId) === String(region.value))
+  const province = provinces.value.find(item => item.regionId === selected?.parentRegionId) || selected
+  return province?.regionCode === '26' ? 'popularity,desc' : 'name,asc'
+})
 
 async function loadFilters() {
   filterError.value = ''
@@ -50,8 +63,8 @@ async function loadFilters() {
 }
 onMounted(loadFilters)
 
-watch([keyword, region, type], () => { page.value = 0 }, { flush: 'sync' })
-watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPage], _, onCleanup) => {
+watch([keyword, region, type, order], () => { page.value = 0 }, { flush: 'sync' })
+watch([keyword, region, type, page, retry, order], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
   let active = true
   loading.value = true
   searchError.value = ''
@@ -61,6 +74,7 @@ watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPa
     if (query.trim()) params.set('keyword', query.trim())
     if (regionId) params.set('regionId', regionId)
     if (typeId) params.set('typeId', typeId)
+    if (sortOrder !== 'name,asc') params.set('sort', sortOrder)
     try {
       const data = await api('/attractions?' + params)
       if (!active) return
@@ -78,15 +92,16 @@ watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPa
   onCleanup(() => { active = false; clearTimeout(timer) })
 }, { immediate: true })
 
-watch(() => linkedId.value || selectedId.value, async (id, _, onCleanup) => {
+watch([() => linkedId.value || selectedId.value, () => auth.member?.memberId], async ([id, memberId], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   detail.value = null
   detailError.value = ''
+  bookmarkError.value = ''
   detailLoading.value = Boolean(id)
   if (!id) return
   try {
-    const data = await api('/attractions/' + id)
+    const data = await (memberId == null ? api('/attractions/' + id) : auth.request('/attractions/' + id))
     if (active) detail.value = data
   } catch (error) {
     if (active) detailError.value = error.message
@@ -94,6 +109,22 @@ watch(() => linkedId.value || selectedId.value, async (id, _, onCleanup) => {
     if (active) detailLoading.value = false
   }
 }, { immediate: true })
+
+async function toggleBookmark() {
+  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
+  const current = detail.value
+  if (!current || bookmarkBusy.value) return
+  bookmarkBusy.value = true
+  bookmarkError.value = ''
+  try {
+    await auth.request(`/attractions/${current.attractionId}/bookmark`, { method: current.bookmarked ? 'DELETE' : 'POST' })
+    if (detail.value === current) detail.value = { ...current, bookmarked: !current.bookmarked }
+  } catch (error) {
+    if (detail.value === current) bookmarkError.value = error.message
+  } finally {
+    bookmarkBusy.value = false
+  }
+}
 
 const mapStops = computed(() => {
   const places = results.value.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
@@ -148,6 +179,7 @@ function reset() {
   keyword.value = ''
   region.value = ''
   type.value = ''
+  sort.value = ''
   selectedId.value = ''
 }
 </script>
@@ -162,6 +194,10 @@ function reset() {
         <button type="button" :aria-pressed="viewMode === 'cards'" @click="viewMode = 'cards'">카드 보기</button>
       </div>
     </div>
+    <div class="actions">
+      <RouterLink class="secondary" to="/hot-places">핫플레이스</RouterLink>
+      <RouterLink class="secondary" to="/tourism-updates">공지·관광 소식</RouterLink>
+    </div>
     <section v-if="linkedId" class="panel stack" aria-labelledby="linked-attraction-title">
       <h2 id="linked-attraction-title">{{ detail?.name || '관광지 상세' }}</h2>
       <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
@@ -170,6 +206,9 @@ function reset() {
         <p v-if="detail.address">{{ detail.address }}</p>
         <p v-if="detail.description">{{ detail.description }}</p>
         <p v-if="detail.telephone">{{ detail.telephone }}</p>
+        <RouterLink class="primary" :to="{ path: '/records', query: { attractionId: detail.attractionId, tab: 'visits' }, hash: '#visit-check' }">방문 인증</RouterLink>
+        <button type="button" class="secondary" :disabled="bookmarkBusy" :aria-pressed="Boolean(detail.bookmarked)" @click="toggleBookmark">{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</button>
+        <p v-if="bookmarkError" role="alert">{{ bookmarkError }}</p>
       </template>
       <RouterLink :to="{ path: '/explore', query: { ...route.query, attractionId: undefined } }">상세 닫기</RouterLink>
     </section>
@@ -177,12 +216,15 @@ function reset() {
       <label class="field explore-keyword">키워드<input v-model="keyword" type="search" maxlength="100" placeholder="관광지 이름 또는 지역"></label>
       <label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="item in regions" :key="item.regionId" :value="item.regionId">{{ [provinceNames.get(item.parentRegionId), item.regionName].filter(Boolean).join(' · ') }}</option></select></label>
       <label class="field">관광지 유형<select v-model="type"><option value="">전체</option><option v-for="item in types" :key="item.typeId" :value="item.typeId">{{ item.typeName }}</option></select></label>
+      <label class="field">정렬<select v-model="sort"><option value="">기본 (부산 선택 시 중심 관광지 우선)</option>
+        <option value="popularity,desc">중심 관광지 우선</option><option value="name,asc">이름순</option></select></label>
       <button v-if="hasFilters" type="button" class="explore-reset" @click="reset">필터 초기화</button>
       <div class="explore-quick-regions" role="group" aria-label="지역 빠른 선택">
         <button type="button" class="tp-chip" :aria-pressed="region === ''" @click="region = ''">전체 지역</button>
         <button v-for="item in provinces" :key="item.regionId" type="button" class="tp-chip" :aria-pressed="region === item.regionId" @click="region = region === item.regionId ? '' : item.regionId">{{ item.regionName }}</button>
       </div>
     </form>
+    <AttractionDiscovery :region-id="region" :type-id="type"/>
 
     <p v-if="filterError" role="status">{{ filterError }} <button type="button" @click="loadFilters">필터 다시 불러오기</button></p>
     <p v-if="loading" class="explore-empty" role="status">관광지를 불러오는 중이에요.</p>
@@ -222,6 +264,7 @@ function reset() {
         <template v-if="!linkedId">
           <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
           <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+          <RouterLink v-else-if="detail" :to="{ path: '/explore', query: { ...route.query, attractionId: detail.attractionId } }">관광지 상세 보기 →</RouterLink>
         </template>
       </section>
     </div>

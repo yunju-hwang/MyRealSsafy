@@ -58,11 +58,14 @@ describe('My Real SSAFY', () => {
     expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 항로 설계소')
     await router.push('/desktop')
     expect(app.findAll('.desktop-folder').map(folder => [folder.text(), folder.attributes('href')])).toEqual([
-      ['내 여행', '/trips?view=folders'],
+      ['내 여행', '/trips?server=1'],
       ['여행 기록', '/records'],
       ['수집한 랜드마크', '/collection'],
     ])
-    await app.get('.desktop-folder[href="/trips?view=folders"]').trigger('click')
+    await app.get('.desktop-folder[href="/trips?server=1"]').trigger('click')
+    await flushPromises()
+    expect(app.text()).toContain('로그인하고 일정 보기')
+    await app.get('a[href="/trips?view=folders"]').trigger('click')
     await flushPromises()
     expect(app.get('.journey-folder-toggle').attributes('aria-expanded')).toBe('true')
     expect(app.findAll('.journey-subfolders .journey-subfolder')).toHaveLength(4)
@@ -130,6 +133,10 @@ describe('My Real SSAFY', () => {
       if (url.includes('/posts?')) return response({ content: [{ postId: 12, title: '부산 여행', boardType: 'QNA', nickname: '새싹' }], totalPages: 1 })
       if (url.endsWith('/posts/12')) return response({ post: { postId: 12, memberId: 7, title: '부산 여행', content: '여행 질문', boardType: 'QNA' }, imageUrls: [], likes: { liked: false, likeCount: 0 } })
       if (url.includes('/posts/12/comments?')) return response({ content: [], totalPages: 0 })
+      if (url.includes('/plans?page=')) return response({
+        content: [{ planId: 43, title: '서버에 저장한 부산 여행', startDate: '2027-01-01', endDate: '2027-01-02' }],
+        hasNext: false,
+      })
       throw new Error('Unexpected API request')
     })
     vi.stubGlobal('fetch', send)
@@ -155,6 +162,13 @@ describe('My Real SSAFY', () => {
     await app.get('.console-dispatch').trigger('click')
     expect(app.find('.tripbit-admin-link').exists()).toBe(false)
     expect(app.find('[aria-label="게시글 관리"]').exists()).toBe(false)
+    await router.push('/desktop')
+    await app.get('.desktop-folder[href="/trips?server=1"]').trigger('click')
+    await flushPromises()
+    expect(app.get('a[href="/trips?planId=43"]').text()).toBe('서버에 저장한 부산 여행')
+    expect(send).toHaveBeenCalledWith(expect.stringMatching(/\/plans\?page=0$/), expect.objectContaining({
+      headers: { Authorization: 'Bearer test-access' },
+    }))
     app.unmount()
   })
 

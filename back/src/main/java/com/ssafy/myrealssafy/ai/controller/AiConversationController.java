@@ -88,7 +88,7 @@ public class AiConversationController {
                     suggestions.revise(session.memberId(), conversationId, request.suggestionId(), request.message())));
         }
         Object reply = conversations.findOwned(session.memberId(), conversationId).conversationType() == Type.CHATBOT
-                ? chatbot.send(session.memberId(), conversationId, request.message(), Boolean.TRUE.equals(request.useDocuments()))
+                ? chatbot.send(session.memberId(), conversationId, request.message())
                 : messages.send(session.memberId(), conversationId, request.message());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("AI 메시지 처리 완료", reply));
     }

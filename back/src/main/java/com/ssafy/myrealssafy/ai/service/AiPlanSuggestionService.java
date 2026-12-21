@@ -137,7 +137,7 @@ public class AiPlanSuggestionService {
             for (long id : missingIds) {
                 var item = catalog.findDetail(id, null);
                 if (item != null && regions.contains(item.regionId())) {
-                    candidates.put(id, new Candidate(id, item.name(), item.typeId(), item.latitude(), item.longitude()));
+                    candidates.put(id, new Candidate(id, item.name(), item.typeId(), item.latitude(), item.longitude(), null));
                 }
             }
         }
@@ -206,7 +206,7 @@ public class AiPlanSuggestionService {
     }
 
     private static Candidate candidate(Recommendation item) {
-        return new Candidate(item.attractionId(), item.name(), item.typeId(), item.latitude(), item.longitude());
+        return new Candidate(item.attractionId(), item.name(), item.typeId(), item.latitude(), item.longitude(), item.hubRank());
     }
 
     @Transactional(readOnly = true)
@@ -278,6 +278,7 @@ public class AiPlanSuggestionService {
         try {
             raw = model.call(new SystemMessage("""
                     자바 서버가 제공한 후보 ID만 사용해 여행 동선을 구성한다.
+                    후보의 hubRank는 구·군 내 연계 방문 순위다. 취향과 날짜별 동선에 맞는 후보 중 낮은 hubRank의 중심 관광지를 우선 고려한다.
                     JSON 배열의 각 원소는 날짜별 방문 순서대로 정렬된 ID 배열이다. 예: [[10,20],[30]]
                     정확히 days개의 날짜를 반환하고 하루에 1~3개를 선택하며 전체에서 ID 중복을 금지한다.
                     originalOrder가 있으면 그 순서를 기준으로 요청한 관광지나 동선만 수정한다.
@@ -331,7 +332,7 @@ public class AiPlanSuggestionService {
                           LocalDate startDate, LocalDate endDate,
                           Integer travelerCount, BigDecimal budget, String transportType, List<String> preferences,
                           @Size(max = 10000) String message) {}
-    private record Candidate(long id, String name, int typeId, BigDecimal latitude, BigDecimal longitude) {}
+    private record Candidate(long id, String name, int typeId, BigDecimal latitude, BigDecimal longitude, Integer hubRank) {}
     private record ModelInput(int days, int travelers, BigDecimal budget, String transportType, List<String> preferences,
                               String message, List<List<Long>> originalOrder, List<Candidate> candidates) {}
     public record Revision(long conversationId, Type conversationType, long messageId, String role, String content,

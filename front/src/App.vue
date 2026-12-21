@@ -13,6 +13,11 @@ import DesktopView from './DesktopView.vue'
 import LandmarkCollection from './LandmarkCollection.vue'
 import TravelDemo from './TravelDemo.vue'
 import CommunityView from './CommunityView.vue'
+import TravelRecordsView from './TravelRecordsView.vue'
+import NotificationsView from './NotificationsView.vue'
+import ServerIslandView from './ServerIslandView.vue'
+import HotPlacesView from './HotPlacesView.vue'
+import TourismUpdatesView from './TourismUpdatesView.vue'
 import LandmarkObservatory from './LandmarkObservatory.vue'
 import './remaining.css'
 import PlannerView from './planner/PlannerView.vue'
@@ -156,6 +161,7 @@ function search() {
             <summary class="account" :aria-label="`${auth.member.nickname} 계정 메뉴`"><span class="site-account-avatar" aria-hidden="true">{{ auth.member.nickname.slice(0, 1) }}</span><span class="site-account-name">{{ auth.member.nickname }}</span><span aria-hidden="true">▾</span></summary>
             <div class="site-account-links">
               <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
+              <RouterLink to="/notifications" @click="closeAccount">알림</RouterLink>
               <button type="button" :disabled="loggingOut" @click="logout">{{ loggingOut ? '로그아웃 중…' : '로그아웃' }}</button>
               <p v-if="accountError" class="error" role="alert">{{ accountError }}</p>
             </div>
@@ -203,8 +209,13 @@ function search() {
       <p>주소를 확인하거나 홈에서 다시 찾아보세요.</p>
       <RouterLink to="/" class="primary">홈으로 가기</RouterLink>
     </section>
-    <LandmarkObservatory v-else-if="route.path === '/island'"/>
+    <LandmarkObservatory v-else-if="route.path === '/island' && route.query.demo === '1'"/>
+    <ServerIslandView v-else-if="route.path === '/island'"/>
     <CommunityView v-else-if="route.path === '/community'"/>
+    <TravelRecordsView v-else-if="route.path === '/records'"/>
+    <NotificationsView v-else-if="route.path === '/notifications'"/>
+    <HotPlacesView v-else-if="route.path === '/hot-places'"/>
+    <TourismUpdatesView v-else-if="route.path === '/tourism-updates'"/>
     <TravelDemo v-else :page="route.path"/>
     </div>
     </div>

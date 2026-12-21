@@ -2,6 +2,8 @@
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import TripExpenses from './TripExpenses.vue'
+import PlanManagement from './PlanManagement.vue'
 
 const route = useRoute()
 const auth = useAuth()
@@ -68,7 +70,9 @@ function decideSuggestion(approve) {
     })
     if (!active()) return
     suggestion.value = null
-    suggestions.value = { ...suggestions.value, content: suggestions.value.content.filter(item => item.suggestionId !== id) }
+    if (suggestions.value) {
+      suggestions.value = { ...suggestions.value, content: suggestions.value.content.filter(item => item.suggestionId !== id) }
+    }
     suggestionNotice.value = approve ? '변경을 승인했어요.' : '변경 제안을 거절했어요.'
     if (approve) {
       const updated = await auth.request(`/plans/${planId}`)
@@ -94,7 +98,11 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
     } else {
       if (typeof planId !== 'string' || !/^[1-9]\d*$/.test(planId)) throw new Error('일정 번호가 올바르지 않아요.')
       const result = await auth.request('/plans/' + planId)
-      if (active) plan.value = result
+      if (active) {
+        plan.value = result
+        const id = route.query.suggestionId
+        if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) await openSuggestion(id)
+      }
     }
   } catch (cause) {
     if (active) error.value = cause.message
@@ -106,16 +114,24 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
 
 <template>
   <section class="panel stack" aria-label="서버에 저장한 여행 일정">
-    <RouterLink :to="route.query.planId ? '/trips?server=1' : '/trips'">← {{ route.query.planId ? '서버 일정 목록' : '내 여행' }}</RouterLink>
+    <div class="actions">
+      <RouterLink :to="route.query.planId ? '/trips?server=1' : '/desktop'">← {{ route.query.planId ? '서버 일정 목록' : 'My desktop' }}</RouterLink>
+      <RouterLink v-if="!route.query.planId" :to="{ path: '/trips', query: { view: 'folders' } }">이 브라우저의 여행 폴더</RouterLink>
+    </div>
     <p v-if="loading" role="status">저장한 여행을 불러오는 중이에요.</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <RouterLink v-else-if="!auth.member" :to="{ path: '/login', query: { next: route.fullPath } }">로그인하고 일정 보기</RouterLink>
     <template v-else-if="plan">
       <h1>{{ plan.title }}</h1>
       <p>{{ plan.startDate }} ~ {{ plan.endDate }} · {{ plan.travelerCount }}명</p>
+      <PlanManagement :key="plan.planId" :plan="plan" @updated="plan = $event"/>
+      <TripExpenses v-if="plan.isOwner" :key="plan.planId" :plan="plan"/>
       <section v-for="day in plan.days" :key="day.dayId">
         <h2>{{ day.travelDate }}</h2>
-        <ol><li v-for="item in day.items" :key="item.itemId">{{ item.attractionName }}</li></ol>
+        <ol><li v-for="item in day.items" :key="item.itemId">
+          {{ item.attractionName }}
+          <RouterLink v-if="item.status !== 'VISITED'" :to="{ path: '/records', query: { attractionId: item.attractionId, planItemId: item.itemId, tab: 'visits' }, hash: '#visit-check' }">방문 인증</RouterLink>
+        </li></ol>
       </section>
       <section class="stack" aria-label="날씨 일정 변경 제안">
         <button type="button" :disabled="suggestionBusy" @click="loadSuggestions()">AI 날씨 변경 제안 보기</button>
@@ -148,6 +164,7 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
     </template>
     <template v-else-if="plans">
       <h1>서버에 저장한 여행</h1>
+      <PlanManagement/>
       <p v-if="!plans.content.length">저장한 여행이 없어요.</p>
       <ul v-else>
         <li v-for="item in plans.content" :key="item.planId">

@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { trackPage } from '../analytics'
 
-const pages = ['/', '/explore', '/planner', '/travel-test', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/account', '/login', '/signup', '/forgot-password', '/reset-password']
+const pages = ['/', '/explore', '/planner', '/travel-test', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/hot-places', '/tourism-updates', '/account', '/notifications', '/login', '/signup', '/forgot-password', '/reset-password']
 const emptyView = { render: () => null }
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),

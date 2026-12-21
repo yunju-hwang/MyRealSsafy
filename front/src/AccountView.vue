@@ -1,7 +1,8 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import { openAuthorization, socialProviders } from './socialAuth'
 
 const props = defineProps({ preview: Boolean })
 const previewProfile = {
@@ -11,6 +12,7 @@ const previewProfile = {
 const previewPreferences = ref([{ type: 'COMPANION', value: 'FRIENDS' }, { type: 'PLACE', value: 'SEA' }])
 const auth = useAuth()
 const router = useRouter()
+const route = useRoute()
 const profile = ref(null)
 const form = ref({})
 const busy = ref(false)
@@ -111,6 +113,24 @@ function updateSecurity() {
     await router.push('/login')
   })
 }
+
+function authorizeWithdrawal() {
+  return run(async () => {
+    const provider = profile.value?.socialProvider
+    if (!Object.hasOwn(socialProviders, provider)) throw new Error('연결된 소셜 계정을 확인하지 못했습니다.')
+    const result = await auth.request(`/auth/social/${provider}/withdrawal/authorize`, { method: 'POST' })
+    openAuthorization(result.authorizationUrl)
+  })
+}
+
+function confirmWithdrawal() {
+  if (!window.confirm('소셜 계정에서 탈퇴할까요?')) return
+  return run(async () => {
+    await auth.request('/auth/social/withdrawal', { method: 'DELETE' })
+    auth.clear()
+    await router.replace('/login')
+  })
+}
 </script>
 
 <template>
@@ -137,7 +157,7 @@ function updateSecurity() {
       <h2>계정 관리</h2>
       <div class="actions">
         <button class="secondary" :aria-pressed="panel === 'preferences'" :disabled="busy" @click="open('preferences')">여행 취향</button>
-        <button class="secondary" :aria-pressed="panel === 'password'" :disabled="busy" @click="open('password')">비밀번호 변경</button>
+        <button v-if="!profile.socialProvider" class="secondary" :aria-pressed="panel === 'password'" :disabled="busy" @click="open('password')">비밀번호 변경</button>
         <button class="secondary" :disabled="busy || preview" @click="run(() => auth.logout())">로그아웃</button>
       </div>
       <div class="console-account-danger"><button class="secondary" :aria-pressed="panel === 'withdraw'" :disabled="busy" @click="open('withdraw')">회원 탈퇴</button></div>
@@ -151,7 +171,12 @@ function updateSecurity() {
         </fieldset>
         <button class="primary" :disabled="busy">여행 취향 저장</button>
       </form>
-      <form v-if="['password', 'withdraw'].includes(panel)" class="stack" @submit.prevent="updateSecurity">
+      <div v-if="profile.socialProvider && route.query.social === 'withdraw_confirm'" class="stack">
+        <p>소셜 계정 확인을 마쳤습니다. 탈퇴를 계속할까요?</p>
+        <button type="button" class="primary" :disabled="busy || preview" @click="confirmWithdrawal">소셜 계정 탈퇴 확인</button>
+      </div>
+      <button v-else-if="profile.socialProvider && panel === 'withdraw'" type="button" class="secondary" :disabled="busy || preview" @click="authorizeWithdrawal">소셜 계정으로 본인 확인</button>
+      <form v-else-if="['password', 'withdraw'].includes(panel)" class="stack" @submit.prevent="updateSecurity">
         <label class="field">현재 비밀번호<input v-model="form.currentPassword" required type="password" maxlength="72" autocomplete="current-password"></label>
         <template v-if="panel === 'password'">
           <label class="field">새 비밀번호<input v-model="form.newPassword" required minlength="8" maxlength="72" type="password" autocomplete="new-password"></label>
