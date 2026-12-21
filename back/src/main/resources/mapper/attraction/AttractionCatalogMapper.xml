@@ -110,7 +110,20 @@
             <include refid="thumbnailColumn"/>,
             <include refid="bookmarkColumn"/>
         <include refid="searchConditions"/>
-        ORDER BY a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
+        ORDER BY
+        <if test="search.popular">
+            ((SELECT COUNT(*) FROM bookmarks AS b WHERE b.attraction_id = a.attraction_id)
+             + (SELECT COUNT(DISTINCT v.member_id) FROM visit_records AS v WHERE v.attraction_id = a.attraction_id)) DESC,
+            CASE WHEN r.region_id IN (SELECT region_id FROM regions WHERE region_code = '26' AND parent_region_id IS NULL)
+                   OR r.parent_region_id IN (SELECT region_id FROM regions WHERE region_code = '26' AND parent_region_id IS NULL)
+                 THEN CASE REPLACE(a.title, ' ', '')
+                    WHEN '해운대해수욕장' THEN 5 WHEN '광안리해수욕장' THEN 5 WHEN '감천문화마을' THEN 5
+                    WHEN '해동용궁사' THEN 5 WHEN '태종대' THEN 5 WHEN '자갈치시장' THEN 5
+                    WHEN '국립해양박물관' THEN 5 WHEN '부산박물관' THEN 5 WHEN '부산현대미술관' THEN 5
+                    WHEN '부산시립미술관' THEN 5 WHEN '부산영화체험박물관' THEN 5
+                    ELSE 0 END ELSE 0 END DESC,
+        </if>
+        a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
             a.attraction_id ASC
         LIMIT #{search.size} OFFSET #{search.offset}
     </select>

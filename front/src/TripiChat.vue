@@ -1,8 +1,10 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useAuth } from './stores/auth'
 
 const route = useRoute()
+const auth = useAuth()
 const opened = ref(false)
 const input = ref('')
 const trigger = ref(null)
@@ -10,18 +12,21 @@ const field = ref(null)
 const closeButton = ref(null)
 const log = ref(null)
 const messages = ref([])
+const pending = ref(false)
+const error = ref('')
+let conversationId
+let sessionVersion = 0
 const avatar = import.meta.env.BASE_URL + 'tripbit-robot.png'
 const suggestions = ['관광지는 어떻게 찾나요?', '여행 일정을 만들고 싶어요', '랜드마크는 어디서 보나요?']
 
-function answer(question) {
-  if (/랜드마크|여행 공간|꾸미기/.test(question)) {
-    return { text: '나의 여행 공간에서 랜드마크 보관함과 도감을 둘러보고, 스카이 스타디움에 오브젝트를 배치해 보세요.', path: '/island', label: '나의 여행 공간 열기' }
-  }
-  if (/일정|계획|플래너/.test(question)) {
-    return { text: '여행 플래너에서 취향 테스트를 시작해 보세요. 지역과 기간을 고르면 예시 일정을 만들고 저장할 수 있어요.', path: '/planner', label: '여행 플래너 열기' }
-  }
-  return { text: '관광지 탐색에서 이름이나 지역으로 검색해 보세요. 결과를 고르면 지도에도 같은 장소가 표시돼요.', path: '/explore', label: '관광지 탐색 열기' }
-}
+watch(() => auth.member?.memberId, () => {
+  sessionVersion++
+  conversationId = undefined
+  messages.value = []
+  input.value = ''
+  error.value = ''
+  pending.value = false
+}, { flush: 'sync' })
 
 function scrollLog() {
   if (log.value) log.value.scrollTop = log.value.scrollHeight
@@ -42,11 +47,37 @@ async function toggle(open) {
 
 async function send(value) {
   const question = value.trim()
-  if (!question) return
-  messages.value.push({ text: question, from: 'user' }, { ...answer(question), from: 'tripi' })
-  input.value = ''
-  await nextTick()
-  scrollLog()
+  if (!question || !auth.member || pending.value) return
+  const session = sessionVersion
+  pending.value = true
+  error.value = ''
+  input.value = question
+
+  try {
+    if (conversationId === undefined) {
+      const conversation = await auth.request('/ai/conversations', {
+        method: 'POST', body: { conversationType: 'CHATBOT' },
+      })
+      if (session !== sessionVersion) return
+      conversationId = conversation.conversationId
+    }
+    const reply = await auth.request(`/ai/conversations/${conversationId}/messages`, {
+      method: 'POST', body: { message: question },
+    })
+    if (session !== sessionVersion) return
+    messages.value.push({ text: question, from: 'user' }, {
+      text: reply.content, from: 'tripi', attractions: reply.recommendedAttractions,
+    })
+    input.value = ''
+  } catch (failure) {
+    if (session === sessionVersion) error.value = failure.message
+  } finally {
+    if (session === sessionVersion) {
+      pending.value = false
+      await nextTick()
+      scrollLog()
+    }
+  }
 }
 
 watch(() => route.path, () => { opened.value = false })
@@ -62,7 +93,7 @@ defineExpose({ open: () => toggle(true) })
     <section v-show="opened" id="tripi-panel" class="tripi-window" aria-labelledby="tripi-title" @keydown.esc.stop="toggle(false)">
       <div class="tripi-bar">
         <img class="tripi-avatar" :src="avatar" alt="">
-        <div><h2 id="tripi-title">TRIPBOT</h2><p>여행 상담 채팅 · 시연 모드</p></div>
+        <div><h2 id="tripi-title">TRIPBOT</h2><p>여행 상담 채팅</p></div>
         <button ref="closeButton" type="button" class="tripi-close" aria-label="채팅 닫기" @click="toggle(false)">×</button>
       </div>
       <div ref="log" class="tripi-log" role="log" aria-label="TRIPBOT 대화" aria-relevant="additions" tabindex="0">
@@ -71,15 +102,20 @@ defineExpose({ open: () => toggle(true) })
         </div>
         <div v-for="(message, index) in messages" :key="index" class="tripi-message" :data-from="message.from">
           <b>{{ message.from === 'user' ? '나' : 'TRIPBOT' }}</b><p>{{ message.text }}</p>
-          <RouterLink v-if="message.path" :to="message.path" class="tripi-result-link" @click="opened = false">{{ message.label }} →</RouterLink>
+          <RouterLink v-for="place in message.attractions" :key="place.attractionId"
+            class="tripi-result-link" :to="{ path: '/explore', query: { attractionId: place.attractionId } }"
+            @click="opened = false">{{ place.name }} 상세 보기 →</RouterLink>
         </div>
+        <p v-if="pending" role="status">답변을 준비하고 있어요.</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <RouterLink v-if="!auth.member" class="tripi-result-link" to="/login">로그인하고 채팅하기 →</RouterLink>
       </div>
-      <div class="tripi-suggestions" aria-label="빠른 질문">
-        <button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="send(suggestion)">{{ suggestion }}</button>
+      <div v-if="auth.member" class="tripi-suggestions" aria-label="빠른 질문">
+        <button v-for="suggestion in suggestions" :key="suggestion" type="button" :disabled="pending" @click="send(suggestion)">{{ suggestion }}</button>
       </div>
-      <form class="tripi-composer" @submit.prevent="send(input)">
-        <input ref="field" v-model="input" aria-label="TRIPBOT에게 보낼 메시지" maxlength="300" placeholder="여행에 대해 물어보세요">
-        <button class="primary" :disabled="!input.trim()">보내기</button>
+      <form v-if="auth.member" class="tripi-composer" @submit.prevent="send(input)">
+        <input ref="field" v-model="input" :readonly="pending" aria-label="TRIPBOT에게 보낼 메시지" maxlength="300" placeholder="여행에 대해 물어보세요">
+        <button class="primary" :disabled="pending || !input.trim()">보내기</button>
       </form>
     </section>
   </div>
@@ -222,6 +258,7 @@ defineExpose({ open: () => toggle(true) })
   color: var(--tb-ink);
 }
 .tripi-message p {
+  white-space: pre-line;
   color: inherit;
   font-size: 13px;
   overflow-wrap: anywhere;

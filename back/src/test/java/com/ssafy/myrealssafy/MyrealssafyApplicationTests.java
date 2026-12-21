@@ -834,7 +834,7 @@ class MyrealssafyApplicationTests {
         when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.Region(26, null, "26", "부산광역시", 1)));
         var query = new com.ssafy.myrealssafy.attraction.dto.AttractionSearch(26L, null, null,
-                com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType.INDOOR, false, 5, 0);
+                com.ssafy.myrealssafy.attraction.dto.AttractionSearch.EnvironmentType.INDOOR, false, true, 5, 0);
         when(catalogMapper.count(query)).thenReturn(1L);
         when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(
                 new com.ssafy.myrealssafy.attraction.dto.AttractionSummary(
@@ -896,14 +896,18 @@ class MyrealssafyApplicationTests {
         when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
                 eq(java.util.List.of("myrealssafy:local:ai:chatbot-rate:101")))).thenReturn(1L);
         var query = new com.ssafy.myrealssafy.attraction.dto.AttractionSearch(null, null, "해운대해수욕장", null,
-                false, 5, 0);
+                false, true, 5, 0);
         var lat = new java.math.BigDecimal("35.16");
         var lon = new java.math.BigDecimal("129.16");
         var visitAt = java.time.Instant.parse("2026-12-20T03:00:00Z");
+        var weatherQuery = new AttractionSearch(null, null, "해운대해수욕장", null, false, false, 5, 0);
         when(catalogMapper.count(query)).thenReturn(1L);
-        when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(
+        when(catalogMapper.count(weatherQuery)).thenReturn(1L);
+        var places = java.util.List.of(
                 new com.ssafy.myrealssafy.attraction.dto.AttractionSummary(
-                        42, "해운대해수욕장", 12, "부산", lat, lon, "OUTDOOR", null, false)));
+                        42, "해운대해수욕장", 12, "부산", lat, lon, "OUTDOOR", null, false));
+        when(catalogMapper.findPage(query, null)).thenReturn(places);
+        when(catalogMapper.findPage(weatherQuery, null)).thenReturn(places);
         when(chatbotForecast.forecast(lat, lon, visitAt)).thenReturn(java.util.Optional.of(
                 new com.ssafy.myrealssafy.weather.WeatherForecastService.Reading(visitAt, now, "Rain",
                         java.math.BigDecimal.TEN, java.math.BigDecimal.valueOf(80))));
@@ -1647,7 +1651,7 @@ class MyrealssafyApplicationTests {
 
     @Test
     void searchesPublicAttractionsWithV11EnvironmentFilter() throws Exception {
-        var query = new AttractionSearch(26L, 14, "미술관", EnvironmentType.INDOOR, true, 2, 2L);
+        var query = new AttractionSearch(26L, 14, "미술관", EnvironmentType.INDOOR, true, false, 2, 2L);
         when(catalogMapper.count(query)).thenReturn(5L);
         when(catalogMapper.findPage(query, null)).thenReturn(java.util.List.of(new AttractionSummary(
                 101L, "시립미술관", 14, "부산", new java.math.BigDecimal("35.168"),
