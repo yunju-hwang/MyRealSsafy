@@ -68,6 +68,32 @@ class TourImportTests {
     }
 
     @Test
+    void importsSejongDirectlyUnderItsStandaloneRegionCode() {
+        TourApiClient client = mock(TourApiClient.class);
+        TourImportMapper mapper = mock(TourImportMapper.class);
+        TransactionTemplate transaction = mock(TransactionTemplate.class);
+        when(transaction.execute(any())).thenAnswer(call ->
+                call.<TransactionCallback<Boolean>>getArgument(0).doInTransaction(null));
+        when(client.regions(null)).thenReturn(List.of(json.readTree("""
+                {"code":"36110","name":"세종특별자치시"}
+                """)));
+        var item = json.readTree("""
+                {"contentid":"123","contenttypeid":"12","title":"세종호수공원","lDongRegnCd":"36110",
+                 "lDongSignguCd":"36110","mapx":"127.27","mapy":"36.50"}
+                """);
+        when(client.attractions("36110", null, 1, 100)).thenReturn(new TourApiClient.Page(1, List.of(item)));
+        when(mapper.findRegionId("36110")).thenReturn(36L);
+        when(mapper.lockAttractionId(123L)).thenReturn(null);
+
+        var result = new TourImportService(client, mapper, transaction).importPage("36110", null, 1, 100);
+
+        assertEquals(new TourImportService.Result(1, 1, 1, 0, 0, false), result);
+        verify(client, never()).regions("36110");
+        verify(mapper).upsertRegion("36110", "세종특별자치시", null);
+        verify(mapper).insert(argThat(row -> row.districtCode().isEmpty()), eq(36L));
+    }
+
+    @Test
     void importsAllProvincesAndReusesDistrictsAcrossPages() {
         TourApiClient client = mock(TourApiClient.class);
         when(client.regions(null)).thenReturn(List.of(
