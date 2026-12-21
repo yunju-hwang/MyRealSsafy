@@ -23,6 +23,14 @@ const selectionHeading = ref(null)
 
 const regions = ref([])
 const types = ref([])
+const sortSelection = computed({
+  get: () => type.value ? `type:${type.value}` : sort.value,
+  set: value => {
+    const selectedType = types.value.find(item => `type:${item.typeId}` === value)
+    type.value = selectedType?.typeId ?? ''
+    sort.value = selectedType ? '' : value
+  },
+})
 const results = ref([])
 const total = ref(0)
 const page = ref(0)
@@ -105,7 +113,7 @@ watch([keyword, region, type, page, retry, sort], ([query, regionId, typeId, cur
     if (query.trim()) params.set('keyword', query.trim())
     if (regionId) params.set('regionId', regionId)
     if (typeId) params.set('typeId', typeId)
-    if (sortOrder) params.set('sort', sortOrder)
+    params.set('sort', sortOrder || 'popularity,desc')
     try {
       const data = await api('/attractions?' + params)
       if (!active) return
@@ -220,7 +228,7 @@ function selectSubRegion(sub) {
 }
 
 function selectType(typeId) {
-  type.value = type.value === typeId ? '' : typeId
+  sortSelection.value = type.value === typeId ? '' : `type:${typeId}`
   sidebarOpen.value = false
 }
 
@@ -331,10 +339,15 @@ function reset() {
     <div class="os-toolbar explore__subbar">
       <label class="explore__sort-wrap">
         <span class="os-meta">정렬</span>
-        <select v-model="sort" class="os-select explore__sort" aria-label="정렬">
+        <select v-model="sortSelection" class="os-select explore__sort" aria-label="정렬">
           <option value="">기본 (인기순)</option>
           <option value="popularity,desc">중심 관광지 우선</option>
           <option value="name,asc">이름순</option>
+          <optgroup v-if="types.length" label="관광지 유형">
+            <option v-for="item in types" :key="item.typeId" :value="`type:${item.typeId}`">
+              {{ item.typeName }}
+            </option>
+          </optgroup>
         </select>
       </label>
       <span class="os-toolbar__spacer" />
