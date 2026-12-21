@@ -58,12 +58,6 @@ const subRegionsByParent = computed(() => {
   return map
 })
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
-const order = computed(() => {
-  if (sort.value) return sort.value
-  const selected = regions.value.find(item => String(item.regionId) === String(region.value))
-  const province = provinces.value.find(item => item.regionId === selected?.parentRegionId) || selected
-  return province?.regionCode === '26' ? 'popularity,desc' : 'name,asc'
-})
 
 const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
 
@@ -100,18 +94,18 @@ async function loadFilters() {
 }
 onMounted(loadFilters)
 
-watch([keyword, region, type, order], () => { page.value = 0 }, { flush: 'sync' })
-watch([keyword, region, type, page, retry, order], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
+watch([keyword, region, type, sort], () => { page.value = 0 }, { flush: 'sync' })
+watch([keyword, region, type, page, retry, sort], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
   let active = true
   loading.value = true
   searchError.value = ''
   results.value = []
   const timer = setTimeout(async () => {
-    const params = new URLSearchParams({ page: currentPage, size: 12 })
+    const params = new URLSearchParams({ page: currentPage, size: 24 })
     if (query.trim()) params.set('keyword', query.trim())
     if (regionId) params.set('regionId', regionId)
     if (typeId) params.set('typeId', typeId)
-    if (sortOrder !== 'name,asc') params.set('sort', sortOrder)
+    if (sortOrder) params.set('sort', sortOrder)
     try {
       const data = await api('/attractions?' + params)
       if (!active) return
@@ -338,7 +332,7 @@ function reset() {
       <label class="explore__sort-wrap">
         <span class="os-meta">정렬</span>
         <select v-model="sort" class="os-select explore__sort" aria-label="정렬">
-          <option value="">기본 (부산 선택 시 중심 관광지 우선)</option>
+          <option value="">기본 (인기순)</option>
           <option value="popularity,desc">중심 관광지 우선</option>
           <option value="name,asc">이름순</option>
         </select>
