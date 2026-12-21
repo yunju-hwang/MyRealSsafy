@@ -4,11 +4,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import { appForRoute, authPaths } from './os/apps'
 import { useWindows } from './os/windows'
+import { useOsTheme } from './os/theme'
 import OsWallpaper from './os/OsWallpaper.vue'
 import OsTopBar from './os/OsTopBar.vue'
 import OsWindow from './os/OsWindow.vue'
 import OsTaskbar from './os/OsTaskbar.vue'
+import OsBootSplash from './os/OsBootSplash.vue'
+import OsDesktopPets from './os/OsDesktopPets.vue'
 import OsIcon from './os/OsIcon.vue'
+import OsPixelSprites from './os/OsPixelSprites.vue'
 import AuthView from './AuthView.vue'
 import TripbitHome from './TripbitHome.vue'
 import TripiChat from './TripiChat.vue'
@@ -31,6 +35,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const win = useWindows()
+const theme = useOsTheme()
 
 const restoring = ref(true)
 const development = import.meta.env.DEV
@@ -81,12 +86,16 @@ async function restoreSession() {
   restoring.value = false
 }
 
-onMounted(restoreSession)
+onMounted(() => {
+  theme.initBoot()
+  restoreSession()
+})
 </script>
 
 <template>
   <a class="sr-only" href="#main-content" @click.prevent="mainRef?.focus()">본문 바로가기</a>
 
+  <OsBootSplash v-if="theme.showBoot"/>
   <OsWallpaper/>
 
   <div class="os-shell" :class="{ 'is-max': win.maximized && activeApp }">
@@ -97,7 +106,7 @@ onMounted(restoreSession)
     </OsTopBar>
 
     <main id="main-content" ref="mainRef" class="os-stage" tabindex="-1">
-      <!-- Editorial Multi-Window Y2K Desktop ('/') -->
+      <!-- Editorial Interactive Multi-Window Y2K Desktop ('/') -->
       <TripbitHome v-if="!activeApp" @open-chat="q => tripBot?.open(q)"/>
 
       <!-- Active Program Window -->
@@ -116,12 +125,12 @@ onMounted(restoreSession)
         <template v-else-if="route.path === '/account'">
           <AccountView v-if="profilePreview" key="preview" preview/>
           <div v-else-if="restoring" class="os-empty" role="status">
-            <OsIcon name="account" :size="40"/>
+            <OsPixelSprites kind="ghost" :size="48"/>
             <p>로그인 상태를 확인하고 있습니다…</p>
           </div>
           <AccountView v-else-if="auth.member" key="account"/>
           <section v-else class="os-guest-box">
-            <OsIcon name="account" :size="44"/>
+            <OsPixelSprites kind="chibi" :size="48"/>
             <h1>마이페이지</h1>
             <p class="os-muted">로그인하고 나의 계정과 여행 활동을 확인하세요.</p>
             <p v-if="auth.error" class="os-alert" role="status">{{ auth.error }}</p>
@@ -157,7 +166,7 @@ onMounted(restoreSession)
         </template>
 
         <section v-else-if="route.name === 'not-found'" class="os-guest-box">
-          <OsIcon name="notfound" :size="44"/>
+          <OsPixelSprites kind="ghost" :size="52"/>
           <h1>페이지를 찾을 수 없어요</h1>
           <p class="os-muted">주소를 확인하거나 바탕화면에서 다시 열어 보세요.</p>
           <div class="os-guest-actions">
@@ -175,6 +184,8 @@ onMounted(restoreSession)
         <TravelDemo v-else :page="route.path"/>
       </OsWindow>
     </main>
+
+    <OsDesktopPets v-if="!activeApp"/>
 
     <p v-if="accountError" class="os-toast os-alert" role="alert">{{ accountError }}</p>
 
@@ -202,9 +213,7 @@ onMounted(restoreSession)
   flex-direction: column;
   outline: none;
 }
-.os-shell.is-max .os-stage {
-  padding: 4px;
-}
+.os-shell.is-max .os-stage { padding: 4px; }
 
 .os-guest-box {
   margin: auto;
@@ -216,13 +225,7 @@ onMounted(restoreSession)
   gap: 10px;
 }
 .os-guest-box h1 { font-size: var(--os-text-xl); }
-.os-guest-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
-}
+.os-guest-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 
 .os-toast {
   position: fixed;

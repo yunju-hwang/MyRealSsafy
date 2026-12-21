@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import { authPaths } from './apps'
 import { useWindows } from './windows'
+import { useOsTheme, wallpaperThemes } from './theme'
 import OsIcon from './OsIcon.vue'
+import OsPixelSprites from './OsPixelSprites.vue'
 
 defineProps({
   restoring: { type: Boolean, default: false },
@@ -17,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const win = useWindows()
+const theme = useOsTheme()
 
 const accountMenu = ref(null)
 const keyword = ref('')
@@ -100,6 +103,22 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="os-topbar__right">
+      <!-- Wallpaper Theme Switcher (물결 / 우주 / CRT) -->
+      <div class="os-theme-switch" role="group" aria-label="배경 테마 선택">
+        <button
+          v-for="item in wallpaperThemes"
+          :key="item.id"
+          type="button"
+          class="os-theme-btn"
+          :class="{ 'is-active': theme.wallpaper === item.id }"
+          :title="item.hint"
+          :aria-pressed="theme.wallpaper === item.id"
+          @click="theme.setWallpaper(item.id)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+
       <RouterLink v-if="isAdmin" class="tripbit-admin-link os-topbar__pill" aria-label="관리자 대시보드" to="/admin">
         <OsIcon name="admin" :size="14"/>
         <span>관리자</span>
@@ -122,12 +141,18 @@ onBeforeUnmount(() => {
         @focusout="accountMenu && !$event.currentTarget.contains($event.relatedTarget) && (accountMenu.open = false)"
       >
         <summary class="account os-topbar__pill os-topbar__pill--user" :aria-label="`${auth.member.nickname} 계정 메뉴`">
-          <span class="os-topbar__avatar" aria-hidden="true">{{ auth.member.nickname.slice(0, 1) }}</span>
+          <span class="os-topbar__avatar" aria-hidden="true">
+            <OsPixelSprites :kind="theme.avatar" :size="14"/>
+          </span>
           <span class="os-topbar__user-name">{{ auth.member.nickname }}</span>
         </summary>
         <div class="site-account-links os-topbar__dropdown">
           <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
           <RouterLink to="/notifications" @click="closeAccount">알림</RouterLink>
+          <button type="button" @click="closeAccount(); theme.togglePets()">
+            데스크톱 펫 {{ theme.petsVisible ? '숨기기' : '보이기' }}
+          </button>
+          <button type="button" @click="closeAccount(); theme.replayBoot()">CRT 부팅 다시보기</button>
           <button type="button" @click="closeAccount(); emit('logout')">로그아웃</button>
         </div>
       </details>
@@ -162,7 +187,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   background: var(--os-topbar-bg);
   border-bottom: 1px solid var(--os-blue-700);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .58), 0 2px 10px rgba(20, 56, 138, .24);
@@ -192,167 +217,110 @@ onBeforeUnmount(() => {
   text-decoration: none;
   flex: none;
 }
-.os-topbar__brand:hover {
-  background: rgba(255, 255, 255, .14);
-  text-decoration: none;
-}
+.os-topbar__brand:hover { background: rgba(255, 255, 255, .14); text-decoration: none; }
 
-.os-topbar__nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
+.os-topbar__nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .os-topbar__link {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 4px;
-  color: rgba(255, 255, 255, .94);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-decoration: none;
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px;
+  border-radius: 4px; color: rgba(255, 255, 255, .94); font-size: 12px; font-weight: 600;
+  white-space: nowrap; text-decoration: none;
   transition: background var(--os-fast), color var(--os-fast);
 }
-.os-topbar__link:hover {
-  background: rgba(255, 255, 255, .18);
-  color: var(--os-white);
-  text-decoration: none;
-}
+.os-topbar__link:hover { background: rgba(255, 255, 255, .18); color: var(--os-white); text-decoration: none; }
 .os-topbar__link.is-active {
-  background: var(--os-lime);
-  color: var(--os-ink);
-  font-weight: 750;
+  background: var(--os-lime); color: var(--os-ink); font-weight: 750;
   text-shadow: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 3px rgba(17, 34, 71, .22);
 }
 
-/* Search pill */
-.os-topbar__search {
-  display: flex;
-  align-items: center;
-  height: 24px;
-  border: 1px solid rgba(255, 255, 255, .55);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .9);
-  box-shadow: inset 0 1px 2px rgba(17, 34, 71, .16);
-  overflow: hidden;
-}
-.os-topbar__search-btn {
+/* 3-mode Wallpaper Theme Switcher */
+.os-theme-switch {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 100%;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: 999px;
+  background: rgba(17, 34, 71, .24);
+  flex: none;
+}
+.os-theme-btn {
+  height: 20px;
+  padding: 0 7px;
   border: 0;
+  border-radius: 999px;
   background: transparent;
-  color: var(--os-blue-600);
-  padding: 0;
+  color: rgba(255, 255, 255, .86);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-shadow: none;
+  transition: background var(--os-fast), color var(--os-fast);
+}
+.os-theme-btn:hover { color: var(--os-white); }
+.os-theme-btn.is-active {
+  background: var(--os-lime);
+  color: var(--os-ink);
+}
+
+/* Search pill */
+.os-topbar__search {
+  display: flex; align-items: center; height: 24px;
+  border: 1px solid rgba(255, 255, 255, .55); border-radius: 999px;
+  background: rgba(255, 255, 255, .9); box-shadow: inset 0 1px 2px rgba(17, 34, 71, .16); overflow: hidden;
+}
+.os-topbar__search-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 100%; border: 0; background: transparent; color: var(--os-blue-600); padding: 0;
 }
 .os-topbar__search input {
-  width: 126px;
-  height: 100%;
-  border: 0;
-  padding: 0 9px 0 0;
-  background: transparent;
-  color: var(--os-ink);
-  font-size: 11.5px;
-  box-shadow: none;
-  text-shadow: none;
+  width: 112px; height: 100%; border: 0; padding: 0 9px 0 0;
+  background: transparent; color: var(--os-ink); font-size: 11.5px; box-shadow: none; text-shadow: none;
 }
 .os-topbar__search input:focus { box-shadow: none; }
 
 /* Right status pills */
 .os-topbar__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid rgba(255, 255, 255, .42);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .18);
-  color: var(--os-white);
-  font-size: 11.5px;
-  font-weight: 650;
-  text-decoration: none;
-  list-style: none;
-  cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, .42); border-radius: 999px;
+  background: rgba(255, 255, 255, .18); color: var(--os-white);
+  font-size: 11.5px; font-weight: 650; text-decoration: none; list-style: none; cursor: pointer;
 }
 .os-topbar__pill::-webkit-details-marker { display: none; }
-.os-topbar__pill:hover {
-  background: rgba(255, 255, 255, .3);
-  text-decoration: none;
-}
+.os-topbar__pill:hover { background: rgba(255, 255, 255, .3); text-decoration: none; }
 .os-topbar__avatar {
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--os-lime);
-  color: var(--os-ink);
-  font-size: 10px;
-  font-weight: 800;
-  text-shadow: none;
+  width: 18px; height: 18px; display: grid; place-items: center;
+  border-radius: 999px; background: var(--os-white); overflow: hidden;
 }
 
 .os-topbar__account { position: relative; }
 .os-topbar__dropdown {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  min-width: 146px;
-  padding: 5px;
-  display: grid;
-  gap: 2px;
-  border: 1.5px solid var(--os-line-strong);
-  border-radius: var(--os-radius);
-  background: rgba(255, 255, 255, .96);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--os-shadow-pop);
-  text-shadow: none;
+  position: absolute; right: 0; top: calc(100% + 6px);
+  min-width: 164px; padding: 5px; display: grid; gap: 2px;
+  border: 1.5px solid var(--os-line-strong); border-radius: var(--os-radius);
+  background: rgba(255, 255, 255, .96); backdrop-filter: blur(12px);
+  box-shadow: var(--os-shadow-pop); text-shadow: none;
 }
 .os-topbar__dropdown a,
 .os-topbar__dropdown button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--os-ink);
-  font-size: 12.5px;
-  font-weight: 650;
-  text-align: left;
-  text-decoration: none;
+  display: flex; align-items: center; width: 100%; padding: 7px 10px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--os-ink);
+  font-size: 12px; font-weight: 650; text-align: left; text-decoration: none;
 }
 .os-topbar__dropdown a:hover,
-.os-topbar__dropdown button:hover {
-  background: var(--os-lime-soft);
-  text-decoration: none;
-}
+.os-topbar__dropdown button:hover { background: var(--os-lime-soft); text-decoration: none; }
 
 .os-topbar__clock {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--os-lime-soft);
-  font-size: 11.5px;
-  font-weight: 650;
+  display: inline-flex; align-items: center; height: 24px; padding: 0 6px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--os-lime-soft);
+  font-size: 11px; font-weight: 650;
 }
 .os-topbar__clock:hover { background: rgba(255, 255, 255, .15); }
 
-@media (max-width: 1060px) {
+@media (max-width: 1220px) {
   .os-topbar__clock { display: none; }
-  .os-topbar__search input { width: 88px; }
+}
+@media (max-width: 1040px) {
+  .os-theme-switch { display: none; }
+  .os-topbar__search input { width: 84px; }
 }
 @media (max-width: 820px) {
   .os-topbar__nav { display: none; }

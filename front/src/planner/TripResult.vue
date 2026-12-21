@@ -51,6 +51,7 @@ watch([() => props.proposal, active], async ([proposal, day], _, onCleanup) => {
   const width = Math.max(...longitudes) - west
   serverStops.value = placesWithCoords.map(place => ({
     id: String(place.attractionId), name: place.name, description: place.address,
+    latitude: place.latitude, longitude: place.longitude,
     x: width ? 12 + (place.longitude - west) / width * 76 : 50,
     y: height ? 15 + (north - place.latitude) / height * 70 : 50,
   }))

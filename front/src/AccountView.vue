@@ -3,9 +3,12 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
+import OsPixelSprites from './os/OsPixelSprites.vue'
+import { pixelAvatars, useOsTheme, wallpaperThemes } from './os/theme'
 import { openAuthorization, socialProviders } from './socialAuth'
 
 const props = defineProps({ preview: Boolean })
+const osTheme = useOsTheme()
 const previewProfile = {
   memberId: 0, loginId: 'preview-traveler', email: 'traveler@example.test',
   nickname: '제주를 걷는 여행자', profileImageUrl: null, emailVerified: true,
@@ -155,7 +158,7 @@ function confirmWithdrawal() {
         <div class="os-panel cp-user-card">
           <div class="cp-avatar">
             <img v-if="profile.profileImageUrl" :src="profile.profileImageUrl" alt="프로필 사진">
-            <span v-else aria-hidden="true">{{ profile.nickname.slice(0, 1) }}</span>
+            <OsPixelSprites v-else :kind="osTheme.avatar" :size="28" :label="profile.nickname" />
           </div>
           <div class="cp-user-meta">
             <strong class="cp-user-name">{{ profile.nickname }}</strong>
@@ -240,6 +243,71 @@ function confirmWithdrawal() {
                 <button type="button" class="os-btn" :disabled="busy" @click="form.profileImageUrl = ''">이미지 연결 해제</button>
               </div>
             </form>
+          </fieldset>
+
+          <fieldset class="os-group cp-theme-group">
+            <legend>픽셀 미니미 아바타 &amp; 바탕화면 테마</legend>
+            <div class="cp-theme-stack">
+              <div class="cp-theme-block">
+                <div class="cp-theme-block__head">
+                  <span class="os-kicker">PIXEL MINIMI AVATAR</span>
+                  <span class="os-badge os-badge--lime">
+                    {{ pixelAvatars.find(a => a.id === osTheme.avatar)?.label }}
+                  </span>
+                </div>
+                <div class="cp-avatar-grid" role="group" aria-label="픽셀 미니미 아바타 선택">
+                  <button
+                    v-for="item in pixelAvatars"
+                    :key="item.id"
+                    type="button"
+                    class="cp-avatar-card"
+                    :class="{ 'is-active': osTheme.avatar === item.id }"
+                    :aria-pressed="osTheme.avatar === item.id"
+                    @click="osTheme.setAvatar(item.id)"
+                  >
+                    <span class="cp-avatar-card__stage">
+                      <OsPixelSprites :kind="item.id" :size="40" />
+                    </span>
+                    <strong class="cp-avatar-card__name">{{ item.label }}</strong>
+                    <span class="os-meta cp-avatar-card__desc">{{ item.desc }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="cp-theme-block">
+                <div class="cp-theme-block__head">
+                  <span class="os-kicker">DESKTOP WALLPAPER</span>
+                  <span class="os-badge os-badge--blue">
+                    {{ wallpaperThemes.find(t => t.id === osTheme.wallpaper)?.label }}
+                  </span>
+                </div>
+                <div class="cp-wp-grid" role="group" aria-label="바탕화면 테마 선택">
+                  <button
+                    v-for="item in wallpaperThemes"
+                    :key="item.id"
+                    type="button"
+                    class="cp-wp-card"
+                    :class="{ 'is-active': osTheme.wallpaper === item.id }"
+                    :aria-pressed="osTheme.wallpaper === item.id"
+                    @click="osTheme.setWallpaper(item.id)"
+                  >
+                    <span class="cp-wp-swatch" :class="`cp-wp-swatch--${item.id}`" aria-hidden="true" />
+                    <strong class="cp-wp-card__name">{{ item.label }}</strong>
+                    <span class="os-meta cp-wp-card__hint">{{ item.hint }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="os-well cp-pets-bar">
+                <label class="os-check cp-pets-check">
+                  <input type="checkbox" :checked="osTheme.petsVisible" @change="osTheme.togglePets()">
+                  <span>바탕화면 픽셀 펫 표시 (깜냥이 · 별빛 유령)</span>
+                </label>
+                <span class="os-badge os-mono" :class="osTheme.petsVisible ? 'os-badge--lime' : ''">
+                  {{ osTheme.petsVisible ? 'PETS ON' : 'PETS OFF' }}
+                </span>
+              </div>
+            </div>
           </fieldset>
         </div>
 
@@ -520,6 +588,119 @@ function confirmWithdrawal() {
   color: #a83333;
 }
 
+.cp-theme-stack {
+  display: grid;
+  gap: var(--os-s4);
+}
+
+.cp-theme-block {
+  display: grid;
+  gap: 8px;
+}
+
+.cp-theme-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cp-avatar-grid,
+.cp-wp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cp-avatar-card,
+.cp-wp-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  padding: 10px 8px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  box-shadow: var(--os-bevel);
+  text-align: center;
+  transition: border-color var(--os-fast), background var(--os-fast), transform var(--os-fast);
+}
+
+.cp-avatar-card:hover,
+.cp-wp-card:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.cp-avatar-card.is-active,
+.cp-wp-card.is-active {
+  border-color: var(--os-lime-border);
+  background: linear-gradient(180deg, var(--os-lime-soft) 0%, var(--os-white) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 0 0 1px var(--os-lime-border);
+}
+
+.cp-avatar-card__stage {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--os-sky-200);
+  border-radius: var(--os-radius-sm);
+  background: linear-gradient(180deg, #eff8ff 0%, #d8ecff 100%);
+  box-shadow: var(--os-bevel-in);
+}
+
+.cp-avatar-card__name,
+.cp-wp-card__name {
+  font-size: var(--os-text-sm);
+  color: var(--os-ink);
+}
+
+.cp-avatar-card__desc,
+.cp-wp-card__hint {
+  font-size: var(--os-text-xs);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.cp-wp-swatch {
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--os-line-strong);
+  border-radius: var(--os-radius-sm);
+  box-shadow: var(--os-bevel-in);
+}
+
+.cp-wp-swatch--water {
+  background: linear-gradient(135deg, #b8e8ff 0%, #59b9ff 48%, #e9ff6e 100%);
+}
+
+.cp-wp-swatch--cosmic {
+  background: linear-gradient(135deg, #1b3688 0%, #3d6be8 52%, #8d7cf7 100%);
+}
+
+.cp-wp-swatch--crt {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, .14) 0 2px, transparent 2px 4px),
+    linear-gradient(135deg, #112247 0%, #1e429f 55%, #21b8a6 100%);
+}
+
+.cp-pets-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  flex-wrap: wrap;
+}
+
+.cp-pets-check {
+  font-weight: 600;
+  color: var(--os-ink);
+}
+
 .cp-load-state {
   display: grid;
   align-content: start;
@@ -544,6 +725,13 @@ function confirmWithdrawal() {
   .cp-props > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+}
+
+@media (max-width: 520px) {
+  .cp-avatar-grid,
+  .cp-wp-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
