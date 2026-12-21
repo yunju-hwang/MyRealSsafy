@@ -134,7 +134,15 @@
     </select>
 
     <select id="findTypes" resultMap="attractionType">
-        SELECT type_id, type_name, description FROM attraction_types ORDER BY type_id
+        SELECT type_id,
+            CASE type_id
+                WHEN 12 THEN '명소'
+                WHEN 15 THEN '축제·공연·행사'
+                ELSE type_name
+            END AS type_name,
+            description
+        FROM attraction_types
+        ORDER BY CASE type_id WHEN 12 THEN 0 WHEN 15 THEN 1 ELSE 2 END, type_id
     </select>
 
     <select id="count" resultType="long">
