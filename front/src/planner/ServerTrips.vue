@@ -10,6 +10,72 @@ const plans = ref(null)
 const loading = ref(false)
 const error = ref('')
 const page = ref(0)
+const suggestions = ref(null)
+const suggestion = ref(null)
+const suggestionBusy = ref(false)
+const suggestionNotice = ref('')
+const suggestionError = ref('')
+let suggestionScope = 0
+
+watch(() => [route.query.planId, auth.member?.memberId], () => {
+  suggestionScope++
+  suggestions.value = null
+  suggestion.value = null
+  suggestionNotice.value = ''
+  suggestionError.value = ''
+  suggestionBusy.value = false
+}, { flush: 'sync' })
+
+async function withSuggestion(action) {
+  if (suggestionBusy.value || !plan.value) return
+  const scope = suggestionScope
+  const active = () => scope === suggestionScope
+  suggestionBusy.value = true
+  suggestionError.value = ''
+  suggestionNotice.value = ''
+  try {
+    await action(active)
+  } catch (failure) {
+    if (active()) suggestionError.value = failure.message
+  } finally {
+    if (active()) suggestionBusy.value = false
+  }
+}
+
+function loadSuggestions(page = 0) {
+  return withSuggestion(async active => {
+    const result = await auth.request(`/ai/plan-suggestions?planId=${plan.value.planId}&status=PENDING&suggestionType=WEATHER_CHANGE&page=${page}`)
+    if (!active()) return
+    suggestions.value = result
+    suggestion.value = null
+  })
+}
+
+function openSuggestion(id) {
+  return withSuggestion(async active => {
+    const result = await auth.request(`/ai/plan-suggestions/${id}`)
+    if (active()) suggestion.value = result
+  })
+}
+
+function decideSuggestion(approve) {
+  if (suggestion.value?.status !== 'PENDING' || (approve && !suggestion.value.applicable)) return
+  return withSuggestion(async active => {
+    const id = suggestion.value.suggestionId
+    const planId = plan.value.planId
+    await auth.request(`/ai/plan-suggestions/${id}/${approve ? 'approve' : 'reject'}`, {
+      method: 'POST', ...(approve ? { body: { expectedVersion: suggestion.value.baseVersion } } : {}),
+    })
+    if (!active()) return
+    suggestion.value = null
+    suggestions.value = { ...suggestions.value, content: suggestions.value.content.filter(item => item.suggestionId !== id) }
+    suggestionNotice.value = approve ? '변경을 승인했어요.' : '변경 제안을 거절했어요.'
+    if (approve) {
+      const updated = await auth.request(`/plans/${planId}`)
+      if (active()) plan.value = updated
+    }
+  })
+}
 
 watch(() => route.query.planId, () => { page.value = 0 }, { flush: 'sync' })
 watch([() => route.query.planId, page], async ([planId, currentPage], _, onCleanup) => {
@@ -50,6 +116,34 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
       <section v-for="day in plan.days" :key="day.dayId">
         <h2>{{ day.travelDate }}</h2>
         <ol><li v-for="item in day.items" :key="item.itemId">{{ item.attractionName }}</li></ol>
+      </section>
+      <section class="stack" aria-label="날씨 일정 변경 제안">
+        <button type="button" :disabled="suggestionBusy" @click="loadSuggestions()">AI 날씨 변경 제안 보기</button>
+        <p v-if="suggestionBusy" role="status">제안을 불러오거나 처리하고 있어요.</p>
+        <p v-if="suggestionError" role="alert">{{ suggestionError }}</p>
+        <p v-if="suggestionNotice" role="status">{{ suggestionNotice }}</p>
+        <template v-if="suggestions">
+          <p v-if="!suggestions.content.length">승인 대기 중인 제안이 없어요.</p>
+          <button v-for="item in suggestions.content" :key="item.suggestionId" type="button"
+            :disabled="suggestionBusy" @click="openSuggestion(item.suggestionId)">{{ item.reason || '변경 비교 보기' }}</button>
+          <div class="actions">
+            <button v-if="suggestions.page" type="button" :disabled="suggestionBusy" @click="loadSuggestions(suggestions.page - 1)">이전</button>
+            <button v-if="suggestions.hasNext" type="button" :disabled="suggestionBusy" @click="loadSuggestions(suggestions.page + 1)">다음</button>
+          </div>
+        </template>
+        <div v-if="suggestion" class="panel stack">
+          <p v-for="change in suggestion.changes" :key="change.itemId">
+            {{ change.travelDate }} · {{ change.before?.name }} → {{ change.after?.name }}
+          </p>
+          <p v-for="forecast in suggestion.weatherEvidence" :key="forecast.attractionId">
+            방문 시간대 강수확률 {{ forecast.precipitationProbability }}%
+          </p>
+          <p v-if="!suggestion.applicable">만료됐거나 일정이 변경돼 적용할 수 없어요.</p>
+          <div class="actions">
+            <button type="button" :disabled="suggestionBusy || !suggestion.applicable" @click="decideSuggestion(true)">변경 승인</button>
+            <button type="button" :disabled="suggestionBusy || suggestion.status !== 'PENDING'" @click="decideSuggestion(false)">제안 거절</button>
+          </div>
+        </div>
       </section>
     </template>
     <template v-else-if="plans">

@@ -80,12 +80,21 @@ describe('여행 플래너', () => {
       let data
       if (url.endsWith('/regions')) data = [{ regionId: 21, regionCode: '11', regionName: '서울특별시', parentRegionId: null }]
       else if (url.endsWith('/attractions/4')) data = { attractionId: 4, name: '서버 추천 관광지', latitude: 37.57, longitude: 126.98 }
+      else if (url.endsWith('/ai/conversations')) {
+        expect(JSON.parse(options.body)).toEqual({ conversationType: 'PLANNER' })
+        data = { conversationId: 502 }
+      }
       else if (url.endsWith('/ai/plan-suggestions')) {
         expect(options.method).toBe('POST')
-        expect(JSON.parse(options.body)).toMatchObject({ regionId: 21, startDate: start, endDate: start, transportType: 'PUBLIC_TRANSPORT' })
-        data = { suggestionId: 72, proposedPlan: { title: '서울특별시 여행', startDate: start, endDate: start,
+        expect(JSON.parse(options.body)).toMatchObject({ conversationId: 502, regionId: 21, startDate: start, endDate: start, transportType: 'PUBLIC_TRANSPORT' })
+        data = { suggestionId: 72, status: 'PENDING', proposedPlan: { title: '서울특별시 여행', startDate: start, endDate: start,
           travelerCount: 2, days: [{ travelDate: start, items: [{ attractionId: 4, name: '서버 추천 관광지' }] }] } }
-      } else if (url.endsWith('/ai/plan-suggestions/72/approve')) {
+      } else if (url.endsWith('/ai/conversations/502/messages')) {
+        expect(JSON.parse(options.body)).toEqual({ message: '실내 위주로 바꿔줘', suggestionId: 72 })
+        data = { sourceSuggestionId: 72, suggestion: { suggestionId: 73, status: 'PENDING',
+          proposedPlan: { title: '서울 실내 여행', startDate: start, endDate: start, travelerCount: 2,
+            days: [{ travelDate: start, items: [{ attractionId: 4, name: '서버 추천 관광지' }] }] } } }
+      } else if (url.endsWith('/ai/plan-suggestions/73/approve')) {
         expect(options.method).toBe('POST')
         data = { planId: 43 }
       } else throw new Error('Unexpected API request')
@@ -99,9 +108,14 @@ describe('여행 플래너', () => {
     expect(view.get('.tp-days').text()).toContain('DAY 1')
     expect(view.get('.tp-stop h3').text()).toBe('서버 추천 관광지')
     expect(view.get('.travel-map-pin').attributes('aria-label')).toBe('서버 추천 관광지')
+    const revision = view.get('input[placeholder="첫날을 실내 명소 위주로 바꿔줘"]')
+    await revision.setValue('실내 위주로 바꿔줘')
+    await revision.element.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(view.get('h1').text()).toBe('서울 실내 여행')
     await click(view, '내 여행에 담기')
     expect(view.findAll('a').some(link => link.attributes('href') === '/trips?planId=43')).toBe(true)
-    expect(send).toHaveBeenCalledTimes(4)
+    expect(send.mock.calls.some(([url]) => url.endsWith('/ai/plan-suggestions/73/approve'))).toBe(true)
     view.unmount()
   })
 })
