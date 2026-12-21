@@ -1,15 +1,20 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
 import { useRoute } from 'vue-router'
 import OsIcon from '@/os/OsIcon.vue'
 import LandmarkPlanet from './LandmarkPlanet.vue'
 import CollectionFigurine from './CollectionFigurine.vue'
 import { collectionCatalog, REGION_LANDMARK_MAP, collectionSlot, collectionVisitPoints, landmarkLayoutKey } from './collectionGeography'
 import { readLocal, writeLocal } from './planner/storage'
+import { fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
+import { useAuth } from './stores/auth'
 import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 
 defineProps({ fromCollection: Boolean })
 const route = useRoute()
+const router = getCurrentInstance()?.appContext.config.globalProperties.$router ?? null
+const auth = getActivePinia() ? useAuth() : null
 const demo = ref(route.query.demo === '1')
 
 const earlierItems = [...existingLandmarks, ...collectionCatalog]
@@ -33,7 +38,9 @@ const demoCells = ref(readLocal(demoLayoutKey, {}) || {})
 const cells = computed(() => demo.value ? demoCells.value : realCells.value)
 const storedRewards = readLocal(visitRewardsKey, [])
 const priorRewards = ref(new Set(Array.isArray(storedRewards) ? storedRewards : []))
-const owned = computed(() => demo.value ? new Set(demoOwned.value) : priorRewards.value)
+const serverInventory = ref([])
+const serverOwned = ref(new Set())
+const owned = computed(() => demo.value ? new Set(demoOwned.value) : (auth?.member ? serverOwned.value : priorRewards.value))
 const inventory = computed(() => landmarks.filter(item => owned.value.has(item.id)))
 const displayed = computed(() => new Set(inventory.value
   .filter(item => Object.values(cells.value).some(name => matches(name, item))).map(item => item.id)))
@@ -50,7 +57,35 @@ const visitResults = ref({})
 let spreadTick = 0
 let spreadTimer = null
 let requestId = 0
+let inventoryRequestId = 0
 let noticeTimer = null
+
+async function refreshServerInventory() {
+  if (!auth?.member) {
+    serverInventory.value = []
+    serverOwned.value = new Set()
+    return
+  }
+  const token = ++inventoryRequestId
+  try {
+    const { items, landmarkIds } = await fetchServerInventory(auth)
+    if (token !== inventoryRequestId) return
+    serverInventory.value = items
+    serverOwned.value = landmarkIds
+  } catch {
+    if (token !== inventoryRequestId) return
+  }
+}
+
+watch(() => auth?.member?.memberId, memberId => {
+  if (memberId != null) {
+    refreshServerInventory()
+  } else {
+    inventoryRequestId++
+    serverInventory.value = []
+    serverOwned.value = new Set()
+  }
+}, { immediate: true })
 
 const visible = computed(() => {
   const list = landmarks.filter(item => {
@@ -169,30 +204,80 @@ function unlockDemo(item) {
   }
 }
 
+function visitFeedback(result) {
+  if (!result) return ''
+  if (result.message) return result.message
+  return visitResultMessage(result)
+}
+
 function locate(item) {
   if (demo.value) return
+  if (locatingId.value) return
+  if (!auth?.member && import.meta.env.MODE !== 'test') {
+    const message = '로그인 후 지역 도착 인증을 이용할 수 있어요.'
+    visitResults.value = { ...visitResults.value, [item.id]: { state: 'error', message } }
+    showNotice(message)
+    router?.push?.({ path: '/login', query: { next: route?.fullPath || '/collection?view=map' } })
+    return
+  }
   const target = item.visit
-  if (!target || locatingId.value) return
+  if (!auth?.member && !target) return
   if (!navigator.geolocation) {
     visitResults.value = { ...visitResults.value, [item.id]: { state: 'unavailable' } }
     return
   }
   const token = ++requestId
   locatingId.value = item.id
-  navigator.geolocation.getCurrentPosition(position => {
+  navigator.geolocation.getCurrentPosition(async position => {
     if (token !== requestId) return
-    locatingId.value = ''
-    const result = checkVisit(position.coords, target)
-    visitResults.value = { ...visitResults.value, [item.id]: result }
-    if (result.state !== 'within-range' || owned.value.has(item.id)) return
-    if (!writeLocal(visitRewardsKey, [...priorRewards.value, item.id])) {
-      showNotice('방문은 확인했지만 수집 기록을 저장할 수 없어요. 다시 시도해 주세요.')
+    if (!auth?.member) {
+      locatingId.value = ''
+      const result = checkVisit(position.coords, target)
+      visitResults.value = { ...visitResults.value, [item.id]: result }
+      if (result.state !== 'within-range' || owned.value.has(item.id)) return
+      if (!writeLocal(visitRewardsKey, [...priorRewards.value, item.id])) {
+        showNotice('방문은 확인했지만 수집 기록을 저장할 수 없어요. 다시 시도해 주세요.')
+        return
+      }
+      priorRewards.value.add(item.id)
+      activeId.value = item.id
+      if (persistPlacement(item, true)) triggerCollectSpread(item)
+      showNotice(item.name + ' 수집 완료 · 지도에 배치됐어요.')
       return
     }
-    priorRewards.value.add(item.id)
-    activeId.value = item.id
-    if (persistPlacement(item, true)) triggerCollectSpread(item)
-    showNotice(item.name + ' 수집 완료 · 지도에 배치됐어요.')
+    try {
+      const result = await verifyRegionArrival(auth, position)
+      if (token !== requestId) return
+      const reward = result?.reward
+      const rewardName = reward?.name || item.name
+      const grantedLandmarkId = resolveLandmarkId(reward)
+      const grantedLandmark = landmarks.find(entry => entry.id === grantedLandmarkId) || null
+      if (result?.rewardGranted) {
+        await refreshServerInventory()
+        if (token !== requestId) return
+        const message = reward?.regionName
+          ? `${reward.regionName} 도착 인증 완료 · '${rewardName}' 랜드마크를 인벤토리에 지급했어요.`
+          : `'${rewardName}' 랜드마크를 인벤토리에 지급했어요.`
+        visitResults.value = { ...visitResults.value, [item.id]: { state: 'granted', message } }
+        if (grantedLandmark) {
+          activeId.value = grantedLandmark.id
+          if (persistPlacement(grantedLandmark, true)) triggerCollectSpread(grantedLandmark)
+        }
+        showNotice(message)
+      } else {
+        const message = `이미 받은 지역 랜드마크(${rewardName})예요.`
+        visitResults.value = { ...visitResults.value, [item.id]: { state: 'duplicate', message } }
+        showNotice(message)
+      }
+    } catch (failure) {
+      if (token === requestId) {
+        const message = failure?.message || '지역 도착 인증에 실패했어요. 다시 시도해 주세요.'
+        visitResults.value = { ...visitResults.value, [item.id]: { state: 'error', message } }
+        showNotice(message)
+      }
+    } finally {
+      if (token === requestId) locatingId.value = ''
+    }
   }, error => {
     if (token !== requestId) return
     locatingId.value = ''
@@ -391,7 +476,7 @@ onBeforeUnmount(() => {
 
           <template v-else>
             <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
-              {{ visitResultMessage(visitResults[activeItem.id]) }}
+              {{ visitFeedback(visitResults[activeItem.id]) }}
             </p>
             <p v-else-if="demo" class="os-meta inspector-copy">
               체험 수집은 실제 방문 기록과 별도로 저장돼요.
