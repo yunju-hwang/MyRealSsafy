@@ -8,7 +8,7 @@ const folders = [
   {
     id: 'trips',
     label: '내 여행',
-    to: { path: '/trips', query: { view: 'folders' } },
+    to: { path: '/trips', query: { server: '1' } },
     icon: 'folder',
     badgeIcon: 'documents',
     hint: '저장한 여행 일정을 폴더별로 정리하고 편집해요.',

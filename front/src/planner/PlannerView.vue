@@ -44,6 +44,12 @@ const proposal = ref(null)
 const approvedPlanId = ref(null)
 const approving = ref(false)
 const requestingProposal = ref(false)
+const plannerPrompt = ref('')
+const plannerReply = ref(null)
+const plannerBusy = ref(false)
+const conversationId = ref(null)
+const conditionRegion = ref(null)
+const proposalVersions = ref([])
 const notice = ref('')
 const savedId = ref(null)
 const saved = ref(false)
@@ -106,6 +112,117 @@ const topScoreTrait = computed(() => {
 const regionCodes = { 서울: '11', 부산: '26', 대구: '27', 인천: '28', 광주: '29', 대전: '30', 울산: '31',
   세종: '36', 경기: '41', 강원: '51', 충북: '43', 충남: '44', 전북: '52', 전남: '46', 경북: '47', 경남: '48', 제주: '50' }
 const transportCodes = { 대중교통: 'PUBLIC_TRANSPORT', 자가용: 'CAR', 렌터카: 'CAR', 도보: 'WALK', 자전거: 'BICYCLE' }
+
+async function applyConditions(conditions, active = () => true) {
+  const catalog = conditions.regionId ? await api('/regions') : []
+  if (!active()) return
+  const region = catalog.find(item => item.regionId === conditions.regionId)
+  const province = catalog.find(item => item.regionId === region?.parentRegionId) || region
+  const label = Object.keys(regionCodes).find(name => regionCodes[name] === province?.regionCode)
+  const current = { ...trip.value }
+  if (label) {
+    current.region = label
+    conditionRegion.value = { label, id: region.regionId }
+  }
+  if (conditions.startDate) current.start = conditions.startDate
+  if (conditions.endDate) current.end = conditions.endDate
+  if (current.start && current.end) {
+    current.days = Math.round((Date.parse(current.end) - Date.parse(current.start)) / 86400000) + 1
+    current.dateMode = '직접 선택'
+  }
+  if (conditions.travelerCount) current.people = conditions.travelerCount
+  if (conditions.budget != null) current.budget = conditions.budget
+  const transport = Object.keys(transportCodes).find(name => transportCodes[name] === conditions.transportType)
+  if (transport) current.transport = transport
+  trip.value = current
+}
+
+watch(() => route.query, async (query, _, onCleanup) => {
+  if (props.testOnly || query.start !== 'chat') return
+  let active = true
+  onCleanup(() => { active = false })
+  go('conditions')
+  try {
+    await applyConditions({
+      regionId: Number(query.regionId) || null,
+      startDate: query.startDate, endDate: query.endDate, travelerCount: Number(query.travelerCount) || null,
+    }, () => active)
+  } catch (error) {
+    if (active) notice.value = error.message
+  }
+}, { immediate: true })
+
+watch(() => auth.member?.memberId, (id, previous) => {
+  if (previous == null) return
+  generation++
+  conversationId.value = null
+  plannerReply.value = null
+  plannerPrompt.value = ''
+  approvedPlanId.value = null
+  proposal.value = null
+  proposalVersions.value = []
+  if (stage.value === 'loading' || stage.value === 'result') go('conditions')
+})
+
+async function ensurePlannerConversation() {
+  if (conversationId.value) return conversationId.value
+  const memberId = auth.member?.memberId
+  const result = await auth.request('/ai/conversations', {
+    method: 'POST', body: { conversationType: 'PLANNER' },
+  })
+  if (auth.member?.memberId !== memberId) return null
+  conversationId.value = result.conversationId
+  return conversationId.value
+}
+
+async function sendPlannerPrompt() {
+  const message = plannerPrompt.value.trim()
+  if (!message || plannerBusy.value) return
+  if (!auth.member) return router.push({ path: '/login', query: { next: '/planner?start=conditions' } })
+  const attempt = generation
+  const modifying = stage.value === 'result' && proposal.value?.status === 'PENDING'
+  plannerBusy.value = true
+  notice.value = ''
+  try {
+    const id = await ensurePlannerConversation()
+    if (!id || attempt !== generation) return
+    const body = modifying ? { message, suggestionId: proposal.value.suggestionId } : { message }
+    const result = await auth.request(`/ai/conversations/${id}/messages`, { method: 'POST', body })
+    if (attempt !== generation) return
+    if (modifying) {
+      proposalVersions.value.push(result.suggestion)
+      proposal.value = result.suggestion
+      notice.value = '수정된 일정을 확인하세요.'
+    } else {
+      plannerReply.value = result
+      await applyConditions(result.conditions || {}, () => attempt === generation)
+    }
+    if (attempt === generation) plannerPrompt.value = ''
+  } catch (error) {
+    if (attempt === generation) notice.value = error.message
+  } finally {
+    plannerBusy.value = false
+  }
+}
+
+async function rejectProposal() {
+  if (plannerBusy.value || approving.value || proposal.value?.status !== 'PENDING' || approvedPlanId.value) return
+  plannerBusy.value = true
+  const suggestionId = proposal.value.suggestionId
+  const attempt = generation
+  try {
+    await auth.request(`/ai/plan-suggestions/${suggestionId}/reject`, { method: 'POST' })
+    if (attempt !== generation) return
+    proposalVersions.value = proposalVersions.value.filter(item => item.suggestionId !== suggestionId)
+    proposal.value = proposalVersions.value.at(-1) || null
+    if (!proposal.value) go('conditions')
+    notice.value = '일정 제안을 거절했어요.'
+  } catch (error) {
+    if (attempt === generation) notice.value = error.message
+  } finally {
+    plannerBusy.value = false
+  }
+}
 const typeSymbols = {
   '여유로운 낭만 수집가': '🌿', '위장이 이끄는 여행가': '🍜', '지갑 지킴이 탐험대': '🪙',
   '오늘만 사는 부르주아': '💎', '분 단위 여행 설계자': '🗓️', '발길 닿는 대로 방랑자': '🧭',
@@ -193,6 +310,7 @@ function stopLoading() {
   go(loadingWasResult ? 'result' : 'conditions')
 }
 async function generate(regenerate = false) {
+  if (plannerBusy.value || approving.value) return
   const current = copy(trip.value)
   if (!current.start || !current.end) {
     notice.value = '여행 조건에서 날짜를 선택한 후 다시 시도해 주세요.'
@@ -222,15 +340,25 @@ async function generate(regenerate = false) {
       || (['광주', '전남'].includes(current.region) && provinces.find(item => item.regionName.startsWith('전남광주')))
     if (!region) throw new Error('선택한 지역의 관광 데이터가 아직 없어요.')
     requestingProposal.value = true
+    const id = await ensurePlannerConversation()
+    if (!id || attempt !== generation) return
+    const preferences = [...new Set([
+      ...(plannerReply.value?.conditions?.preferences || []), ...current.tags, ...profile.value.tags,
+    ])]
+    if (!preferences.length) {
+      preferences.push(...(plannerReply.value?.savedPreferences || []).map(item => item.value).filter(Boolean))
+    }
     const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body: {
-      regionId: region.regionId, startDate: current.start, endDate: current.end,
+      conversationId: id, regionId: conditionRegion.value?.label === current.region ? conditionRegion.value.id : region.regionId,
+      startDate: current.start, endDate: current.end,
       travelerCount: current.people, budget: current.budget,
       transportType: transportCodes[current.transport] || null,
-      preferences: [...new Set([...current.tags, ...profile.value.tags])].slice(0, 20),
+      preferences: preferences.length ? preferences.slice(0, 20) : null,
       message: current.notes?.trim() || null,
     } })
     if (attempt !== generation) return
     proposal.value = result
+    proposalVersions.value = [result]
     approvedPlanId.value = null
     go('result')
   } catch (error) {
@@ -261,7 +389,7 @@ function openLatest() {
 }
 async function saveTrip() {
   if (!proposal.value) return generate(true)
-  if (approving.value || approvedPlanId.value) return
+  if (approving.value || plannerBusy.value || approvedPlanId.value) return
   approving.value = true
   notice.value = ''
   try {
@@ -525,9 +653,59 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <!-- AI Planner Prompt Bar (Conditions & Pending Proposal Modification) -->
+    <section
+      v-if="stage === 'conditions' || (stage === 'result' && proposal?.status === 'PENDING' && !approvedPlanId)"
+      class="planner-ai-bar"
+      aria-label="AI 플래너 대화"
+    >
+      <div class="os-panel planner-ai-panel">
+        <div v-if="stage === 'result' && proposalVersions.length > 1" class="planner-ai-version">
+          <label class="planner-ai-label">
+            <span>비교할 일정 제안</span>
+            <select
+              class="os-input planner-ai-select"
+              :value="proposal.suggestionId"
+              :disabled="plannerBusy || approving"
+              @change="proposal = proposalVersions.find(item => String(item.suggestionId) === $event.target.value)"
+            >
+              <option v-for="(item, index) in proposalVersions" :key="item.suggestionId" :value="item.suggestionId">
+                {{ index === 0 ? '원안' : '수정안 ' + index }}
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <form class="planner-ai-form" @submit.prevent="sendPlannerPrompt">
+          <label class="planner-ai-label planner-ai-input-wrap">
+            <span class="os-kicker">{{ stage === 'result' ? 'AI에게 일정 수정 요청' : 'AI에게 여행 조건 알려주기' }}</span>
+            <input
+              v-model="plannerPrompt"
+              class="os-input"
+              maxlength="10000"
+              :readonly="plannerBusy || approving"
+              :placeholder="stage === 'result' ? '첫날을 실내 명소 위주로 바꿔줘' : '부산에 2명이서 2박 3일 여행을 가고 싶어요'"
+            >
+          </label>
+          <div class="planner-ai-actions">
+            <button type="submit" class="os-btn os-btn--sm os-btn--lime" :disabled="plannerBusy || approving || !plannerPrompt.trim()">보내기</button>
+            <button v-if="stage === 'result'" type="button" class="os-btn os-btn--sm" :disabled="plannerBusy || approving" @click="rejectProposal">제안 거절</button>
+          </div>
+        </form>
+
+        <p v-if="plannerBusy" class="os-meta" role="status">요청을 처리하고 있어요.</p>
+        <div v-if="stage === 'conditions' && plannerReply" class="planner-ai-reply">
+          <p>{{ plannerReply.content }}</p>
+          <ul v-if="plannerReply.questions?.length" class="planner-ai-questions">
+            <li v-for="q in plannerReply.questions" :key="q">{{ q }}</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
     <!-- STAGE: RESULT (AI Itinerary Document) -->
     <TripResult
-      v-else-if="stage === 'result' && (proposal || itinerary.length)"
+      v-if="stage === 'result' && (proposal || itinerary.length)"
       v-model="itinerary"
       :trip="trip"
       :profile="profile"
@@ -544,7 +722,7 @@ onBeforeUnmount(() => {
 
     <!-- STAGE: CONDITIONS / WELCOME / INTRO (Desktop Wizard) -->
     <TripConditions
-      v-else
+      v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading'"
       v-model="trip"
       :profile="profile"
       :show-back="Boolean(savedProfile)"
@@ -581,6 +759,67 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 8px 12px 0;
   background: var(--os-paper);
+}
+
+.planner-ai-bar {
+  flex: none;
+  padding: 10px 12px 0;
+  background: var(--os-paper);
+}
+
+.planner-ai-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.planner-ai-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planner-ai-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.planner-ai-label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+}
+
+.planner-ai-input-wrap {
+  flex: 1;
+  min-width: 220px;
+}
+
+.planner-ai-select {
+  min-width: 160px;
+}
+
+.planner-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.planner-ai-reply {
+  display: grid;
+  gap: 4px;
+  font-size: var(--os-text-sm);
+  color: var(--os-ink);
+}
+
+.planner-ai-questions {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
 }
 
 /* ─── QUIZ (성향 진단 프로그램) ─── */

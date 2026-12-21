@@ -3,6 +3,8 @@ import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import OsIcon from '@/os/OsIcon.vue'
 import { useAuth } from '../stores/auth'
+import TripExpenses from './TripExpenses.vue'
+import PlanManagement from './PlanManagement.vue'
 
 const route = useRoute()
 const auth = useAuth()
@@ -11,6 +13,74 @@ const plans = ref(null)
 const loading = ref(false)
 const error = ref('')
 const page = ref(0)
+const suggestions = ref(null)
+const suggestion = ref(null)
+const suggestionBusy = ref(false)
+const suggestionNotice = ref('')
+const suggestionError = ref('')
+let suggestionScope = 0
+
+watch(() => [route.query.planId, auth.member?.memberId], () => {
+  suggestionScope++
+  suggestions.value = null
+  suggestion.value = null
+  suggestionNotice.value = ''
+  suggestionError.value = ''
+  suggestionBusy.value = false
+}, { flush: 'sync' })
+
+async function withSuggestion(action) {
+  if (suggestionBusy.value || !plan.value) return
+  const scope = suggestionScope
+  const active = () => scope === suggestionScope
+  suggestionBusy.value = true
+  suggestionError.value = ''
+  suggestionNotice.value = ''
+  try {
+    await action(active)
+  } catch (failure) {
+    if (active()) suggestionError.value = failure.message
+  } finally {
+    if (active()) suggestionBusy.value = false
+  }
+}
+
+function loadSuggestions(page = 0) {
+  return withSuggestion(async active => {
+    const result = await auth.request(`/ai/plan-suggestions?planId=${plan.value.planId}&status=PENDING&suggestionType=WEATHER_CHANGE&page=${page}`)
+    if (!active()) return
+    suggestions.value = result
+    suggestion.value = null
+  })
+}
+
+function openSuggestion(id) {
+  return withSuggestion(async active => {
+    const result = await auth.request(`/ai/plan-suggestions/${id}`)
+    if (active()) suggestion.value = result
+  })
+}
+
+function decideSuggestion(approve) {
+  if (suggestion.value?.status !== 'PENDING' || (approve && !suggestion.value.applicable)) return
+  return withSuggestion(async active => {
+    const id = suggestion.value.suggestionId
+    const planId = plan.value.planId
+    await auth.request(`/ai/plan-suggestions/${id}/${approve ? 'approve' : 'reject'}`, {
+      method: 'POST', ...(approve ? { body: { expectedVersion: suggestion.value.baseVersion } } : {}),
+    })
+    if (!active()) return
+    suggestion.value = null
+    if (suggestions.value) {
+      suggestions.value = { ...suggestions.value, content: suggestions.value.content.filter(item => item.suggestionId !== id) }
+    }
+    suggestionNotice.value = approve ? '변경을 승인했어요.' : '변경 제안을 거절했어요.'
+    if (approve) {
+      const updated = await auth.request(`/plans/${planId}`)
+      if (active()) plan.value = updated
+    }
+  })
+}
 
 watch(() => route.query.planId, () => { page.value = 0 }, { flush: 'sync' })
 watch([() => route.query.planId, page], async ([planId, currentPage], _, onCleanup) => {
@@ -29,7 +99,11 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
     } else {
       if (typeof planId !== 'string' || !/^[1-9]\d*$/.test(planId)) throw new Error('일정 번호가 올바르지 않아요.')
       const result = await auth.request('/plans/' + planId)
-      if (active) plan.value = result
+      if (active) {
+        plan.value = result
+        const id = route.query.suggestionId
+        if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) await openSuggestion(id)
+      }
     }
   } catch (cause) {
     if (active) error.value = cause.message
@@ -48,6 +122,13 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
       >
         <OsIcon name="back" :size="13" />
         {{ route.query.planId ? '서버 일정 목록' : '내 여행' }}
+      </RouterLink>
+      <RouterLink
+        v-if="!route.query.planId"
+        class="os-btn os-btn--sm os-btn--ghost"
+        :to="{ path: '/trips', query: { view: 'folders' } }"
+      >
+        이 브라우저의 여행 폴더
       </RouterLink>
       <span class="os-badge os-badge--blue">서버 저장소</span>
       <span v-if="plan" class="os-meta os-mono">#{{ route.query.planId }}</span>
@@ -84,18 +165,72 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
           <span class="os-badge os-badge--green">{{ plan.days?.length ?? 0 }}일 일정</span>
         </header>
 
+        <PlanManagement :key="plan.planId" :plan="plan" @updated="plan = $event" />
+        <TripExpenses v-if="plan.isOwner" :key="plan.planId" :plan="plan" />
+
         <div class="server-trips__days">
           <fieldset v-for="(day, idx) in plan.days" :key="day.dayId" class="os-group">
             <legend>DAY {{ String(idx + 1).padStart(2, '0') }} · <span class="os-mono">{{ day.travelDate }}</span></legend>
             <ol v-if="day.items?.length" class="server-trips__stops">
               <li v-for="(item, itemIdx) in day.items" :key="item.itemId" class="server-trips__stop">
                 <span class="server-trips__order os-mono">{{ itemIdx + 1 }}</span>
-                <span>{{ item.attractionName }}</span>
+                <span class="server-trips__stop-name">{{ item.attractionName }}</span>
+                <RouterLink
+                  v-if="item.status !== 'VISITED'"
+                  class="os-btn os-btn--sm server-trips__visit-link"
+                  :to="{ path: '/records', query: { attractionId: item.attractionId, planItemId: item.itemId, tab: 'visits' }, hash: '#visit-check' }"
+                >
+                  방문 인증
+                </RouterLink>
               </li>
             </ol>
             <p v-else class="os-meta">등록된 장소가 없어요.</p>
           </fieldset>
         </div>
+
+        <section class="os-panel server-trips__suggestions" aria-label="날씨 일정 변경 제안">
+          <div class="server-trips__suggestions-head">
+            <span class="os-kicker">WEATHER SUGGESTIONS</span>
+            <button type="button" class="os-btn os-btn--sm" :disabled="suggestionBusy" @click="loadSuggestions()">
+              AI 날씨 변경 제안 보기
+            </button>
+          </div>
+          <p v-if="suggestionBusy" class="os-meta" role="status">제안을 불러오거나 처리하고 있어요.</p>
+          <p v-if="suggestionError" class="os-alert" role="alert">{{ suggestionError }}</p>
+          <p v-if="suggestionNotice" class="os-alert os-alert--info" role="status">{{ suggestionNotice }}</p>
+          <template v-if="suggestions">
+            <p v-if="!suggestions.content.length" class="os-meta">승인 대기 중인 제안이 없어요.</p>
+            <div v-else class="server-trips__suggestion-list">
+              <button
+                v-for="item in suggestions.content"
+                :key="item.suggestionId"
+                type="button"
+                class="os-btn os-btn--sm"
+                :disabled="suggestionBusy"
+                @click="openSuggestion(item.suggestionId)"
+              >
+                {{ item.reason || '변경 비교 보기' }}
+              </button>
+            </div>
+            <div v-if="suggestions.page || suggestions.hasNext" class="server-trips__pager">
+              <button v-if="suggestions.page" type="button" class="os-btn os-btn--sm" :disabled="suggestionBusy" @click="loadSuggestions(suggestions.page - 1)">이전</button>
+              <button v-if="suggestions.hasNext" type="button" class="os-btn os-btn--sm" :disabled="suggestionBusy" @click="loadSuggestions(suggestions.page + 1)">다음</button>
+            </div>
+          </template>
+          <div v-if="suggestion" class="os-well server-trips__suggestion-detail">
+            <p v-for="change in suggestion.changes" :key="change.itemId">
+              {{ change.travelDate }} · {{ change.before?.name }} → {{ change.after?.name }}
+            </p>
+            <p v-for="forecast in suggestion.weatherEvidence" :key="forecast.attractionId" class="os-meta">
+              방문 시간대 강수확률 {{ forecast.precipitationProbability }}%
+            </p>
+            <p v-if="!suggestion.applicable" class="os-alert">만료됐거나 일정이 변경돼 적용할 수 없어요.</p>
+            <div class="server-trips__suggestion-actions">
+              <button type="button" class="os-btn os-btn--sm os-btn--lime" :disabled="suggestionBusy || !suggestion.applicable" @click="decideSuggestion(true)">변경 승인</button>
+              <button type="button" class="os-btn os-btn--sm" :disabled="suggestionBusy || suggestion.status !== 'PENDING'" @click="decideSuggestion(false)">제안 거절</button>
+            </div>
+          </div>
+        </section>
       </article>
 
       <div v-else-if="plans" class="server-trips__list-wrap">
@@ -103,6 +238,8 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
           <h1 class="os-heading">서버에 저장한 여행</h1>
           <span class="os-meta os-mono">PAGE {{ page + 1 }}</span>
         </div>
+
+        <PlanManagement />
 
         <div v-if="!plans.content.length" class="os-empty os-panel">
           <OsIcon name="folder" :size="40" />
@@ -239,5 +376,47 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
   align-items: center;
   justify-content: center;
   gap: var(--os-s3);
+}
+
+.server-trips__stop-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.server-trips__visit-link {
+  flex: none;
+}
+
+.server-trips__suggestions {
+  display: grid;
+  gap: var(--os-s3);
+  padding: var(--os-s4);
+}
+
+.server-trips__suggestions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+
+.server-trips__suggestion-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.server-trips__suggestion-detail {
+  display: grid;
+  gap: 6px;
+  padding: var(--os-s3);
+  font-size: var(--os-text-sm);
+}
+
+.server-trips__suggestion-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
 }
 </style>

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 @Component
 class ChatbotAttractionSearchTool {
     static final String NAME = "searchAttractions";
+    private static final int CULTURAL_FACILITY_TYPE = 14;
     private final AttractionCatalogService catalog;
 
     ChatbotAttractionSearchTool(AttractionCatalogService catalog) {
@@ -35,11 +36,23 @@ class ChatbotAttractionSearchTool {
             regionId = matches.get(0).regionId();
         }
 
-        var results = catalog.search(regionId, null, keyword.isEmpty() ? null : keyword, query.environmentType(),
-                        0, 5, "name,asc", null).content().stream()
+        String searchKeyword = keyword.isEmpty() ? null : keyword;
+        var results = find(regionId, null, searchKeyword, query.environmentType());
+        if (results.isEmpty() && query.environmentType() == EnvironmentType.INDOOR) {
+            Integer fallbackType = searchKeyword == null ? CULTURAL_FACILITY_TYPE : null;
+            results = find(regionId, fallbackType, searchKeyword, EnvironmentType.UNKNOWN);
+            if (!results.isEmpty()) {
+                return new SearchResult("INDOOR_UNVERIFIED", results);
+            }
+        }
+        return new SearchResult(results.isEmpty() ? "NO_RESULTS" : "OK", results);
+    }
+
+    private List<Attraction> find(Long regionId, Integer typeId, String keyword, EnvironmentType environmentType) {
+        return catalog.search(regionId, typeId, keyword, environmentType,
+                        0, 5, "popularity,desc", null).content().stream()
                 .map(row -> new Attraction(row.attractionId(), row.name(), row.address(), row.environmentType()))
                 .toList();
-        return new SearchResult(results.isEmpty() ? "NO_RESULTS" : "OK", results);
     }
 
     private static String clean(String value) {

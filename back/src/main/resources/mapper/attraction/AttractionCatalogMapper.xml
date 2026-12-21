@@ -69,9 +69,25 @@
             </choose>
     </sql>
 
-    <sql id="searchConditions">
+    <sql id="searchFrom">
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
+    </sql>
+
+    <sql id="latestHubRankJoin">
+        LEFT JOIN (
+            SELECT h.attraction_id, MIN(h.hub_rank) AS hub_rank
+            FROM attraction_hub_rankings h
+            JOIN (
+                SELECT area_code, MAX(base_ym) AS base_ym
+                FROM attraction_hub_rankings GROUP BY area_code
+            ) latest ON latest.area_code = h.area_code AND latest.base_ym = h.base_ym
+            WHERE h.attraction_id IS NOT NULL
+            GROUP BY h.attraction_id
+        ) hub ON hub.attraction_id = a.attraction_id
+    </sql>
+
+    <sql id="searchConditions">
         WHERE a.is_active = TRUE
         <if test="search.regionId != null">
             AND (r.region_id = #{search.regionId} OR r.parent_region_id = #{search.regionId})
@@ -102,15 +118,31 @@
     </select>
 
     <select id="count" resultType="long">
-        SELECT COUNT(*) <include refid="searchConditions"/>
+        SELECT COUNT(*) <include refid="searchFrom"/> <include refid="searchConditions"/>
     </select>
 
     <select id="findPage" resultMap="summary">
         SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, a.indoor_type,
             <include refid="thumbnailColumn"/>,
             <include refid="bookmarkColumn"/>
+        <include refid="searchFrom"/>
+        <if test="search.popular"><include refid="latestHubRankJoin"/></if>
         <include refid="searchConditions"/>
-        ORDER BY a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
+        ORDER BY
+        <if test="search.popular">
+            COALESCE(hub.hub_rank, 101) ASC,
+            ((SELECT COUNT(*) FROM bookmarks AS b WHERE b.attraction_id = a.attraction_id)
+             + (SELECT COUNT(DISTINCT v.member_id) FROM visit_records AS v WHERE v.attraction_id = a.attraction_id)) DESC,
+            CASE WHEN r.region_id IN (SELECT region_id FROM regions WHERE region_code = '26' AND parent_region_id IS NULL)
+                   OR r.parent_region_id IN (SELECT region_id FROM regions WHERE region_code = '26' AND parent_region_id IS NULL)
+                 THEN CASE REPLACE(a.title, ' ', '')
+                    WHEN '해운대해수욕장' THEN 5 WHEN '광안리해수욕장' THEN 5 WHEN '감천문화마을' THEN 5
+                    WHEN '해동용궁사' THEN 5 WHEN '태종대' THEN 5 WHEN '자갈치시장' THEN 5
+                    WHEN '국립해양박물관' THEN 5 WHEN '부산박물관' THEN 5 WHEN '부산현대미술관' THEN 5
+                    WHEN '부산시립미술관' THEN 5 WHEN '부산영화체험박물관' THEN 5
+                    ELSE 0 END ELSE 0 END DESC,
+        </if>
+        a.title <choose><when test="search.descending">DESC</when><otherwise>ASC</otherwise></choose>,
             a.attraction_id ASC
         LIMIT #{search.size} OFFSET #{search.offset}
     </select>
@@ -186,6 +218,7 @@
             <arg column="longitude" javaType="java.math.BigDecimal"/>
             <arg column="score" javaType="_int"/>
             <arg column="popularity" javaType="_long"/>
+            <arg column="hub_rank" javaType="java.lang.Integer"/>
         </constructor>
     </resultMap>
 
@@ -201,9 +234,10 @@
                 </when>
                 <otherwise>0</otherwise>
             </choose> AS score,
-            COALESCE(b.bookmark_count, 0) + COALESCE(v.visitor_count, 0) AS popularity
+            COALESCE(b.bookmark_count, 0) + COALESCE(v.visitor_count, 0) AS popularity, hub.hub_rank
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
+        <include refid="latestHubRankJoin"/>
         LEFT JOIN (
             SELECT attraction_id, COUNT(*) AS bookmark_count FROM bookmarks GROUP BY attraction_id
         ) AS b ON b.attraction_id = a.attraction_id
@@ -218,7 +252,7 @@
         <if test="typeId != null">
             AND a.type_id = #{typeId}
         </if>
-        ORDER BY score DESC, popularity DESC, a.attraction_id ASC
+        ORDER BY score DESC, COALESCE(hub.hub_rank, 101) ASC, popularity DESC, a.attraction_id ASC
         LIMIT #{size}
     </select>
 </mapper>

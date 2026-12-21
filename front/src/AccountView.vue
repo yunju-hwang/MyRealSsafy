@@ -1,8 +1,9 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
+import { openAuthorization, socialProviders } from './socialAuth'
 
 const props = defineProps({ preview: Boolean })
 const previewProfile = {
@@ -12,12 +13,13 @@ const previewProfile = {
 const previewPreferences = ref([{ type: 'COMPANION', value: 'FRIENDS' }, { type: 'PLACE', value: 'SEA' }])
 const auth = useAuth()
 const router = useRouter()
+const route = useRoute()
 const profile = ref(null)
 const form = ref({})
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
-const panel = ref('profile')
+const panel = ref(route.query.social === 'withdraw_confirm' ? 'withdraw' : 'profile')
 const preferences = ref([])
 const preferencesLoaded = ref(false)
 const groups = {
@@ -119,6 +121,24 @@ function updateSecurity() {
     await router.push('/login')
   })
 }
+
+function authorizeWithdrawal() {
+  return run(async () => {
+    const provider = profile.value?.socialProvider
+    if (!Object.hasOwn(socialProviders, provider)) throw new Error('연결된 소셜 계정을 확인하지 못했습니다.')
+    const result = await auth.request(`/auth/social/${provider}/withdrawal/authorize`, { method: 'POST' })
+    openAuthorization(result.authorizationUrl)
+  })
+}
+
+function confirmWithdrawal() {
+  if (!window.confirm('소셜 계정에서 탈퇴할까요?')) return
+  return run(async () => {
+    await auth.request('/auth/social/withdrawal', { method: 'DELETE' })
+    auth.clear()
+    await router.replace('/login')
+  })
+}
 </script>
 
 <template>
@@ -146,8 +166,9 @@ function updateSecurity() {
 
         <p class="os-sidebar__title">제어판 카테고리</p>
         <ul class="os-nav" role="tablist" aria-label="계정 설정 카테고리">
-          <li v-for="item in sections" :key="item.id">
+          <li v-for="item in sections" :key="item.id" v-show="item.id !== 'password' || !profile.socialProvider">
             <button
+              v-if="item.id !== 'password' || !profile.socialProvider"
               type="button"
               role="tab"
               class="os-nav__item"
@@ -264,7 +285,7 @@ function updateSecurity() {
         </div>
 
         <!-- 비밀번호 변경 -->
-        <div v-else-if="panel === 'password'" class="cp-sheet">
+        <div v-else-if="panel === 'password' && !profile.socialProvider" class="cp-sheet">
           <fieldset class="os-group">
             <legend>비밀번호 변경</legend>
             <form class="cp-form" @submit.prevent="updateSecurity">
@@ -295,7 +316,20 @@ function updateSecurity() {
               <p class="os-alert">
                 계정을 삭제하면 로그인 정보와 저장된 취향 설정이 즉시 제거되며 되돌릴 수 없습니다.
               </p>
-              <form class="cp-form" @submit.prevent="updateSecurity">
+              <div v-if="profile.socialProvider && route.query.social === 'withdraw_confirm'" class="cp-form">
+                <p class="os-alert os-alert--info">소셜 계정 확인을 마쳤습니다. 탈퇴를 계속할까요?</p>
+                <div class="cp-actions">
+                  <button type="button" class="os-btn os-btn--danger" :disabled="busy || preview" @click="confirmWithdrawal">
+                    소셜 계정 탈퇴 확인
+                  </button>
+                </div>
+              </div>
+              <div v-else-if="profile.socialProvider" class="cp-actions">
+                <button type="button" class="os-btn os-btn--danger" :disabled="busy || preview" @click="authorizeWithdrawal">
+                  소셜 계정으로 본인 확인
+                </button>
+              </div>
+              <form v-else class="cp-form" @submit.prevent="updateSecurity">
                 <label class="os-field">
                   <span>현재 비밀번호 확인</span>
                   <input v-model="form.currentPassword" class="os-input" required type="password" maxlength="72" autocomplete="current-password">

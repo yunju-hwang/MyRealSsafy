@@ -91,14 +91,15 @@ public class TravelPlanService {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
         }
         // 공개 여부와 소유권을 확인한 뒤 일정과 경비를 읽는다.
-        if (!plan.isPublic() && !mapper.isOwner(planId, memberId)) {
+        boolean owner = mapper.isOwner(planId, memberId);
+        if (!plan.isPublic() && !owner) {
             throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획을 볼 권한이 없습니다.");
         }
         var itemsByDay = mapper.findItems(planId).stream().collect(Collectors.groupingBy(Item::dayId));
         var days = mapper.findDays(planId).stream().map(day ->
                 new Day(day.dayId(), day.dayNumber(), day.travelDate(), day.memo(),
                         itemsByDay.getOrDefault(day.dayId(), List.of()))).toList();
-        return Detail.from(plan, days, mapper.sumExpenses(planId));
+        return Detail.from(plan, days, mapper.sumExpenses(planId), owner);
     }
 
     @Transactional

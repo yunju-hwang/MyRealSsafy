@@ -18,6 +18,12 @@ import JourneysView from './JourneysView.vue'
 import DesktopView from './DesktopView.vue'
 import LandmarkCollection from './LandmarkCollection.vue'
 import TravelDemo from './TravelDemo.vue'
+import CommunityView from './CommunityView.vue'
+import TravelRecordsView from './TravelRecordsView.vue'
+import NotificationsView from './NotificationsView.vue'
+import ServerIslandView from './ServerIslandView.vue'
+import HotPlacesView from './HotPlacesView.vue'
+import TourismUpdatesView from './TourismUpdatesView.vue'
 import LandmarkObservatory from './LandmarkObservatory.vue'
 import PlannerView from './planner/PlannerView.vue'
 
@@ -159,8 +165,14 @@ onMounted(restoreSession)
           </div>
         </section>
 
-        <LandmarkObservatory v-else-if="route.path === '/island'"/>
-        <TravelDemo v-else :page="route.path" :can-moderate="isAdmin && route.path === '/community'"/>
+        <LandmarkObservatory v-else-if="route.path === '/island' && route.query.demo === '1'"/>
+        <ServerIslandView v-else-if="route.path === '/island'"/>
+        <CommunityView v-else-if="route.path === '/community'"/>
+        <TravelRecordsView v-else-if="route.path === '/records'"/>
+        <NotificationsView v-else-if="route.path === '/notifications'"/>
+        <HotPlacesView v-else-if="route.path === '/hot-places'"/>
+        <TourismUpdatesView v-else-if="route.path === '/tourism-updates'"/>
+        <TravelDemo v-else :page="route.path"/>
       </OsWindow>
     </main>
 

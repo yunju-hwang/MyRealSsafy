@@ -1,15 +1,20 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { api } from './api'
 import OsIcon from './os/OsIcon.vue'
 import TravelMap from './TravelMap.vue'
+import AttractionDiscovery from './AttractionDiscovery.vue'
+import { useAuth } from './stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuth()
 const keyword = ref(String(route.query.keyword || ''))
 const region = ref('')
 const type = ref('')
+const sort = ref('')
 const selectedId = ref('')
 const viewMode = ref('details') // 'details' | 'icons' | 'map'
 const sidebarOpen = ref(false)
@@ -28,6 +33,12 @@ const filterError = ref('')
 const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
+const bookmarkBusy = ref(false)
+const bookmarkError = ref('')
+const linkedId = computed(() => {
+  const id = route.query.attractionId
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : ''
+})
 const retry = ref(0)
 
 const hasFilters = computed(() => Boolean(keyword.value.trim() || region.value || type.value))
@@ -45,6 +56,12 @@ const subRegionsByParent = computed(() => {
   return map
 })
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
+const order = computed(() => {
+  if (sort.value) return sort.value
+  const selected = regions.value.find(item => String(item.regionId) === String(region.value))
+  const province = provinces.value.find(item => item.regionId === selected?.parentRegionId) || selected
+  return province?.regionCode === '26' ? 'popularity,desc' : 'name,asc'
+})
 
 const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
 
@@ -81,8 +98,8 @@ async function loadFilters() {
 }
 onMounted(loadFilters)
 
-watch([keyword, region, type], () => { page.value = 0 }, { flush: 'sync' })
-watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPage], _, onCleanup) => {
+watch([keyword, region, type, order], () => { page.value = 0 }, { flush: 'sync' })
+watch([keyword, region, type, page, retry, order], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
   let active = true
   loading.value = true
   searchError.value = ''
@@ -92,6 +109,7 @@ watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPa
     if (query.trim()) params.set('keyword', query.trim())
     if (regionId) params.set('regionId', regionId)
     if (typeId) params.set('typeId', typeId)
+    if (sortOrder !== 'name,asc') params.set('sort', sortOrder)
     try {
       const data = await api('/attractions?' + params)
       if (!active) return
@@ -109,22 +127,39 @@ watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPa
   onCleanup(() => { active = false; clearTimeout(timer) })
 }, { immediate: true })
 
-watch(selectedId, async (id, _, onCleanup) => {
+watch([() => linkedId.value || selectedId.value, () => auth.member?.memberId], async ([id, memberId], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   detail.value = null
   detailError.value = ''
+  bookmarkError.value = ''
   detailLoading.value = Boolean(id)
   if (!id) return
   try {
-    const data = await api('/attractions/' + id)
+    const data = await (memberId == null ? api('/attractions/' + id) : auth.request('/attractions/' + id))
     if (active) detail.value = data
   } catch (error) {
     if (active) detailError.value = error.message
   } finally {
     if (active) detailLoading.value = false
   }
-})
+}, { immediate: true })
+
+async function toggleBookmark() {
+  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
+  const current = detail.value
+  if (!current || bookmarkBusy.value) return
+  bookmarkBusy.value = true
+  bookmarkError.value = ''
+  try {
+    await auth.request(`/attractions/${current.attractionId}/bookmark`, { method: current.bookmarked ? 'DELETE' : 'POST' })
+    if (detail.value === current) detail.value = { ...current, bookmarked: !current.bookmarked }
+  } catch (error) {
+    if (detail.value === current) bookmarkError.value = error.message
+  } finally {
+    bookmarkBusy.value = false
+  }
+}
 
 const mapStops = computed(() => {
   const places = results.value.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
@@ -137,7 +172,7 @@ const mapStops = computed(() => {
   const width = Math.max(...longitudes) - west
   return places.map(item => ({
     ...item,
-    description: item.id === selectedId.value && detail.value
+    description: item.id === (linkedId.value || selectedId.value) && detail.value
       ? [detail.value.address, detail.value.description, detail.value.telephone].filter(Boolean).join(' · ')
       : item.address,
     x: width ? 12 + (item.longitude - west) / width * 76 : 50,
@@ -191,6 +226,7 @@ function reset() {
   keyword.value = ''
   region.value = ''
   type.value = ''
+  sort.value = ''
   selectedId.value = ''
   expandedProvinceId.value = null
 }
@@ -282,6 +318,45 @@ function reset() {
           <span>지도</span>
         </button>
       </div>
+    </div>
+
+    <!-- Sub-toolbar: Sort & Quick Shortcuts -->
+    <div class="os-toolbar explore__subbar">
+      <label class="explore__sort-wrap">
+        <span class="os-meta">정렬</span>
+        <select v-model="sort" class="os-select explore__sort" aria-label="정렬">
+          <option value="">기본 (부산 선택 시 중심 관광지 우선)</option>
+          <option value="popularity,desc">중심 관광지 우선</option>
+          <option value="name,asc">이름순</option>
+        </select>
+      </label>
+      <span class="os-toolbar__spacer" />
+      <RouterLink class="os-btn os-btn--sm" to="/hot-places">핫플레이스</RouterLink>
+      <RouterLink class="os-btn os-btn--sm" to="/tourism-updates">공지·관광 소식</RouterLink>
+    </div>
+
+    <!-- Linked Attraction Detail Panel -->
+    <section v-if="linkedId" class="os-panel explore__linked" aria-labelledby="linked-attraction-title">
+      <div class="explore__linked-head">
+        <h2 id="linked-attraction-title" class="explore__linked-title">{{ detail?.name || '관광지 상세' }}</h2>
+        <RouterLink class="os-btn os-btn--sm" :to="{ path: '/explore', query: { ...route.query, attractionId: undefined } }">상세 닫기</RouterLink>
+      </div>
+      <p v-if="detailLoading" class="os-meta" role="status">상세 정보를 불러오는 중이에요.</p>
+      <p v-else-if="detailError" class="os-alert" role="alert">{{ detailError }}</p>
+      <template v-else-if="detail">
+        <p v-if="detail.address" class="os-meta">{{ detail.address }}</p>
+        <p v-if="detail.description">{{ detail.description }}</p>
+        <p v-if="detail.telephone" class="os-mono os-meta">{{ detail.telephone }}</p>
+        <div class="explore__linked-actions">
+          <RouterLink class="os-btn os-btn--primary os-btn--sm" :to="{ path: '/records', query: { attractionId: detail.attractionId, tab: 'visits' }, hash: '#visit-check' }">방문 인증</RouterLink>
+          <button type="button" class="os-btn os-btn--sm" :disabled="bookmarkBusy" :aria-pressed="Boolean(detail.bookmarked)" @click="toggleBookmark">{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</button>
+        </div>
+        <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
+      </template>
+    </section>
+
+    <div class="explore__discovery">
+      <AttractionDiscovery :region-id="region" :type-id="type" />
     </div>
 
     <!-- 3-Pane Explorer Body -->
@@ -450,7 +525,6 @@ function reset() {
             </tbody>
           </table>
         </div>
-
         <!-- View 2: Large Icons Grid -->
         <div v-else-if="viewMode === 'icons'" class="explore__scroll explore__grid-wrap">
           <div class="explore__grid">
@@ -580,6 +654,24 @@ function reset() {
                 <OsIcon name="map" :size="14" />
                 <span>지도에서 위치 보기</span>
               </button>
+              <template v-if="detail">
+                <button
+                  type="button"
+                  class="os-btn os-btn--block"
+                  :disabled="bookmarkBusy"
+                  :aria-pressed="Boolean(detail.bookmarked)"
+                  @click="toggleBookmark"
+                >
+                  <span>{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</span>
+                </button>
+                <RouterLink
+                  class="os-btn os-btn--block"
+                  :to="{ path: '/records', query: { attractionId: detail.attractionId, tab: 'visits' }, hash: '#visit-check' }"
+                >
+                  방문 인증
+                </RouterLink>
+                <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
+              </template>
             </div>
           </template>
 
@@ -697,6 +789,52 @@ button.explore__crumb:hover {
 .explore__views {
   display: inline-flex;
   gap: 4px;
+}
+
+.explore__subbar {
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.explore__sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.explore__sort {
+  min-height: 28px;
+  padding-block: 2px;
+  font-size: var(--os-text-xs);
+}
+
+.explore__linked {
+  margin: 8px 10px 0;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.explore__linked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.explore__linked-title {
+  margin: 0;
+  font-size: var(--os-text-base);
+}
+
+.explore__linked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explore__discovery {
+  padding: 8px 10px 0;
 }
 
 /* 3-pane explorer layout */

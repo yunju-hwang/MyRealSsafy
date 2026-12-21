@@ -20,12 +20,12 @@ public final class TravelPlanView {
     public record Detail(long planId, String authorNickname, long regionId, String regionName, String title, String description,
                          LocalDate startDate, LocalDate endDate, int travelerCount, BigDecimal budget,
                          String transportType, boolean isPublic, Status status, int version,
-                         List<Day> days, ExpenseTotals expenseTotals, Progress progress) {
-        public static Detail from(Summary plan, List<Day> days, ExpenseTotals totals) {
+                         List<Day> days, ExpenseTotals expenseTotals, Progress progress, boolean isOwner) {
+        public static Detail from(Summary plan, List<Day> days, ExpenseTotals totals, boolean isOwner) {
             var items = days.stream().flatMap(day -> day.items().stream()).toList();
             return new Detail(plan.planId(), plan.authorNickname(), plan.regionId(), plan.regionName(), plan.title(), plan.description(),
                     plan.startDate(), plan.endDate(), plan.travelerCount(), plan.budget(), plan.transportType(),
-                    plan.isPublic(), plan.status(), plan.version(), days, totals, Progress.from(items));
+                    plan.isPublic(), plan.status(), plan.version(), days, totals, Progress.from(items), isOwner);
         }
     }
 

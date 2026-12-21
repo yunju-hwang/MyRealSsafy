@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { analyticsToday, report } from './analytics'
 import OsIcon from './os/OsIcon.vue'
+import AdminOperations from './AdminOperations.vue'
 
 const period = ref(7)
 const sample = ref(false)
@@ -83,6 +84,10 @@ function csv() {
         <OsIcon name="download" :size="13"/>
         <span>CSV 내려받기</span>
       </button>
+    </div>
+
+    <div class="os-content mon-ops-wrap">
+      <AdminOperations/>
     </div>
 
     <div class="mon-kpi-strip" role="region" aria-label="핵심 지표">

@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
+import { openAuthorization, socialProviders } from './socialAuth'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,15 +14,18 @@ const checks = ref({})
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
+const sentEmail = ref('')
+const socialTerms = ref(false)
+const socialReturnKey = 'tripbit.social-return'
 const termsUrl = import.meta.env.VITE_TERMS_URL
 const privacyUrl = import.meta.env.VITE_PRIVACY_URL
-const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/account', '/admin'])
-const returnTarget = computed(() => {
-  const next = route.query.next
+const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/hot-places', '/tourism-updates', '/account', '/notifications', '/admin'])
+function safeReturn(next) {
   if (typeof next !== 'string' || !next.startsWith('/') || /^\/[/\\]/.test(next)) return null
   const resolved = router.resolve(next)
   return returnPaths.has(resolved.path) ? resolved.fullPath : null
-})
+}
+const returnTarget = computed(() => safeReturn(route.query.next))
 const returnQuery = computed(() => returnTarget.value ? { next: returnTarget.value } : {})
 const resetToken = route.path === '/reset-password' ? new URLSearchParams(route.hash.slice(1)).get('token') : null
 if (resetToken && route.path === '/reset-password') {
@@ -59,6 +63,43 @@ function check(field, path) {
   })
 }
 
+function sendVerification() {
+  const email = form.value.email?.trim()
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    error.value = '인증 코드를 받을 이메일을 입력해 주세요.'
+    return
+  }
+  return run(async () => {
+    await api('/auth/signup/email-verification', { method: 'POST', body: { email } })
+    if (form.value.email?.trim() === email) {
+      sentEmail.value = email
+      message.value = '이메일로 인증 코드를 보냈습니다. 코드는 10분 동안 유효합니다.'
+    }
+  })
+}
+
+function socialLogin(provider) {
+  return run(async () => {
+    const result = await api(`/auth/social/${provider}/authorize?termsAgreed=${socialTerms.value}`)
+    try { sessionStorage.setItem(socialReturnKey, returnTarget.value || '/account') } catch {}
+    openAuthorization(result.authorizationUrl)
+  })
+}
+
+onMounted(() => {
+  if (route.path !== '/login' || route.query.social !== 'success') return
+  run(async () => {
+    await auth.restore()
+    if (!auth.member) throw new Error(auth.error || '소셜 로그인 세션을 불러오지 못했습니다.')
+    let next
+    try {
+      next = sessionStorage.getItem(socialReturnKey)
+      sessionStorage.removeItem(socialReturnKey)
+    } catch {}
+    await router.replace(safeReturn(next) || '/account')
+  })
+})
+
 function submit() {
   return run(async () => {
     const { loginId, password, passwordConfirm, email, nickname, termsAgreed, newPassword } = form.value
@@ -69,7 +110,9 @@ function submit() {
       await router.replace({ path, query, hash, state: { courseDraft: path === '/community' ? courseDraft ?? null : null } })
     } else if (route.path === '/signup') {
       if (password !== passwordConfirm) throw new Error('비밀번호 확인이 일치하지 않습니다.')
-      await api('/auth/signup', { method: 'POST', body: { loginId, password, passwordConfirm, email, nickname, termsAgreed: Boolean(termsAgreed) } })
+      const emailVerificationCode = form.value.emailVerificationCode?.trim()
+      await api('/auth/signup', { method: 'POST', body: { loginId, password, passwordConfirm, email, nickname,
+        termsAgreed: Boolean(termsAgreed), ...(emailVerificationCode ? { emailVerificationCode } : {}) } })
       await router.replace({ path: '/login', query: { ...returnQuery.value, joined: '1' } })
     } else if (route.path === '/forgot-password') {
       await api('/auth/password/reset-request', { method: 'POST', body: { email } })
@@ -213,7 +256,7 @@ function submit() {
                 maxlength="255"
                 autocomplete="email"
                 placeholder="name@example.com"
-                @input="delete checks.email"
+                @input="delete checks.email; sentEmail = ''; form.emailVerificationCode = ''"
               >
               <button
                 v-if="route.path === '/signup'"
@@ -229,6 +272,27 @@ function submit() {
           <small v-if="route.path === '/signup' && checks.email" class="auth-check-status" role="status">
             {{ checks.email }}
           </small>
+          <div v-if="route.path === '/signup'" class="auth-inline-input">
+            <button
+              class="os-btn os-btn--sm"
+              type="button"
+              :disabled="busy"
+              @click="sendVerification"
+            >
+              이메일 인증 코드 받기
+            </button>
+          </div>
+          <label v-if="route.path === '/signup' && sentEmail" class="os-field">
+            <span>이메일 인증 코드</span>
+            <input
+              v-model.trim="form.emailVerificationCode"
+              class="os-input"
+              autocomplete="one-time-code"
+              maxlength="32"
+              pattern="[a-f0-9]{32}"
+              placeholder="인증 코드 입력"
+            >
+          </label>
         </div>
 
         <template v-if="route.path === '/signup'">
@@ -270,6 +334,30 @@ function submit() {
           </button>
         </div>
       </form>
+
+      <fieldset v-if="route.path === '/login'" class="os-group auth-social" aria-label="소셜 로그인">
+        <legend>소셜 로그인</legend>
+        <div class="auth-social__buttons">
+          <button
+            v-for="(label, provider) in socialProviders"
+            :key="provider"
+            type="button"
+            class="os-btn"
+            :disabled="busy"
+            @click="socialLogin(provider)"
+          >
+            {{ label }}로 로그인
+          </button>
+        </div>
+        <label class="os-check">
+          <input v-model="socialTerms" type="checkbox">
+          <span>소셜 계정으로 처음 가입하는 경우 필수 약관에 동의합니다</span>
+        </label>
+        <div v-if="termsUrl || privacyUrl" class="auth-terms__links">
+          <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">이용약관</a>
+          <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">개인정보 처리방침</a>
+        </div>
+      </fieldset>
 
       <footer class="auth-footer">
         <template v-if="route.path === '/login'">
@@ -352,6 +440,17 @@ function submit() {
 
 .auth-actions {
   padding-top: 2px;
+}
+
+.auth-social {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-social__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .auth-footer {
