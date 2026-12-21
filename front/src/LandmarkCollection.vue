@@ -9,7 +9,7 @@ import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius
 const boardSize = 10
 const figureSize = 2
 const figuresPerRow = boardSize / figureSize
-const landmarks = Object.values(REGION_LANDMARK_MAP)
+const landmarks = Object.entries(REGION_LANDMARK_MAP).map(([regionKey, item]) => ({ ...item, regionKey }))
 const visitPoints = { ...Object.fromEntries(existingLandmarks.map(item => [item.id, item.visit])), ...collectionVisitPoints }
 const legacyNames = new Map([...existingLandmarks, ...collectionCatalog].map(item => [item.id, item.name]))
 const coordinate = (row, column) => String.fromCharCode(65 + row) + (column + 1)
@@ -230,7 +230,10 @@ onUnmounted(() => {
                   <span class="slot-artwork">
                     <CollectionFigurine :id="landmark.id" class="slot-figure" />
                   </span>
-                  <span class="slot-name">{{ landmark.name }}</span>
+                  <span class="slot-caption">
+                    <strong class="slot-region">{{ landmark.regionKey }}</strong>
+                    <span class="slot-name">→ {{ landmark.name }}</span>
+                  </span>
                 </button>
 
                 <span
@@ -266,6 +269,7 @@ onUnmounted(() => {
           </div>
 
           <div class="inspector-title-block">
+            <span class="os-badge os-badge--blue">{{ selected.regionKey }} → {{ selected.name }}</span>
             <h2 class="os-heading">{{ selected.name }}</h2>
             <p class="os-meta">{{ selected.label }} · {{ selected.group }}</p>
           </div>
@@ -553,11 +557,24 @@ button.cabinet-slot.is-selected {
   opacity: 0.42;
 }
 
+.slot-caption {
+  width: 100%;
+  display: grid;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.slot-region {
+  font-size: 10px;
+  font-weight: 750;
+  color: var(--os-blue-700);
+}
+
 .slot-name {
   width: 100%;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

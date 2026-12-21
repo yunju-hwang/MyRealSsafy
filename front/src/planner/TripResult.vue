@@ -56,6 +56,7 @@ watch([() => props.proposal, active], async ([proposal, day], _, onCleanup) => {
     y: height ? 15 + (north - place.latitude) / height * 70 : 50,
   }))
 }, { immediate: true })
+const serverStopById = computed(() => new Map(serverStops.value.map(stop => [stop.id, stop])))
 const mapStops = computed(() => props.proposal ? serverStops.value : active.value.stops.map(stop => ({
   ...stop, photoId: places.find(place => place.name === stop.name)?.id,
 })))
@@ -249,6 +250,9 @@ function reasonFor(stop) {
               <div v-if="proposal" class="res-stop-copy">
                 <small class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
                 <h3>{{ stop.name }}</h3>
+                <p v-if="serverStopById.get(stop.id)?.description" class="res-stop-desc">
+                  {{ serverStopById.get(stop.id).description }}
+                </p>
               </div>
 
               <div v-else class="res-stop-copy">
@@ -346,6 +350,7 @@ function reasonFor(stop) {
 }
 
 .res-header {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -429,6 +434,7 @@ function reasonFor(stop) {
 }
 
 .tp-days {
+  flex: none;
   padding-top: 6px;
   background: var(--os-sky-50);
   overflow-x: auto;
@@ -443,7 +449,7 @@ function reasonFor(stop) {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr);
   flex: 1;
-  min-height: 0;
+  min-height: 380px;
 }
 
 .res-doc {

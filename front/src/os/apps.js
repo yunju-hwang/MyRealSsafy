@@ -17,7 +17,7 @@ export const apps = [
   { id: 'persona', path: '/travel-test', title: '여행 성향 진단', label: '성향 진단', icon: 'persona', size: 'full', desktop: true, group: 'main', hint: '8문항으로 알아보는 여행 유형' },
   { id: 'trips', path: '/trips', title: '여행 문서', label: '여행 문서', icon: 'documents', size: 'full', desktop: true, group: 'personal', hint: '내 여행 일정 폴더' },
   { id: 'collection', path: '/collection', title: '수집품 보관함', label: '수집품 보관함', icon: 'collection', size: 'full', desktop: true, group: 'personal', hint: '방문 인증으로 모은 랜드마크' },
-  { id: 'island', path: '/island', title: '나의 여행 지도', label: '여행 지도', icon: 'island', size: 'full', desktop: true, group: 'personal', hint: '수집한 랜드마크를 지도에 배치' },
+  { id: 'island', path: '/island', title: '수집품 보관함 · 여행 지도', label: '여행 지도', icon: 'island', size: 'full', desktop: true, group: 'personal', hint: '수집한 랜드마크 보관함과 여행 지도' },
   { id: 'records', path: '/records', title: '여행 기록', label: '여행 기록', icon: 'records', size: 'full', desktop: true, group: 'personal', hint: '여행 일지와 방문 인증' },
   { id: 'community', path: '/community', title: '커뮤니티', label: '커뮤니티', icon: 'community', size: 'full', desktop: true, group: 'main', hint: '여행자 게시판과 코스 공유' },
   { id: 'hot-places', path: '/hot-places', title: '핫플레이스', label: '핫플레이스', icon: 'explorer', size: 'full', desktop: false, group: 'main', hint: '추천 핫플레이스 등록·조회' },
@@ -29,6 +29,7 @@ export const apps = [
   { id: 'signup', path: '/signup', title: '새 사용자 계정 만들기', label: '회원가입', icon: 'key', size: 'compact', desktop: false, group: 'auth' },
   { id: 'forgot', path: '/forgot-password', title: '비밀번호 찾기', label: '비밀번호 찾기', icon: 'key', size: 'compact', desktop: false, group: 'auth' },
   { id: 'reset', path: '/reset-password', title: '비밀번호 재설정', label: '비밀번호 재설정', icon: 'key', size: 'compact', desktop: false, group: 'auth' },
+  { id: 'terms', path: '/terms', title: '필수 약관 · 개인정보 처리방침', label: '이용약관', icon: 'documents', size: 'medium', desktop: false, group: 'system', hint: '서비스 이용약관 및 개인정보 처리방침' },
 ]
 
 export const notFoundApp = { id: 'not-found', path: '', title: '찾을 수 없음', label: '오류', icon: 'notfound', size: 'compact' }

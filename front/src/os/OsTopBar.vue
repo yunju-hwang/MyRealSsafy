@@ -34,7 +34,7 @@ const primaryNav = [
   ['/', '홈'],
   ['/explore', '관광지 탐색'],
   ['/travel-test', '여행 유형 테스트'],
-  ['/planner', 'AI 항로 설계소'],
+  ['/planner', 'AI 여행 플래너'],
   ['/community', '커뮤니티'],
   ['/desktop', 'My desktop'],
 ]

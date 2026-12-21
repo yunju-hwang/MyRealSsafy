@@ -4,6 +4,9 @@ import { useRoute } from 'vue-router'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
 
+const props = defineProps({
+  inline: { type: Boolean, default: false },
+})
 const route = useRoute()
 const auth = useAuth()
 const opened = ref(false)
@@ -208,13 +211,26 @@ async function send(value) {
   }
 }
 
+async function focusInput(initialQuestion = '') {
+  await nextTick()
+  if (typeof initialQuestion === 'string' && initialQuestion.trim() && auth.member) {
+    await send(initialQuestion)
+  }
+  field.value?.focus({ preventScroll: true })
+  scrollLog()
+}
+
 watch(() => route.path, () => { opened.value = false })
-defineExpose({ open: (initial = '') => toggle(true, initial) })
+defineExpose({
+  open: (initial = '') => props.inline ? focusInput(initial) : toggle(true, initial),
+  focusInput,
+})
 </script>
 
 <template>
-  <div class="tripi">
+  <div class="tripi" :class="{ 'tripi--inline': inline }">
     <button
+      v-if="!inline"
       ref="trigger"
       class="tripi-launch"
       :class="{ 'is-open': opened }"
@@ -229,13 +245,14 @@ defineExpose({ open: (initial = '') => toggle(true, initial) })
       <span class="tripi-launch-label">TRIPBOT</span>
     </button>
     <section
-      v-show="opened"
-      id="tripi-panel"
-      class="tripi-window os-subwindow"
-      aria-labelledby="tripi-title"
-      @keydown.esc.stop="toggle(false)"
+      v-show="inline || opened"
+      :id="inline ? undefined : 'tripi-panel'"
+      :class="inline ? 'tripi-inline-body' : 'tripi-window os-subwindow'"
+      :aria-labelledby="inline ? undefined : 'tripi-title'"
+      :aria-label="inline ? 'TRIPBOT 메인 화면 챗봇' : undefined"
+      @keydown.esc.stop="!inline && toggle(false)"
     >
-      <header class="os-subwindow__bar tripi-bar">
+      <header v-if="!inline" class="os-subwindow__bar tripi-bar">
         <span class="tripi-bar__title">
           <OsIcon name="assistant" :size="16"/>
           <span id="tripi-title">TRIPBOT.chat · 여행 도우미</span>
@@ -301,7 +318,7 @@ defineExpose({ open: (initial = '') => toggle(true, initial) })
                 :to="plannerLink(action.conditions)"
                 @click="opened = false"
               >
-                여행 조건으로 항로 설계하기 →
+                여행 조건으로 AI 플래너 열기 →
               </RouterLink>
               <button
                 v-else-if="action.type === 'ADD_ATTRACTION_TO_PLAN'"
@@ -369,6 +386,46 @@ defineExpose({ open: (initial = '') => toggle(true, initial) })
 
 <style scoped>
 .tripi { position: relative; flex: none; }
+.tripi--inline {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tripi-inline-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--os-ink);
+}
+.tripi--inline .tripi-log {
+  padding: 9px 10px;
+  gap: 7px;
+}
+.tripi--inline .tripi-msg {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.tripi--inline .tripi-tools {
+  padding: 5px 8px;
+}
+.tripi--inline .tripi-suggestions {
+  padding: 5px 8px;
+}
+.tripi--inline .tripi-composer {
+  padding: 6px 8px;
+}
+.tripi--inline .tripi-composer .os-input {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.tripi--inline .tripi-composer .os-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
 
 .tripi-launch {
   display: inline-flex;

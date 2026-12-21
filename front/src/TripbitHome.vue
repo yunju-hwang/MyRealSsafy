@@ -8,16 +8,15 @@ import { readLocal, savedTrips } from './planner/storage'
 import { visitRewardsKey } from './visitDemo'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
-
-const emit = defineEmits(['open-chat'])
+import TripiChat from './TripiChat.vue'
 
 const router = useRouter()
 const auth = useAuth()
 const theme = useOsTheme()
 
 const searchQuery = ref('')
-const quickMessage = ref('')
 const selectedSpot = ref('제주 성산일출봉')
+const inlineChatRef = ref(null)
 
 /* Interactive multi-window drag & z-index focus manager */
 const topZ = ref(10)
@@ -109,10 +108,9 @@ function openSearch() {
   router.push({ path: '/explore', query: q ? { keyword: q } : {} })
 }
 
-function submitQuickChat() {
-  const text = quickMessage.value.trim()
-  quickMessage.value = ''
-  emit('open-chat', text)
+function focusChat(initial = '') {
+  focusCard('messenger')
+  inlineChatRef.value?.focusInput(initial)
 }
 
 function cycleWallpaper() {
@@ -120,6 +118,8 @@ function cycleWallpaper() {
   const next = wallpaperThemes[(idx + 1) % wallpaperThemes.length]
   theme.setWallpaper(next.id)
 }
+
+defineExpose({ focusChat })
 </script>
 
 <template>
@@ -373,41 +373,23 @@ function cycleWallpaper() {
         </div>
       </section>
 
-      <!-- Draggable Y2K Lime-Bubble Messenger Window: TRIPBOT.chat -->
+      <!-- Draggable Y2K Lime-Bubble Messenger Window: TRIPBOT.chat (Inline AI Chatbot) -->
       <section
         class="y2k-win y2k-messenger"
         :class="{ 'is-focused': activeCard === 'messenger' }"
         :style="cardStyle('messenger')"
-        aria-label="TRIPBOT 빠른 메시지"
+        aria-label="TRIPBOT 바로 질문하기"
         @pointerdown="focusCard('messenger')"
       >
         <header class="y2k-win__bar y2k-messenger__bar is-draggable" @pointerdown="startCardDrag('messenger', $event)">
           <span class="y2k-messenger__title">
             <OsIcon name="assistant" :size="16"/>
-            TRIPBOT.chat
+            TRIPBOT.chat · 바로 질문하기
           </span>
           <OsPixelSprites kind="bubble" mood="heart" :size="20"/>
         </header>
 
-        <div class="y2k-messenger__log">
-          <div class="y2k-chat-bubble">
-            어디로 떠날지 고민될 땐 나에게 물어봐!
-          </div>
-          <div class="y2k-chat-bubble y2k-chat-bubble--reply">
-            실제 AI 챗봇으로 관광지 추천·날씨 확인·일정 추가까지 바로 도와줄게 ✨
-          </div>
-        </div>
-
-        <form class="y2k-messenger__form" @submit.prevent="submitQuickChat">
-          <input
-            v-model="quickMessage"
-            type="text"
-            maxlength="200"
-            placeholder="Messages…"
-            aria-label="TRIPBOT에게 빠른 질문 보내기"
-          >
-          <button type="submit" class="y2k-go-btn">GO!</button>
-        </form>
+        <TripiChat ref="inlineChatRef" inline />
       </section>
 
       <!-- Bottom-right Rocket Trash + TRIPBOT Strip -->
@@ -419,11 +401,11 @@ function cycleWallpaper() {
             <small>여행 문서 {{ tripCount }}건</small>
           </span>
         </RouterLink>
-        <button type="button" class="y2k-trash-pill" @click="emit('open-chat', '')">
+        <button type="button" class="y2k-trash-pill" @click="focusChat('')">
           <OsIcon name="assistant" :size="24"/>
           <span>
             <strong>TRIPBOT</strong>
-            <small>도우미 열기</small>
+            <small>바로 질문하기</small>
           </span>
         </button>
       </div>
@@ -716,34 +698,9 @@ function cycleWallpaper() {
 .y2k-wave-btn--play:hover { filter: brightness(1.05); }
 
 /* Messenger Window */
-.y2k-messenger { flex: 1; }
+.y2k-messenger { flex: 1; min-height: 220px; }
 .y2k-messenger__bar { justify-content: space-between; }
 .y2k-messenger__title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
-.y2k-messenger__log {
-  flex: 1; min-height: 0; overflow: auto; padding: 10px;
-  display: flex; flex-direction: column; gap: 7px;
-  background: linear-gradient(180deg, #f8fbff 0%, #edf6ff 100%);
-}
-.y2k-chat-bubble {
-  max-width: 92%; padding: 7px 10px;
-  border: 1px solid var(--os-lime-border); border-radius: 10px 10px 10px 3px;
-  background: var(--os-lime-soft); color: var(--os-ink); font-size: 12px; font-weight: 600; line-height: 1.4;
-}
-.y2k-chat-bubble--reply {
-  align-self: flex-end; border-color: var(--os-sky-300);
-  border-radius: 10px 10px 3px 10px; background: var(--os-white);
-}
-.y2k-messenger__form {
-  display: flex; gap: 6px; padding: 7px 8px;
-  border-top: 1px solid var(--os-line); background: linear-gradient(180deg, #eef6ff, #dcebff);
-}
-.y2k-messenger__form input { flex: 1; min-width: 0; height: 28px; border-radius: 999px; padding: 0 10px; font-size: 12px; }
-.y2k-go-btn {
-  height: 28px; padding: 0 12px; border: 1px solid var(--os-line-strong); border-radius: 6px;
-  background: var(--os-btn-gloss); color: var(--os-ink);
-  font-family: var(--os-font-display); font-size: 11.5px; font-weight: 800;
-}
-.y2k-go-btn:hover { background: var(--os-lime-soft); border-color: var(--os-lime-border); }
 
 /* Bottom-right Rocket Trash + TRIPBOT strip */
 .y2k-trash-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
