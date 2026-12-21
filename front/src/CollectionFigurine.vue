@@ -122,6 +122,18 @@ const artwork = {
     <path d="M50 70 L56 67 L62 70 L56 73 Z" fill="#df5f5f"/>
   </svg>
 
+  <!-- 세종호수공원 -->
+  <svg v-else-if="id === 'sejong-lake'" viewBox="0 0 120 120" class="figurine-svg" aria-hidden="true">
+    <ellipse cx="60" cy="98" rx="44" ry="12" fill="#c6d3ea"/>
+    <ellipse cx="60" cy="93" rx="44" ry="11.5" fill="#9cd3ff" stroke="#1d2742" stroke-width="1.4"/>
+    <path d="M24 91 Q60 76 96 91" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+    <path d="M30 82 Q60 40 90 82 Z" fill="#eef6ff" stroke="#1d2742" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M38 82 Q60 52 82 82 Z" fill="#6f9be8" stroke="#1d2742" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M22 86 Q60 68 98 86" fill="none" stroke="#2c5cc6" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="30" cy="84" r="6" fill="#5aa95f" stroke="#1d2742" stroke-width="1.2"/>
+    <circle cx="91" cy="83" r="6.5" fill="#5aa95f" stroke="#1d2742" stroke-width="1.2"/>
+  </svg>
+
   <!-- 울릉도/독도 등대 -->
   <svg v-else viewBox="0 0 120 120" class="figurine-svg" aria-hidden="true">
     <ellipse cx="60" cy="98" rx="44" ry="12" fill="#c6d3ea"/>

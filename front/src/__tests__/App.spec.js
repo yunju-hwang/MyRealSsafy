@@ -43,7 +43,7 @@ describe('My Real SSAFY', () => {
       ['홈', '/'],
       ['관광지 탐색', '/explore'],
       ['여행 유형 테스트', '/travel-test'],
-      ['AI 항로 설계소', '/planner'],
+      ['AI 여행 플래너', '/planner'],
       ['커뮤니티', '/community'],
       ['My desktop', '/desktop'],
     ])
@@ -55,7 +55,7 @@ describe('My Real SSAFY', () => {
     await app.get('form.portal-search').trigger('submit')
     await flushPromises()
     expect(router.currentRoute.value.query.keyword).toBe('제주')
-    expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 항로 설계소')
+    expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 여행 플래너')
     await router.push('/desktop')
     expect(app.findAll('.desktop-folder').map(folder => [folder.text(), folder.attributes('href')])).toEqual([
       ['내 여행', '/trips?server=1'],

@@ -25,6 +25,11 @@ const page = ref(0)
 const list = ref(null)
 const detail = ref(null)
 const selectedId = computed(() => typeof route.query.post === 'string' && /^[1-9]\d*$/.test(route.query.post) ? route.query.post : null)
+const selectedNoticeId = computed(() => typeof route.query.notice === 'string' && /^[1-9]\d*$/.test(route.query.notice) ? route.query.notice : null)
+const notices = ref([])
+const noticesLoading = ref(false)
+const noticeDetail = ref(null)
+const noticeDetailError = ref('')
 const comments = ref(null)
 const commentPage = ref(0)
 const commentText = ref('')
@@ -122,8 +127,41 @@ watch([selectedId, commentPage, refreshComments], async ([id, index], _, onClean
   }
 }, { immediate: true })
 
+watch([selectedId, selectedNoticeId, moderation, refreshList], async ([postId, noticeId, manage], _, onCleanup) => {
+  if (import.meta.env.MODE === 'test' || postId || noticeId || manage) return
+  let active = true
+  onCleanup(() => { active = false })
+  noticesLoading.value = true
+  try {
+    const result = await api('/notices?page=0&size=5')
+    if (active) notices.value = Array.isArray(result?.content) ? result.content : []
+  } catch {
+    if (active) notices.value = []
+  } finally {
+    if (active) noticesLoading.value = false
+  }
+}, { immediate: true })
+
+watch(selectedNoticeId, async (id, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  noticeDetail.value = null
+  noticeDetailError.value = ''
+  if (!id) return
+  try {
+    const result = await api('/notices/' + id)
+    if (active) noticeDetail.value = result
+  } catch (error) {
+    if (active) noticeDetailError.value = error.message
+  }
+}, { immediate: true })
+
 function openPost(id) {
   return router.push({ path: '/community', query: { post: id } })
+}
+
+function openNotice(id) {
+  return router.push({ path: '/community', query: { notice: id } })
 }
 
 function makeDraft(course) {
@@ -306,25 +344,19 @@ function formatDate(value) {
 <template>
   <div class="os-app cm-app">
     <div class="os-toolbar cm-toolbar">
-      <RouterLink v-if="selectedId" class="os-btn os-btn--sm" to="/community">
+      <RouterLink v-if="selectedId || selectedNoticeId" class="os-btn os-btn--sm" to="/community">
         <OsIcon name="back" :size="14"/>
         <span>게시글 목록</span>
       </RouterLink>
-      <template v-else>
-        <RouterLink class="os-btn os-btn--sm" to="/hot-places">
-          <OsIcon name="pin" :size="14"/>
-          <span>핫플레이스</span>
-        </RouterLink>
-        <RouterLink class="os-btn os-btn--sm" to="/tourism-updates">
-          <OsIcon name="bell" :size="14"/>
-          <span>공지·관광 소식</span>
-        </RouterLink>
-      </template>
+      <div v-else class="cm-toolbar__title">
+        <OsIcon name="community" :size="16"/>
+        <strong>커뮤니티 게시판</strong>
+      </div>
 
       <span class="os-toolbar__spacer"/>
 
       <button
-        v-if="admin && !selectedId"
+        v-if="admin && !selectedId && !selectedNoticeId"
         type="button"
         class="os-btn os-btn--sm"
         :aria-pressed="moderation"
@@ -344,7 +376,7 @@ function formatDate(value) {
       </button>
     </div>
 
-    <nav v-if="!selectedId && !moderation" class="os-tabs cm-tabs" aria-label="게시글 분류">
+    <nav v-if="!selectedId && !selectedNoticeId && !moderation" class="os-tabs cm-tabs" aria-label="게시글 분류">
       <button
         type="button"
         class="os-tab"
@@ -441,8 +473,36 @@ function formatDate(value) {
         </div>
       </form>
 
+      <!-- Notice Detail View -->
+      <template v-if="selectedNoticeId">
+        <p v-if="noticeDetailError" class="os-alert" role="alert">
+          <OsIcon name="info" :size="15"/>
+          <span>{{ noticeDetailError }}</span>
+        </p>
+        <div v-else-if="!noticeDetail" class="os-well os-empty" role="status">
+          <OsPixelSprites kind="bubble" mood="dots" :size="40"/>
+          <p>공지사항을 불러오는 중이에요.</p>
+        </div>
+        <article v-else class="os-panel cm-article">
+          <header class="cm-article__head">
+            <div class="cm-article__meta">
+              <span class="os-badge" :class="noticeDetail.isPinned ? 'os-badge--lime' : 'os-badge--blue'">
+                {{ noticeDetail.isPinned ? '필독 공지' : '공지사항' }}
+              </span>
+              <span class="os-meta">
+                <span class="os-mono">{{ formatDate(noticeDetail.createdAt) }}</span> · 조회 <span class="os-mono">{{ noticeDetail.viewCount }}</span>
+              </span>
+            </div>
+            <h2 class="cm-article__title">{{ noticeDetail.title }}</h2>
+          </header>
+          <div class="cm-article__body">
+            <p class="community-content">{{ noticeDetail.content }}</p>
+          </div>
+        </article>
+      </template>
+
       <!-- Detail View -->
-      <template v-if="selectedId">
+      <template v-else-if="selectedId">
         <p v-if="detailError" class="os-alert" role="alert">
           <OsIcon name="info" :size="15"/>
           <span>{{ detailError }}</span>
@@ -637,6 +697,36 @@ function formatDate(value) {
 
       <!-- List View -->
       <template v-else>
+        <!-- Pinned / Recent Notices at the very top -->
+        <section v-if="!moderation && (noticesLoading || notices.length)" class="os-panel cm-notices" aria-label="공지사항">
+          <header class="cm-notices__head">
+            <div class="cm-notices__title">
+              <OsIcon name="bell" :size="15"/>
+              <strong>공지사항</strong>
+              <span v-if="notices.length" class="os-badge os-badge--lime os-mono">{{ notices.length }}</span>
+            </div>
+          </header>
+          <p v-if="noticesLoading && !notices.length" class="os-meta cm-notices__loading" role="status">공지사항을 불러오는 중이에요...</p>
+          <div v-else class="cm-notices__list">
+            <button
+              v-for="item in notices"
+              :key="item.noticeId"
+              type="button"
+              class="os-row cm-notice-row"
+              @click="openNotice(item.noticeId)"
+            >
+              <span class="os-badge" :class="item.isPinned ? 'os-badge--lime' : 'os-badge--blue'">
+                {{ item.isPinned ? '고정' : '공지' }}
+              </span>
+              <span class="cm-dispatch-body">
+                <strong class="cm-dispatch-title">{{ item.title }}</strong>
+                <small class="os-meta os-mono">{{ formatDate(item.createdAt) }} · 조회 {{ item.viewCount }}</small>
+              </span>
+              <OsIcon name="chevron" :size="14" class="cm-dispatch-arrow"/>
+            </button>
+          </div>
+        </section>
+
         <div class="os-panel cm-banner">
           <div class="cm-banner__copy">
             <span class="os-kicker">TRIPBIT BBS // COMMUNITY</span>
@@ -733,8 +823,8 @@ function formatDate(value) {
     </section>
 
     <footer class="os-statusbar">
-      <span>{{ moderation ? '관리자 모드' : selectedId ? `게시글 #${selectedId}` : `분류: ${board ? boards[board] : '전체'}` }}</span>
-      <span v-if="!selectedId && list" class="os-mono">{{ list.content.length }}건 표시</span>
+      <span>{{ moderation ? '관리자 모드' : selectedNoticeId ? `공지 #${selectedNoticeId}` : selectedId ? `게시글 #${selectedId}` : `분류: ${board ? boards[board] : '전체'}` }}</span>
+      <span v-if="!selectedId && !selectedNoticeId && list" class="os-mono">{{ list.content.length }}건 표시</span>
       <span class="os-mono">{{ auth.member ? auth.member.nickname : '게스트' }}</span>
     </footer>
   </div>
@@ -744,6 +834,53 @@ function formatDate(value) {
 .cm-tabs {
   overflow-x: auto;
   flex-wrap: nowrap;
+}
+
+.cm-toolbar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--os-text-sm);
+  color: var(--os-blue-700);
+}
+
+.cm-notices {
+  overflow: hidden;
+  border-color: var(--os-blue-400);
+}
+
+.cm-notices__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--os-line);
+  background: linear-gradient(180deg, rgba(240, 248, 255, .98) 0%, rgba(220, 238, 255, .92) 100%);
+}
+
+.cm-notices__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--os-text-sm);
+  color: var(--os-blue-700);
+}
+
+.cm-notices__loading {
+  padding: 10px 12px;
+}
+
+.cm-notices__list {
+  display: grid;
+  background: var(--os-white);
+}
+
+.cm-notice-row {
+  border-bottom: 1px solid var(--os-line-soft);
+}
+
+.cm-notice-row:last-child {
+  border-bottom: 0;
 }
 
 .cm-content {
