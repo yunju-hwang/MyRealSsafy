@@ -12,6 +12,7 @@ import JourneysView from './JourneysView.vue'
 import DesktopView from './DesktopView.vue'
 import LandmarkCollection from './LandmarkCollection.vue'
 import TravelDemo from './TravelDemo.vue'
+import CommunityView from './CommunityView.vue'
 import LandmarkObservatory from './LandmarkObservatory.vue'
 import './remaining.css'
 import PlannerView from './planner/PlannerView.vue'
@@ -203,7 +204,8 @@ function search() {
       <RouterLink to="/" class="primary">홈으로 가기</RouterLink>
     </section>
     <LandmarkObservatory v-else-if="route.path === '/island'"/>
-    <TravelDemo v-else :page="route.path" :can-moderate="isAdmin && route.path === '/community'"/>
+    <CommunityView v-else-if="route.path === '/community'"/>
+    <TravelDemo v-else :page="route.path"/>
     </div>
     </div>
     <footer>TRIPBIT</footer>
