@@ -40,12 +40,13 @@ public class AttractionCatalogService {
     public AttractionPage search(Long regionId, Integer typeId, String keyword, EnvironmentType environmentType,
                                  int page, int size, String sort, Long memberId) {
         boolean descending = switch (sort) {
-            case "name,asc" -> false;
+            case "name,asc", "popularity,desc" -> false;
             case "name,desc" -> true;
             default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "지원하지 않는 관광지 정렬 방식입니다.");
         };
         String term = keyword == null || keyword.isBlank() ? null : keyword.strip();
-        var query = new AttractionSearch(regionId, typeId, term, environmentType, descending, size, (long) page * size);
+        var query = new AttractionSearch(regionId, typeId, term, environmentType, descending,
+                "popularity,desc".equals(sort), size, (long) page * size);
         long total = mapper.count(query);
         List<AttractionSummary> content = query.offset() < total ? mapper.findPage(query, memberId) : List.of();
         long totalPages = total / size + (total % size == 0 ? 0 : 1);

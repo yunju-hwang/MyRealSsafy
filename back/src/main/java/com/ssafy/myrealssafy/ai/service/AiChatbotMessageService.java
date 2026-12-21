@@ -53,6 +53,9 @@ public class AiChatbotMessageService {
     private static final String INSTRUCTIONS = """
             한국어 여행 도우미로서 여행 준비와 일반 여행 질문에 간결하게 답한다.
             구체적인 관광지 추천이나 검색 요청에는 searchAttractions를 사용한다.
+            비 오는 날 갈 곳을 물으면 INDOOR로 검색하고, 박물관 같은 장소 유형이나 이름을 지정한 경우에만 이름 키워드를 전달한다.
+            INDOOR_UNVERIFIED 결과는 실내 여부가 미확인된 후보로 소개하고 방문 전 확인을 안내한다.
+            관광지 추천은 검색 결과의 순서를 우선해서 소개한다.
             도구 결과의 관광지만 추천하고 결과가 없거나 지역이 모호하면 조건을 물어본다.
             관광지 정보는 도구 결과에 나온 범위로 설명한다.
             관광지의 날짜별 날씨는 getAttractionForecast를 사용하되 장소와 날짜가 불명확하면 먼저 물어본다.
@@ -69,6 +72,7 @@ public class AiChatbotMessageService {
     private final ObjectProvider<ChatModel> models;
     private final StringRedisTemplate redis;
     private final String keyPrefix;
+    private final String chatModel;
     private final TransactionTemplate transaction;
     private final ChatbotAttractionSearchTool attractionSearch;
     private final ChatbotWeatherTool weather;
@@ -80,11 +84,13 @@ public class AiChatbotMessageService {
     public AiChatbotMessageService(AiConversationMapper conversations, ObjectProvider<ChatModel> models,
             StringRedisTemplate redis, @Value("${app.auth.redis-key-prefix}") String keyPrefix,
             PlatformTransactionManager manager, ChatbotAttractionSearchTool attractionSearch,
-            ChatbotWeatherTool weather, ChatbotPlannerTool planner, JsonMapper json, RagDocumentService documents) {
+            ChatbotWeatherTool weather, ChatbotPlannerTool planner, JsonMapper json, RagDocumentService documents,
+            @Value("${spring.ai.openai.chat.model}") String chatModel) {
         this.conversations = conversations;
         this.models = models;
         this.redis = redis;
         this.keyPrefix = keyPrefix;
+        this.chatModel = chatModel;
         this.transaction = new TransactionTemplate(manager);
         this.attractionSearch = attractionSearch;
         this.weather = weather;
@@ -208,7 +214,7 @@ public class AiChatbotMessageService {
         String answer;
         try {
             var available = new ArrayList<ToolCallback>(List.of(callback, weatherCallback, plannerCallback));
-            var request = toolPrompt(prompt, available);
+            var request = toolPrompt(prompt, available, chatModel);
             var response = model.call(request);
             while (response != null && response.hasToolCalls()) {
                 var calls = response.getResult().getOutput().getToolCalls();
@@ -222,7 +228,7 @@ public class AiChatbotMessageService {
                 var execution = toolManager.executeToolCalls(request, response);
                 // 사용한 도구를 제거하므로 모델이 반복 호출해도 같은 도구를 다시 실행하지 않는다.
                 available.remove(selected);
-                request = toolPrompt(execution.conversationHistory(), available);
+                request = toolPrompt(execution.conversationHistory(), available, chatModel);
                 response = model.call(request);
             }
             answer = response == null || response.hasToolCalls() || response.getResult() == null
@@ -257,8 +263,10 @@ public class AiChatbotMessageService {
     }
 
 
-    private static Prompt toolPrompt(List<org.springframework.ai.chat.messages.Message> history, List<ToolCallback> tools) {
-        var options = OpenAiChatOptions.builder().maxRetries(0).timeout(Duration.ofSeconds(15));
+    private static Prompt toolPrompt(List<org.springframework.ai.chat.messages.Message> history,
+                                     List<ToolCallback> tools, String modelName) {
+        var options = OpenAiChatOptions.builder().model(modelName)
+                .maxRetries(0).timeout(Duration.ofSeconds(15));
         if (!tools.isEmpty()) {
             options.toolCallbacks(List.copyOf(tools)).parallelToolCalls(false);
         }

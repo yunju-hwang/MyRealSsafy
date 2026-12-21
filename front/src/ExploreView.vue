@@ -25,6 +25,10 @@ const filterError = ref('')
 const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
+const linkedId = computed(() => {
+  const id = route.query.attractionId
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : ''
+})
 const retry = ref(0)
 const hasFilters = computed(() => Boolean(keyword.value.trim() || region.value || type.value))
 const provinces = computed(() => regions.value.filter(item => item.parentRegionId == null))
@@ -74,7 +78,7 @@ watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPa
   onCleanup(() => { active = false; clearTimeout(timer) })
 }, { immediate: true })
 
-watch(selectedId, async (id, _, onCleanup) => {
+watch(() => linkedId.value || selectedId.value, async (id, _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   detail.value = null
@@ -89,7 +93,7 @@ watch(selectedId, async (id, _, onCleanup) => {
   } finally {
     if (active) detailLoading.value = false
   }
-})
+}, { immediate: true })
 
 const mapStops = computed(() => {
   const places = results.value.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
@@ -102,7 +106,7 @@ const mapStops = computed(() => {
   const width = Math.max(...longitudes) - west
   return places.map(item => ({
     ...item,
-    description: item.id === selectedId.value && detail.value
+    description: item.id === (linkedId.value || selectedId.value) && detail.value
       ? [detail.value.address, detail.value.description, detail.value.telephone].filter(Boolean).join(' · ')
       : item.address,
     x: width ? 12 + (item.longitude - west) / width * 76 : 50,
@@ -158,6 +162,17 @@ function reset() {
         <button type="button" :aria-pressed="viewMode === 'cards'" @click="viewMode = 'cards'">카드 보기</button>
       </div>
     </div>
+    <section v-if="linkedId" class="panel stack" aria-labelledby="linked-attraction-title">
+      <h2 id="linked-attraction-title">{{ detail?.name || '관광지 상세' }}</h2>
+      <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
+      <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+      <template v-else-if="detail">
+        <p v-if="detail.address">{{ detail.address }}</p>
+        <p v-if="detail.description">{{ detail.description }}</p>
+        <p v-if="detail.telephone">{{ detail.telephone }}</p>
+      </template>
+      <RouterLink :to="{ path: '/explore', query: { ...route.query, attractionId: undefined } }">상세 닫기</RouterLink>
+    </section>
     <form class="panel explore-filters" role="search" aria-label="관광지 검색" @submit.prevent>
       <label class="field explore-keyword">키워드<input v-model="keyword" type="search" maxlength="100" placeholder="관광지 이름 또는 지역"></label>
       <label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="item in regions" :key="item.regionId" :value="item.regionId">{{ [provinceNames.get(item.parentRegionId), item.regionName].filter(Boolean).join(' · ') }}</option></select></label>
@@ -204,8 +219,10 @@ function reset() {
       <section class="panel explore-map" aria-labelledby="explore-map-title">
         <h2 id="explore-map-title" class="retro-pane-title" ref="selectionHeading" tabindex="-1">지역 지도</h2>
         <TravelMap v-model="selectedId" :stops="mapStops" map-label="관광지 위치 개략도"/>
-        <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
-        <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+        <template v-if="!linkedId">
+          <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
+          <p v-else-if="detailError" role="alert">{{ detailError }}</p>
+        </template>
       </section>
     </div>
     <nav v-if="!loading && !searchError && (page > 0 || hasNext)" class="explore-carousel-controls" aria-label="관광지 검색 페이지">
