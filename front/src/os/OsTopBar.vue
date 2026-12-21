@@ -1,0 +1,363 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuth } from '../stores/auth'
+import { authPaths } from './apps'
+import { useWindows } from './windows'
+import OsIcon from './OsIcon.vue'
+
+defineProps({
+  restoring: { type: Boolean, default: false },
+  isAdmin: { type: Boolean, default: false },
+})
+
+const emit = defineEmits(['logout'])
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuth()
+const win = useWindows()
+
+const accountMenu = ref(null)
+const keyword = ref('')
+const clockText = ref('')
+let clockTimer = null
+
+const authPage = computed(() => authPaths.includes(route.path))
+
+const primaryNav = [
+  ['/', '홈'],
+  ['/explore', '관광지 탐색'],
+  ['/travel-test', '여행 유형 테스트'],
+  ['/planner', 'AI 항로 설계소'],
+  ['/community', '커뮤니티'],
+  ['/desktop', 'My desktop'],
+]
+const desktopSections = ['/trips', '/records', '/collection']
+const activePrimaryPath = computed(() =>
+  desktopSections.includes(route.path) ? '/desktop' : route.path,
+)
+
+const loginLink = computed(() => ({
+  path: '/login',
+  ...(route.path !== '/' && !authPage.value ? { query: { next: route.fullPath } } : {}),
+}))
+
+function updateClock() {
+  const d = new Date()
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  clockText.value = `${days[d.getDay()]} ${months[d.getMonth()]} ${d.getDate()} ${hh}:${mm}`
+}
+
+function submitSearch() {
+  const q = keyword.value.trim()
+  router.push({ path: '/explore', query: q ? { keyword: q } : {} })
+}
+
+function closeAccount() {
+  if (!accountMenu.value?.open) return
+  accountMenu.value.open = false
+  accountMenu.value.querySelector('summary')?.focus()
+}
+
+watch(() => route.fullPath, () => {
+  if (accountMenu.value) accountMenu.value.open = false
+})
+
+onMounted(() => {
+  updateClock()
+  clockTimer = setInterval(updateClock, 15000)
+})
+
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+})
+</script>
+
+<template>
+  <!-- Signature Glossy Cobalt-Aqua OS Top Menu Bar -->
+  <header class="site-header os-topbar" role="banner">
+    <div class="os-topbar__left">
+      <RouterLink to="/" class="os-topbar__brand" aria-label="TRIPBIT OS 바탕화면">
+        <OsIcon name="logo" :size="16"/>
+        <span>TRIPBIT</span>
+      </RouterLink>
+
+      <nav class="portal-nav os-topbar__nav" aria-label="주 메뉴">
+        <RouterLink
+          v-for="[path, label] in primaryNav"
+          :key="path"
+          :to="path"
+          class="os-topbar__link"
+          :class="{ 'retro-accent': activePrimaryPath === path, 'is-active': activePrimaryPath === path }"
+        >
+          {{ label }}
+        </RouterLink>
+      </nav>
+    </div>
+
+    <div class="os-topbar__right">
+      <RouterLink v-if="isAdmin" class="tripbit-admin-link os-topbar__pill" aria-label="관리자 대시보드" to="/admin">
+        <OsIcon name="admin" :size="14"/>
+        <span>관리자</span>
+      </RouterLink>
+
+      <form class="portal-search os-topbar__search" role="search" aria-label="관광지 검색" @submit.prevent="submitSearch">
+        <button type="submit" aria-label="검색" class="os-topbar__search-btn">
+          <OsIcon name="search" :size="12"/>
+        </button>
+        <input v-model="keyword" type="search" aria-label="관광지 검색" maxlength="100" placeholder="여행지 검색…">
+      </form>
+
+      <slot name="assistant"/>
+
+      <details
+        v-if="auth.member"
+        ref="accountMenu"
+        class="site-account-menu os-topbar__account"
+        @keydown.esc="closeAccount"
+        @focusout="accountMenu && !$event.currentTarget.contains($event.relatedTarget) && (accountMenu.open = false)"
+      >
+        <summary class="account os-topbar__pill os-topbar__pill--user" :aria-label="`${auth.member.nickname} 계정 메뉴`">
+          <span class="os-topbar__avatar" aria-hidden="true">{{ auth.member.nickname.slice(0, 1) }}</span>
+          <span class="os-topbar__user-name">{{ auth.member.nickname }}</span>
+        </summary>
+        <div class="site-account-links os-topbar__dropdown">
+          <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
+          <button type="button" @click="closeAccount(); emit('logout')">로그아웃</button>
+        </div>
+      </details>
+
+      <RouterLink v-else-if="!authPage && !restoring" class="account os-topbar__pill" :to="loginLink">
+        <OsIcon name="user" :size="13"/>
+        <span>로그인</span>
+      </RouterLink>
+
+      <button
+        type="button"
+        class="os-topbar__clock"
+        title="바탕화면 보기"
+        aria-label="바탕화면 보기"
+        @click="win.minimizeAll(router)"
+      >
+        <span class="os-mono">{{ clockText }}</span>
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.os-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 650;
+  height: var(--os-topbar-h);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--os-topbar-bg);
+  border-bottom: 1px solid var(--os-blue-700);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .58), 0 2px 10px rgba(20, 56, 138, .24);
+  color: var(--os-white);
+  text-shadow: 0 1px 1px rgba(17, 34, 71, .35);
+}
+
+.os-topbar__left,
+.os-topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.os-topbar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 4px;
+  color: var(--os-lime);
+  font-family: var(--os-font-pixel);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-decoration: none;
+  flex: none;
+}
+.os-topbar__brand:hover {
+  background: rgba(255, 255, 255, .14);
+  text-decoration: none;
+}
+
+.os-topbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.os-topbar__link {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  color: rgba(255, 255, 255, .94);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background var(--os-fast), color var(--os-fast);
+}
+.os-topbar__link:hover {
+  background: rgba(255, 255, 255, .18);
+  color: var(--os-white);
+  text-decoration: none;
+}
+.os-topbar__link.is-active {
+  background: var(--os-lime);
+  color: var(--os-ink);
+  font-weight: 750;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 3px rgba(17, 34, 71, .22);
+}
+
+/* Search pill */
+.os-topbar__search {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: inset 0 1px 2px rgba(17, 34, 71, .16);
+  overflow: hidden;
+}
+.os-topbar__search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--os-blue-600);
+  padding: 0;
+}
+.os-topbar__search input {
+  width: 126px;
+  height: 100%;
+  border: 0;
+  padding: 0 9px 0 0;
+  background: transparent;
+  color: var(--os-ink);
+  font-size: 11.5px;
+  box-shadow: none;
+  text-shadow: none;
+}
+.os-topbar__search input:focus { box-shadow: none; }
+
+/* Right status pills */
+.os-topbar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+  color: var(--os-white);
+  font-size: 11.5px;
+  font-weight: 650;
+  text-decoration: none;
+  list-style: none;
+  cursor: pointer;
+}
+.os-topbar__pill::-webkit-details-marker { display: none; }
+.os-topbar__pill:hover {
+  background: rgba(255, 255, 255, .3);
+  text-decoration: none;
+}
+.os-topbar__avatar {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--os-lime);
+  color: var(--os-ink);
+  font-size: 10px;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+.os-topbar__account { position: relative; }
+.os-topbar__dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 146px;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+  border: 1.5px solid var(--os-line-strong);
+  border-radius: var(--os-radius);
+  background: rgba(255, 255, 255, .96);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--os-shadow-pop);
+  text-shadow: none;
+}
+.os-topbar__dropdown a,
+.os-topbar__dropdown button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--os-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-align: left;
+  text-decoration: none;
+}
+.os-topbar__dropdown a:hover,
+.os-topbar__dropdown button:hover {
+  background: var(--os-lime-soft);
+  text-decoration: none;
+}
+
+.os-topbar__clock {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--os-lime-soft);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.os-topbar__clock:hover { background: rgba(255, 255, 255, .15); }
+
+@media (max-width: 1060px) {
+  .os-topbar__clock { display: none; }
+  .os-topbar__search input { width: 88px; }
+}
+@media (max-width: 820px) {
+  .os-topbar__nav { display: none; }
+}
+@media (max-width: 540px) {
+  .os-topbar__search { display: none; }
+  .os-topbar__user-name { display: none; }
+}
+</style>

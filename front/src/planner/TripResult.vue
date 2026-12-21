@@ -5,6 +5,7 @@ import { api } from '../api'
 import { candidatesFor, durationLabel, money, optimizeStops, transferMinutes } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
 import TravelMap from '../TravelMap.vue'
+import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
 
 const props = defineProps({
@@ -109,66 +110,521 @@ function reasonFor(stop) {
   }[stop.kind]?.find(tag => props.profile.tags.includes(tag))
   return matched ? '선택한 ‘' + matched + '’ 취향에 어울려요. ' + recommendation[stop.kind] : recommendation[stop.kind]
 }
-
 </script>
 
 <template>
-  <section class="tp-result-cover console-result-cover">
-    <img v-if="cover" :src="cover" alt="">
-    <div class="tp-block">
-      <h1>{{ proposal?.proposedPlan.title || trip.region + '에서 보내는 ' + durationLabel(trip.days) }}</h1>
-      <p>{{ profile.name }} · {{ trip.people }}명 · {{ trip.transport }}</p>
-      <p v-if="!proposal && trip.startTime && trip.endTime">출발 <time>{{ trip.startTime }}</time> · 여행 종료 <time>{{ trip.endTime }}</time></p>
-      <p v-if="trip.tags.length">{{ trip.tags.join(' · ') }}</p>
-      <p v-if="proposal?.reason">{{ proposal.reason }}</p>
-      <p v-if="trip.notes">기타 요청 · {{ trip.notes }}<template v-if="!proposal"> (시연 일정에 자동 반영되지 않습니다)</template></p>
-      <div class="tp-row">
-        <button class="tp-button tp-outline" :disabled="approving" @click="emit('edit')">여행 조건 수정</button>
-        <button class="tp-button tp-outline" :disabled="approving" @click="emit('regenerate')">전체 일정 재생성</button>
+  <div class="res-shell">
+    <!-- Document Header Bar -->
+    <section class="res-header">
+      <div class="res-header-main">
+        <div v-if="cover" class="res-cover">
+          <img :src="cover" alt="">
+        </div>
+        <div class="res-header-copy">
+          <div class="res-title-row">
+            <span class="os-kicker">{{ proposal ? 'AI ITINERARY DOCUMENT' : 'LOCAL ITINERARY' }}</span>
+            <span v-if="isSaved" class="os-badge os-badge--green">저장 완료</span>
+          </div>
+          <h1>{{ proposal?.proposedPlan.title || trip.region + '에서 보내는 ' + durationLabel(trip.days) }}</h1>
+          <div class="res-meta-badges">
+            <span class="os-badge os-badge--blue">{{ profile.name }}</span>
+            <span class="os-badge">{{ trip.people }}명</span>
+            <span class="os-badge">{{ trip.transport }}</span>
+            <span v-for="tag in trip.tags" :key="tag" class="os-badge">#{{ tag }}</span>
+          </div>
+          <p v-if="!proposal && trip.startTime && trip.endTime" class="os-meta os-mono">
+            출발 <time>{{ trip.startTime }}</time> · 여행 종료 <time>{{ trip.endTime }}</time>
+          </p>
+          <p v-if="proposal?.reason" class="res-reason">{{ proposal.reason }}</p>
+          <p v-if="trip.notes" class="os-meta">
+            기타 요청 · {{ trip.notes }}<template v-if="!proposal"> (시연 일정에 자동 반영되지 않습니다)</template>
+          </p>
+        </div>
       </div>
-    </div>
-    <div class="tp-result-save-dock">
-      <button v-if="!isSaved" class="tp-button tp-primary tp-save-cta" :disabled="approving" @click="emit('save')">{{ approving ? '저장 중' : '내 여행에 담기' }}</button>
-      <RouterLink v-else class="tp-button tp-primary tp-save-cta" :to="{ path: '/trips', query: approvedPlanId ? { planId: approvedPlanId } : savedId ? { trip: savedId } : { recent: '1' } }">내 여행에서 보기 →</RouterLink>
-      <small class="tp-save-dock-hint">{{ isSaved ? '내 여행에 저장됐어요' : '클릭해 내 여행에 저장' }}</small>
-    </div>
-  </section>
-  <div class="tp-result-layout">
-    <div class="tp-days mission-day-commands" aria-label="여행 일차"><button v-for="(_, index) in days" :key="index" class="tp-chip" :aria-pressed="dayIndex === index" @click="selectDay(index)">DAY {{ index + 1 }}</button></div>
-    <section class="tp-panel tp-block">
-      <div class="tp-between tp-wrap"><h2>DAY {{ dayIndex + 1 }} · 여행 타임라인</h2><button v-if="!proposal" class="tp-button tp-outline" @click="active.stops = optimizeStops(active.stops); notice = '개략 좌표 기준으로 방문 순서를 정리했어요.'">이동 동선 최적화</button></div>
-      <p v-if="!proposal" class="tp-muted">순서를 드래그하거나 위·아래 버튼으로 바꿀 수 있어요.</p>
-      <p v-if="!proposal && dayIndex === 0 && trip.startTime" class="tp-transfer">출발 · <time>{{ trip.startTime }}</time></p>
-      <div v-for="(stop, index) in active.stops" :key="stop.id" class="tp-stop-group" @dragover.prevent @drop.prevent="move(dragging, index)">
-        <p v-if="index && !proposal" class="tp-transfer">↓ {{ trip.transport }} · 예상 {{ transferMinutes(active.stops[index - 1], stop, trip.transport) }}분</p>
-        <article class="tp-stop">
-          <button v-if="!proposal" class="tp-icon tp-drag" type="button" draggable="true" :aria-label="stop.name + ' 순서 드래그'" @dragstart="dragging = index; $event.dataTransfer.setData('text/plain', String(index))" @dragend="dragging = null">⠿</button>
-          <ChoiceArt :symbol="symbols[stop.kind]" :tone="index"/>
-          <div v-if="proposal" class="tp-stop-copy"><small>{{ active.date }} · 방문 순서 {{ index + 1 }}</small><h3>{{ stop.name }}</h3></div>
-          <div v-else class="tp-stop-copy"><small>{{ stop.kind }} · 체류 {{ stop.minutes }}분 · 1인 {{ money(stop.cost) }}</small><h3>{{ stop.name }}</h3><p>{{ stop.description }}</p><p><strong>추천 이유</strong> · {{ reasonFor(stop) }}</p><p v-if="stop.realIndex !== undefined">획득 후보 랜드마크 · {{ stop.name }}</p></div>
-          <div v-if="!proposal" class="tp-stop-actions"><button class="tp-icon" :aria-label="stop.name + ' 위로'" :disabled="index === 0" @click="move(index, index - 1)">↑</button><button class="tp-icon" :aria-label="stop.name + ' 아래로'" :disabled="index === active.stops.length - 1" @click="move(index, index + 1)">↓</button><button class="tp-chip" @click="replace(index)">재추천</button><button class="tp-chip" :aria-label="stop.name + ' 삭제'" @click="active.stops.splice(index, 1)">삭제</button></div>
-        </article>
+
+      <div class="res-header-actions">
+        <div class="res-btn-row">
+          <button type="button" class="os-btn os-btn--sm" :disabled="approving" @click="emit('edit')">여행 조건 수정</button>
+          <button type="button" class="os-btn os-btn--sm" :disabled="approving" @click="emit('regenerate')">
+            <OsIcon name="refresh" :size="13" />
+            전체 일정 재생성
+          </button>
+        </div>
+        <div class="res-save-box">
+          <button
+            v-if="!isSaved"
+            type="button"
+            class="os-btn os-btn--primary"
+            :disabled="approving"
+            @click="emit('save')"
+          >
+            <OsIcon name="check" :size="14" />
+            {{ approving ? '저장 중' : '내 여행에 담기' }}
+          </button>
+          <RouterLink
+            v-else
+            class="os-btn os-btn--primary"
+            :to="{ path: '/trips', query: approvedPlanId ? { planId: approvedPlanId } : savedId ? { trip: savedId } : { recent: '1' } }"
+          >내 여행에서 보기 →</RouterLink>
+          <small class="os-meta">{{ isSaved ? '내 여행에 저장됐어요' : '클릭해 내 여행에 저장' }}</small>
+        </div>
       </div>
-      <p v-if="!active.stops.length">이 일차에 관광지가 없습니다.</p>
-      <p v-if="!proposal && dayIndex === days.length - 1 && trip.endTime" class="tp-transfer">여행 종료 · <time>{{ trip.endTime }}</time></p>
-      <button v-if="!proposal" class="tp-button tp-outline" :aria-expanded="adding" @click="adding = !adding">{{ adding ? '관광지 목록 닫기' : '+ 관광지 추가' }}</button>
-      <div v-if="!proposal && adding" class="tp-row"><button v-for="stop in available" :key="stop.id" class="tp-chip" @click="active.stops.push(stop)">{{ stop.name }}</button><p v-if="!available.length">추가할 관광지가 없습니다.</p></div>
-      <p v-if="notice" role="status">{{ notice }}</p>
     </section>
-    <div class="tp-block tp-result-map-column">
-      <section class="tp-panel tp-block">
-        <h2>여행 경로</h2><p>{{ active.date || dayLabel(dayIndex) }}<template v-if="!proposal"> · 이동 약 {{ transfer }}분</template></p>
-        <p v-if="mapStatus" role="status">{{ mapStatus }}</p>
-        <TravelMap v-model="selectedStop" :stops="mapStops" :map-label="proposal ? '관광지 위치 개략도' : undefined" route/>
+
+    <!-- Day Folder Tabs -->
+    <div class="os-tabs tp-days" role="tablist" aria-label="여행 일차">
+      <button
+        v-for="(day, index) in days"
+        :key="index"
+        type="button"
+        role="tab"
+        class="os-tab"
+        :class="{ 'is-active': dayIndex === index }"
+        :aria-selected="dayIndex === index"
+        :aria-pressed="dayIndex === index"
+        @click="selectDay(index)"
+      >
+        <span class="os-mono">DAY {{ index + 1 }}</span>
+        <span v-if="day.date" class="res-tab-date os-mono">{{ day.date.slice(5) }}</span>
+      </button>
+    </div>
+
+    <!-- Split Document + Map Workspace -->
+    <div class="res-split">
+      <!-- Left: Day Timeline Document -->
+      <section class="res-doc">
+        <div class="res-doc-head">
+          <div>
+            <h2>DAY {{ dayIndex + 1 }} · 여행 타임라인</h2>
+            <p class="os-meta os-mono">{{ active.date || dayLabel(dayIndex) }} · {{ active.stops.length }}개 코스</p>
+          </div>
+          <button
+            v-if="!proposal"
+            type="button"
+            class="os-btn os-btn--sm"
+            @click="active.stops = optimizeStops(active.stops); notice = '개략 좌표 기준으로 방문 순서를 정리했어요.'"
+          >
+            <OsIcon name="route" :size="13" />
+            이동 동선 최적화
+          </button>
+        </div>
+
+        <p v-if="!proposal" class="os-meta res-doc-hint">순서를 드래그하거나 위·아래 버튼으로 바꿀 수 있어요.</p>
+        <p v-if="notice" class="os-alert os-alert--info" role="status">{{ notice }}</p>
+
+        <div class="res-timeline">
+          <p v-if="!proposal && dayIndex === 0 && trip.startTime" class="res-transfer os-mono">
+            <OsIcon name="clock" :size="12" /> 출발 · <time>{{ trip.startTime }}</time>
+          </p>
+
+          <div
+            v-for="(stop, index) in active.stops"
+            :key="stop.id"
+            class="res-stop-group"
+            @dragover.prevent
+            @drop.prevent="move(dragging, index)"
+          >
+            <p v-if="index && !proposal" class="res-transfer os-mono">
+              ↓ {{ trip.transport }} · 예상 {{ transferMinutes(active.stops[index - 1], stop, trip.transport) }}분
+            </p>
+
+            <article class="tp-stop os-panel">
+              <div class="res-stop-lead">
+                <button
+                  v-if="!proposal"
+                  class="os-btn os-btn--sm os-btn--icon os-btn--ghost res-drag"
+                  type="button"
+                  draggable="true"
+                  :aria-label="stop.name + ' 순서 드래그'"
+                  @dragstart="dragging = index; $event.dataTransfer.setData('text/plain', String(index))"
+                  @dragend="dragging = null"
+                >
+                  <OsIcon name="drag" :size="14" />
+                </button>
+                <span class="res-stop-idx os-mono">{{ String(index + 1).padStart(2, '0') }}</span>
+                <ChoiceArt :symbol="symbols[stop.kind] || '📍'" :tone="index" />
+              </div>
+
+              <div v-if="proposal" class="res-stop-copy">
+                <small class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
+                <h3>{{ stop.name }}</h3>
+              </div>
+
+              <div v-else class="res-stop-copy">
+                <small class="os-meta os-mono">{{ stop.kind }} · 체류 {{ stop.minutes }}분 · 1인 {{ money(stop.cost) }}</small>
+                <h3>{{ stop.name }}</h3>
+                <p class="res-stop-desc">{{ stop.description }}</p>
+                <p class="res-stop-reason"><strong>추천 이유</strong> · {{ reasonFor(stop) }}</p>
+                <p v-if="stop.realIndex !== undefined" class="os-badge os-badge--sun">획득 후보 랜드마크 · {{ stop.name }}</p>
+              </div>
+
+              <div v-if="!proposal" class="res-stop-actions">
+                <button type="button" class="os-btn os-btn--sm os-btn--icon" :aria-label="stop.name + ' 위로'" :disabled="index === 0" @click="move(index, index - 1)">↑</button>
+                <button type="button" class="os-btn os-btn--sm os-btn--icon" :aria-label="stop.name + ' 아래로'" :disabled="index === active.stops.length - 1" @click="move(index, index + 1)">↓</button>
+                <button type="button" class="os-btn os-btn--sm" @click="replace(index)">재추천</button>
+                <button type="button" class="os-btn os-btn--sm os-btn--danger" :aria-label="stop.name + ' 삭제'" @click="active.stops.splice(index, 1)">삭제</button>
+              </div>
+            </article>
+          </div>
+
+          <div v-if="!active.stops.length" class="os-empty">
+            <OsIcon name="documents" :size="36" />
+            <p>이 일차에 관광지가 없습니다.</p>
+          </div>
+
+          <p v-if="!proposal && dayIndex === days.length - 1 && trip.endTime" class="res-transfer os-mono">
+            <OsIcon name="clock" :size="12" /> 여행 종료 · <time>{{ trip.endTime }}</time>
+          </p>
+        </div>
+
+        <div v-if="!proposal" class="res-add-wrap">
+          <button type="button" class="os-btn os-btn--sm" :aria-expanded="adding" @click="adding = !adding">
+            {{ adding ? '관광지 목록 닫기' : '+ 관광지 추가' }}
+          </button>
+          <div v-if="adding" class="res-add-list">
+            <button v-for="stop in available" :key="stop.id" type="button" class="os-chip" @click="active.stops.push(stop)">{{ stop.name }}</button>
+            <p v-if="!available.length" class="os-meta">추가할 관광지가 없습니다.</p>
+          </div>
+        </div>
       </section>
-      <section v-if="proposal && trip.budget != null" class="tp-panel tp-block"><h2>설정한 여행 예산</h2><strong class="tp-amount">{{ money(trip.budget) }}</strong></section>
-      <section v-if="!proposal" class="tp-panel tp-block"><h2>예상 관광 비용</h2><strong class="tp-amount">{{ money(total) }}</strong><p>{{ trip.people }}명 기준 · 예시 관광 예산입니다. 숙박·교통비는 포함되지 않습니다.</p><p v-if="trip.budget !== null && total > trip.budget" class="tp-error">예상 관광 비용이 선택한 전체 예산을 초과합니다.</p></section>
-      <section v-if="!proposal" class="tp-panel tp-block">
-        <h2>날씨와 대체 일정</h2><p>{{ dayLabel(dayIndex) }} · 예시 날씨 {{ active.rain ? '비' : '맑음' }}</p>
-        <template v-if="active.rain && indoor"><p>실내 대안 · {{ indoor.name }}</p><button class="tp-button tp-outline" @click="applyRain">날씨 대체 일정 적용</button></template>
-        <p v-else-if="active.rain">추가로 적용할 실내 관광지가 없습니다.</p>
-      </section>
+
+      <!-- Right: Map & Property Inspector -->
+      <aside class="res-inspector">
+        <fieldset class="os-group">
+          <legend>여행 경로</legend>
+          <p class="os-meta os-mono res-map-meta">
+            {{ active.date || dayLabel(dayIndex) }}<template v-if="!proposal"> · 이동 약 {{ transfer }}분</template>
+          </p>
+          <p v-if="mapStatus" class="os-alert os-alert--info res-map-status" role="status">{{ mapStatus }}</p>
+          <TravelMap v-model="selectedStop" :stops="mapStops" :map-label="proposal ? '관광지 위치 개략도' : undefined" route />
+        </fieldset>
+
+        <fieldset v-if="proposal && trip.budget != null" class="os-group">
+          <legend>설정한 여행 예산</legend>
+          <strong class="res-amount os-mono">{{ money(trip.budget) }}</strong>
+        </fieldset>
+
+        <fieldset v-if="!proposal" class="os-group">
+          <legend>예상 관광 비용</legend>
+          <strong class="res-amount os-mono">{{ money(total) }}</strong>
+          <p class="os-meta">{{ trip.people }}명 기준 · 예시 관광 예산입니다. 숙박·교통비는 포함되지 않습니다.</p>
+          <p v-if="trip.budget !== null && total > trip.budget" class="os-alert">예상 관광 비용이 선택한 전체 예산을 초과합니다.</p>
+        </fieldset>
+
+        <fieldset v-if="!proposal" class="os-group">
+          <legend>날씨와 대체 일정</legend>
+          <p class="os-meta">{{ dayLabel(dayIndex) }} · 예시 날씨 {{ active.rain ? '비' : '맑음' }}</p>
+          <template v-if="active.rain && indoor">
+            <p class="res-rain-info">실내 대안 · <strong>{{ indoor.name }}</strong></p>
+            <button type="button" class="os-btn os-btn--sm" @click="applyRain">날씨 대체 일정 적용</button>
+          </template>
+          <p v-else-if="active.rain" class="os-meta">추가로 적용할 실내 관광지가 없습니다.</p>
+        </fieldset>
+
+        <div class="os-panel res-landmark-box">
+          <div>
+            <strong v-if="isSaved" class="res-saved-msg" role="status">
+              {{ proposal ? '내 여행에 서버 일정으로 저장했어요.' : '이 브라우저의 나의 여행 일정에 저장했어요.' }}
+            </strong>
+            <p class="os-meta">여행지에서 방문을 인증하면 랜드마크를 수집할 수 있어요.</p>
+          </div>
+          <RouterLink class="os-btn os-btn--sm" to="/island">랜드마크 보기</RouterLink>
+        </div>
+      </aside>
     </div>
   </div>
-  <div class="tp-panel tp-between tp-wrap tp-save"><div><strong v-if="isSaved" role="status">{{ proposal ? '내 여행에 서버 일정으로 저장했어요.' : '이 브라우저의 나의 여행 일정에 저장했어요.' }}</strong><p>여행지에서 방문을 인증하면 랜드마크를 수집할 수 있어요.</p></div><RouterLink class="tp-button tp-outline" to="/island">랜드마크 보기</RouterLink></div>
 </template>
+
+<style scoped>
+.res-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--os-paper);
+}
+
+.res-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-white);
+}
+
+.res-header-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.res-cover {
+  flex: none;
+  width: 78px;
+  height: 78px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  overflow: hidden;
+  background: var(--os-sky-50);
+}
+
+.res-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.res-header-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.res-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.res-header-copy h1 {
+  font-size: var(--os-text-xl);
+  color: var(--os-ink);
+}
+
+.res-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.res-reason {
+  font-size: var(--os-text-sm);
+  color: var(--os-ink-2);
+}
+
+.res-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.res-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.res-save-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.tp-days {
+  padding-top: 6px;
+  background: var(--os-sky-50);
+  overflow-x: auto;
+}
+
+.res-tab-date {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+}
+
+.res-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.res-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  border-right: 1px solid var(--os-line);
+}
+
+.res-doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--os-line-soft);
+}
+
+.res-doc-head h2 {
+  font-size: var(--os-text-lg);
+}
+
+.res-doc-hint {
+  margin-top: -4px;
+}
+
+.res-timeline {
+  display: grid;
+  gap: 8px;
+}
+
+.res-stop-group {
+  display: grid;
+  gap: 6px;
+}
+
+.res-transfer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+}
+
+.tp-stop {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.res-stop-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.res-drag {
+  cursor: grab;
+}
+
+.res-stop-idx {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--os-sky-300);
+  border-radius: var(--os-radius-xs);
+  background: var(--os-sky-50);
+  color: var(--os-blue-700);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.res-stop-copy {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.res-stop-copy h3 {
+  font-size: var(--os-text-md);
+  color: var(--os-ink);
+}
+
+.res-stop-desc,
+.res-stop-reason {
+  font-size: var(--os-text-sm);
+  color: var(--os-ink-2);
+}
+
+.res-stop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.res-add-wrap {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.res-add-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.res-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--os-sky-25);
+}
+
+.res-map-meta {
+  margin-bottom: 8px;
+}
+
+.res-map-status {
+  margin-bottom: 8px;
+}
+
+.res-amount {
+  display: block;
+  font-size: var(--os-text-xl);
+  color: var(--os-blue-700);
+  margin-bottom: 4px;
+}
+
+.res-rain-info {
+  margin: 6px 0 8px;
+  font-size: var(--os-text-sm);
+}
+
+.res-landmark-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px;
+}
+
+.res-saved-msg {
+  display: block;
+  margin-bottom: 3px;
+  font-size: var(--os-text-sm);
+  color: #2f7a35;
+}
+
+@media (max-width: 900px) {
+  .res-split {
+    grid-template-columns: 1fr;
+  }
+  .res-doc {
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line);
+    overflow: visible;
+  }
+  .res-inspector {
+    overflow: visible;
+  }
+  .res-header-actions {
+    align-items: flex-start;
+  }
+  .res-save-box {
+    align-items: flex-start;
+  }
+}
+</style>

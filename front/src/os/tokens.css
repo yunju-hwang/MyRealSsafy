@@ -1,0 +1,105 @@
+/*
+ * TRIPBIT OS — Y2K Cosmic-Aqua Retro Desktop Design Tokens
+ * Glossy cobalt-aqua chrome, luminous pastel-lime highlights, water & holographic shimmer,
+ * crisp pixel details, and high-legibility modern typography.
+ */
+:root {
+  /* Typography */
+  --os-font: 'Pretendard Variable', Pretendard, 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --os-font-display: 'Space Grotesk', 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+  --os-font-mono: 'JetBrains Mono', 'D2Coding', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --os-font-pixel: 'Silkscreen', 'JetBrains Mono', ui-monospace, monospace;
+
+  --os-text-xs: 11px;
+  --os-text-sm: 12.5px;
+  --os-text-md: 14px;
+  --os-text-lg: 16px;
+  --os-text-xl: 20px;
+  --os-text-2xl: 26px;
+  --os-text-3xl: 34px;
+
+  /* Core Palette — Ice White, Cyber Aqua, Cosmic Cobalt, Acid Pastel Lime */
+  --os-white: #ffffff;
+  --os-paper: rgba(251, 254, 255, 0.94);
+  --os-sky-25: #f3f9ff;
+  --os-sky-50: #e7f3ff;
+  --os-sky-100: #d5e8ff;
+  --os-sky-200: #b6d5ff;
+  --os-sky-300: #87b8ff;
+  --os-blue-400: #508df8;
+  --os-blue-500: #2f69e4;
+  --os-blue-600: #2151c4;
+  --os-blue-700: #163a94;
+  --os-cosmic: #1e429f;
+  --os-ink: #112247;
+  --os-ink-2: #38507d;
+  --os-ink-3: #647da8;
+  --os-line: #b4cef0;
+  --os-line-strong: #6b95d8;
+  --os-line-dark: #1d428a;
+  --os-line-soft: #dfecfc;
+
+  /* Signature Y2K Editorial Accents */
+  --os-lime: #e9ff6e;           /* signature hero highlight */
+  --os-lime-soft: #f5ffb8;
+  --os-lime-border: #b6d636;
+  --os-aqua: #38c9f5;           /* water wave / cyber glow */
+  --os-aqua-soft: #dcf7ff;
+  --os-grass: #3db35c;
+  --os-grass-dark: #288542;
+  --os-grass-soft: #e0f7e5;
+  --os-sun: #f7c034;
+  --os-sun-soft: #fff5d1;
+  --os-coral: #f05a78;
+  --os-coral-dark: #c43653;
+  --os-coral-soft: #ffe6ec;
+  --os-mint: #21b8a6;
+  --os-mint-soft: #daf7f3;
+  --os-lilac: #8d7cf7;
+  --os-lilac-soft: #efecff;
+
+  /* Geometry — sleek early-2000s Aqua meets crisp pixel precision */
+  --os-radius-xs: 2px;
+  --os-radius-sm: 4px;
+  --os-radius: 6px;
+  --os-radius-win: 10px;
+  --os-hair: 1px solid var(--os-line);
+  --os-frame: 1.5px solid var(--os-line-strong);
+
+  /* Spacing (4px grid) */
+  --os-s1: 4px;
+  --os-s2: 8px;
+  --os-s3: 12px;
+  --os-s4: 16px;
+  --os-s5: 20px;
+  --os-s6: 24px;
+  --os-s8: 32px;
+
+  /* Glossy Aqua Bevels & Atmospheric Shadows */
+  --os-bevel: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(78, 128, 214, .22);
+  --os-bevel-in: inset 1px 1px 2px rgba(42, 86, 172, .16), inset -1px -1px 0 rgba(255, 255, 255, .92);
+  --os-shadow-sm: 0 1px 3px rgba(24, 58, 138, .12);
+  --os-shadow: 0 0 0 1px rgba(255, 255, 255, .7) inset, 0 18px 42px -14px rgba(24, 58, 138, .34), 0 4px 12px -4px rgba(24, 58, 138, .16);
+  --os-shadow-pop: 0 0 0 1px rgba(255, 255, 255, .85) inset, 0 16px 36px -10px rgba(24, 58, 138, .36);
+  --os-focus: 0 0 0 2px var(--os-white), 0 0 0 4px var(--os-aqua);
+
+  /* Glossy Y2K Aqua Gradients */
+  --os-topbar-bg: linear-gradient(180deg, #7bb5ff 0%, #4b82ea 46%, #3164d4 52%, #4a83ec 100%);
+  --os-titlebar-bg: linear-gradient(180deg, #8cc1ff 0%, #5088ee 46%, #3367d6 52%, #4d86ef 100%);
+  --os-btn-gloss: linear-gradient(180deg, #ffffff 0%, #f1f7ff 48%, #e2efff 52%, #eef6ff 100%);
+  --os-btn-primary-gloss: linear-gradient(180deg, #74b0ff 0%, #3d78ef 48%, #275fd6 52%, #3d79ee 100%);
+  --os-btn-lime-gloss: linear-gradient(180deg, #f8ffb8 0%, #e7ff63 48%, #d7f544 52%, #eaff78 100%);
+
+  /* Chrome sizes */
+  --os-topbar-h: 34px;
+  --os-dock-h: 64px;
+  --os-taskbar-h: 68px;
+  --os-titlebar-h: 34px;
+
+  /* Motion */
+  --os-ease: cubic-bezier(.2, .8, .2, 1);
+  --os-fast: 120ms;
+  --os-mid: 200ms;
+
+  color-scheme: light;
+}

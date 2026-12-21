@@ -9,9 +9,9 @@ import { readLocal, savedTrips, writeLocal } from './storage'
 import ChoiceArt from './ChoiceArt.vue'
 import TripConditions from './TripConditions.vue'
 import TripResult from './TripResult.vue'
+import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
 import { photoUrl } from '../placePhotos'
-import './planner.css'
 
 const props = defineProps({ testOnly: Boolean })
 const route = useRoute()
@@ -22,7 +22,6 @@ const latestKey = 'enjoytrip.planner.latest.v1'
 const storedProfile = readLocal(profileKey, null)
 const savedProfile = ref(storedProfile && normalizeAnswers(storedProfile))
 const latest = ref(readLocal(latestKey, null))
-const artwork = import.meta.env.BASE_URL + 'tripbit-rocket.svg'
 const latestSavedTrip = computed(() => latest.value?.saved
   ? savedTrips.find(item => item.plannerId === latest.value.savedId)
   : null)
@@ -79,12 +78,8 @@ function isArtworkImage(region) {
   return !places.some(item => item.region === region) && Boolean(regionFallbackArt[region])
 }
 const selected = computed(() => answers.value[questionIndex.value] || [])
-const quizRingRadius = 56
-const quizRingCircumference = 2 * Math.PI * quizRingRadius
 const answeredCount = computed(() => Object.keys(answers.value).filter(key => answers.value[key]?.length).length)
-const quizProgressRatio = computed(() => Math.min(1, answeredCount.value / questions.length))
-const quizProgressPercent = computed(() => Math.round(quizProgressRatio.value * 100))
-const quizRingOffset = computed(() => quizRingCircumference * (1 - quizProgressRatio.value))
+const quizProgressPercent = computed(() => Math.round(Math.min(1, answeredCount.value / questions.length) * 100))
 const symbols = [
   ['🎒', '💞', '🧑‍🤝‍🧑', '🏡', '☕', '🐕', '🚌', '🧭', '🧸'],
   ['🌿', '🍜', '🧗', '📸', '🏯', '🛍️', '🌄', '🚣', '🗼'],
@@ -96,59 +91,18 @@ const symbols = [
   ['🍜', '🛏️', '🗺️', '🥾', '🌿', '📷', '🪙', '🚆', '🤝'],
 ]
 const scores = ['힐링', '미식', '모험', '계획성', '절약']
-const profileSlides = [
-  { id: 'summary', badge: '01', label: '나의 여행 카드' },
-  { id: 'graph', badge: '02', label: '취향 분석 그래프' },
-  { id: 'recommend', badge: '03', label: '추천 여행지' },
-]
-const profileSlide = ref(0)
-const cardTilt = ref({ x: 0, y: 0, gx: 50, gy: 30, active: false })
-
-function setProfileSlide(index) {
-  profileSlide.value = Math.max(0, Math.min(profileSlides.length - 1, index))
-}
-function stepProfileSlide(delta) {
-  setProfileSlide(profileSlide.value + delta)
-}
-function onCardTiltMove(e) {
-  const rect = e.currentTarget.getBoundingClientRect()
-  const px = (e.clientX - rect.left) / rect.width
-  const py = (e.clientY - rect.top) / rect.height
-  cardTilt.value = {
-    x: (0.5 - py) * 10,
-    y: (px - 0.5) * 12,
-    gx: Math.round(px * 100),
-    gy: Math.round(py * 100),
-    active: true,
-  }
-}
-function resetCardTilt() {
-  cardTilt.value = { x: 0, y: 0, gx: 50, gy: 30, active: false }
-}
-const profileTrackStyle = computed(() => ({
-  transform: `translate3d(${-profileSlide.value * 100}%, 0, 0)`,
-}))
-const creditCardStyle = computed(() => ({
-  '--tilt-x': `${cardTilt.value.x.toFixed(2)}deg`,
-  '--tilt-y': `${cardTilt.value.y.toFixed(2)}deg`,
-  '--glare-x': `${cardTilt.value.gx}%`,
-  '--glare-y': `${cardTilt.value.gy}%`,
-}))
 const personaCharacters = {
-  '여유로운 낭만 수집가': { img: 'collage/cat-clay.png', code: 'ROMANCE · 01', theme: 'mint' },
-  '발길 닿는 대로 방랑자': { img: 'collage/cat-clay.png', code: 'DRIFTER · 02', theme: 'mint' },
-  '위장이 이끄는 여행가': { img: 'collage/astronaut-clay.png', code: 'GOURMET · 03', theme: 'sunset' },
-  '오늘만 사는 부르주아': { img: 'collage/astronaut-clay.png', code: 'LUXURY · 04', theme: 'sunset' },
-  '호기심 가득한 모험가': { img: 'collage/astronaut-clay.png', code: 'EXPLORER · 05', theme: 'aurora' },
-  '전국 도감 정복자': { img: 'collage/astronaut-clay.png', code: 'COLLECTOR · 06', theme: 'aurora' },
-  '셔터를 멈출 수 없는 여행가': { img: 'collage/astronaut-clay.png', code: 'SHUTTER · 07', theme: 'aurora' },
-  '분 단위 여행 설계자': { img: 'collage/tripbot-collage.png', code: 'PLANNER · 08', theme: 'cobalt' },
-  '지갑 지킴이 탐험대': { img: 'collage/tripbot-collage.png', code: 'SMART · 09', theme: 'cobalt' },
+  '여유로운 낭만 수집가': { code: 'ROMANCE-01', badge: 'blue' },
+  '발길 닿는 대로 방랑자': { code: 'DRIFTER-02', badge: 'blue' },
+  '위장이 이끄는 여행가': { code: 'GOURMET-03', badge: 'sun' },
+  '오늘만 사는 부르주아': { code: 'LUXURY-04', badge: 'sun' },
+  '호기심 가득한 모험가': { code: 'EXPLORER-05', badge: 'green' },
+  '전국 도감 정복자': { code: 'COLLECTOR-06', badge: 'green' },
+  '셔터를 멈출 수 없는 여행가': { code: 'SHUTTER-07', badge: 'blue' },
+  '분 단위 여행 설계자': { code: 'PLANNER-08', badge: 'blue' },
+  '지갑 지킴이 탐험대': { code: 'SMART-09', badge: 'green' },
 }
-const personaCardMeta = computed(() => {
-  const meta = personaCharacters[profile.value?.name] || personaCharacters['호기심 가득한 모험가']
-  return { ...meta, src: import.meta.env.BASE_URL + meta.img }
-})
+const personaCardMeta = computed(() => personaCharacters[profile.value?.name] || personaCharacters['호기심 가득한 모험가'])
 const topScoreTrait = computed(() => {
   const values = profile.value?.scores || []
   const max = Math.max(...values, 0)
@@ -281,14 +235,20 @@ const typeDescriptions = {
   '셔터를 멈출 수 없는 여행가': '빛이 좋으면 예정에 없던 길도 한참 걸을 수 있어요.',
 }
 
+const toolbarModeLabel = computed(() => {
+  if (stage.value === 'quiz') return '성향 진단 프로그램'
+  if (stage.value === 'profile') return '여행 성향 진단서'
+  if (stage.value === 'loading') return 'AI 일정 생성 중'
+  if (stage.value === 'result') return 'AI 일정 문서'
+  return '일정 설계 마법사'
+})
+
 function go(next) {
   if ((next === 'welcome' || next === 'intro') && !trip.value) trip.value = initConditions(answers.value)
-  if (next === 'profile') profileSlide.value = 0
   stage.value = next
   notice.value = ''
   nextTick(() => {
     focusedStep.value?.focus({ preventScroll: true })
-    if (document.scrollingElement) document.scrollingElement.scrollTop = 0
   })
 }
 function select(option) {
@@ -460,339 +420,818 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tp-root console-planner" :data-stage="stage" ref="focusedStep" tabindex="-1">
-    <header class="console-band tp-top">
-      <div class="tp-brand"><img class="tripbit-rocket-icon" :src="artwork" alt=""><div><h1 v-if="['welcome', 'intro', 'conditions'].includes(stage)">AI 항로 설계소</h1><strong v-else>{{ stage === 'quiz' ? '여행 취향 테스트' : stage === 'profile' ? '여행 취향 테스트 결과' : 'AI 항로 설계소' }}</strong><p v-if="['welcome', 'intro', 'conditions'].includes(stage)">AI가 설계하는 맞춤형 우주·지구 여행 플래너</p></div></div>
-      <div class="tp-top-actions">
-        <RouterLink v-if="testOnly" class="tp-home" to="/planner">AI 항로 설계소</RouterLink>
-        <template v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading' && stage !== 'result'">
-          <button v-if="savedProfile" class="tp-button tp-text" @click="answers = copy(savedProfile); go('profile')">내 유형 보기</button>
-          <RouterLink v-if="latestWasEdited" class="tp-button tp-text" to="/trips">최근 일정</RouterLink>
-          <button v-else-if="latest && (!latest.saved || latestSavedTrip)" class="tp-button tp-text" @click="openLatest">최근 일정</button>
-          <RouterLink class="tp-button tp-text" to="/trips">내 여행 정보</RouterLink>
-          <RouterLink class="tp-button tp-outline console-quiz-link" to="/travel-test">내 여행 유형 알아보기 →</RouterLink>
-        </template>
-        <button v-else-if="stage !== 'welcome' && (savedProfile || latest)" class="tp-home" @click="go('welcome')">플래너 홈</button>
-        <span class="tp-demo">{{ testOnly ? '여행 유형 테스트' : 'AI 일정' }}</span>
+  <div class="os-app planner-app" :data-stage="stage" ref="focusedStep" tabindex="-1">
+    <!-- In-app Toolbar -->
+    <div class="os-toolbar planner-toolbar">
+      <div class="planner-mode">
+        <OsIcon :name="testOnly || stage === 'quiz' || stage === 'profile' ? 'persona' : 'planner'" :size="18" />
+        <strong>{{ toolbarModeLabel }}</strong>
+        <span class="os-badge os-badge--blue">{{ testOnly ? '진단 모드' : 'AI 플래너' }}</span>
       </div>
-    </header>
-    <p v-if="notice" class="tp-notice" role="status">{{ notice }}</p>
 
-    <div v-if="stage === 'quiz'" class="mission-quiz">
-      <aside class="mission-quiz-crew" aria-label="취향 테스트 진행도 및 안내">
+      <div class="os-toolbar__spacer"></div>
+
+      <div class="planner-toolbar-actions">
+        <RouterLink v-if="testOnly" class="os-btn os-btn--sm" to="/planner">AI 여행 플래너 열기</RouterLink>
+        <template v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading' && stage !== 'result'">
+          <button v-if="savedProfile" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="answers = copy(savedProfile); go('profile')">내 유형 보기</button>
+          <RouterLink v-if="latestWasEdited" class="os-btn os-btn--sm os-btn--ghost" to="/trips">최근 일정</RouterLink>
+          <button v-else-if="latest && (!latest.saved || latestSavedTrip)" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="openLatest">최근 일정</button>
+          <RouterLink class="os-btn os-btn--sm os-btn--ghost" to="/trips">내 여행 정보</RouterLink>
+          <RouterLink class="os-btn os-btn--sm" to="/travel-test">내 여행 유형 알아보기 →</RouterLink>
+        </template>
+        <button v-else-if="stage !== 'welcome' && (savedProfile || latest)" type="button" class="os-btn os-btn--sm" @click="go('welcome')">플래너 홈</button>
+      </div>
+    </div>
+
+    <div v-if="notice" class="planner-notice-wrap">
+      <p class="os-alert os-alert--info" role="status">
+        <OsIcon name="info" :size="15" />
+        <span>{{ notice }}</span>
+      </p>
+    </div>
+
+    <!-- STAGE: QUIZ (성향 진단 프로그램) -->
+    <div v-if="stage === 'quiz'" class="quiz-shell">
+      <div class="quiz-progress-bar">
+        <div class="quiz-progress-meta">
+          <span class="os-kicker">DIAGNOSTIC QUESTIONNAIRE</span>
+          <span class="os-mono os-meta">문항 {{ questionIndex + 1 }} / {{ questions.length }} · 완료 {{ answeredCount }} ({{ quizProgressPercent }}%)</span>
+        </div>
         <div
-          class="quiz-ring-wrap"
+          class="os-progress"
           role="progressbar"
           aria-label="여행 취향 테스트 진행률"
           :aria-valuemin="0"
           :aria-valuemax="questions.length"
           :aria-valuenow="answeredCount"
         >
-          <svg class="quiz-ring-svg" viewBox="0 0 140 140" aria-hidden="true">
-            <defs>
-              <linearGradient id="quiz-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#7bc6ff"/>
-                <stop offset="55%" stop-color="#5396f7"/>
-                <stop offset="100%" stop-color="#8788f7"/>
-              </linearGradient>
-            </defs>
-            <circle class="quiz-ring-track" cx="70" cy="70" :r="quizRingRadius"/>
-            <circle
-              class="quiz-ring-arc"
-              cx="70"
-              cy="70"
-              :r="quizRingRadius"
-              :stroke-dasharray="quizRingCircumference"
-              :stroke-dashoffset="quizRingOffset"
-            />
-          </svg>
-          <div class="quiz-ring-center">
-            <span class="quiz-ring-label">진행도</span>
-            <strong class="quiz-ring-step">{{ answeredCount }}<span> / {{ questions.length }}</span></strong>
-            <span class="quiz-ring-percent">{{ quizProgressPercent }}%</span>
-          </div>
+          <span :style="{ width: quizProgressPercent + '%' }"></span>
         </div>
-        <p>여행 취향을 골라 나의 탐험 유형을 알아보세요.</p>
-      </aside>
-    <section class="tp-quiz">
-        <div :key="questionIndex" class="tp-question">
-          <div class="tp-question-head"><span class="tp-tag">한 개 선택 · 선택하면 바로 이동</span><h1><span aria-hidden="true">Q{{ questionIndex + 1 }}.</span> {{ question.title }}</h1><p>{{ question.hint }}</p></div>
-          <div class="tp-choices">
-            <button v-for="(option, index) in question.options" :key="option" class="tp-choice" :aria-pressed="selected.includes(option)" @click="select(option)">
-              <ChoiceArt :symbol="symbols[questionIndex][index]" :tone="index + questionIndex"/>
-              <strong>{{ option }}</strong><small v-if="question.notes">{{ question.notes[index] }}</small>
-              <span v-if="selected.includes(option)" class="tp-check" aria-hidden="true">✓</span>
+      </div>
+
+      <section class="quiz-main">
+        <div :key="questionIndex" class="quiz-question-box">
+          <header class="quiz-question-head">
+            <span class="os-badge os-badge--blue os-mono">Q{{ questionIndex + 1 }} · 한 개 선택 시 자동 이동</span>
+            <h1>{{ question.title }}</h1>
+            <p class="os-muted">{{ question.hint }}</p>
+          </header>
+
+          <div class="quiz-choices">
+            <button
+              v-for="(option, index) in question.options"
+              :key="option"
+              type="button"
+              class="tp-choice quiz-choice-tile"
+              :aria-pressed="selected.includes(option)"
+              @click="select(option)"
+            >
+              <ChoiceArt :symbol="symbols[questionIndex][index]" :tone="index + questionIndex" />
+              <div class="quiz-choice-copy">
+                <strong>{{ option }}</strong>
+                <small v-if="question.notes">{{ question.notes[index] }}</small>
+              </div>
+              <span v-if="selected.includes(option)" class="quiz-choice-check" aria-hidden="true">
+                <OsIcon name="check" :size="12" />
+              </span>
             </button>
           </div>
         </div>
-      <div class="tp-quiz-footer tp-between"><button class="tp-button tp-outline" :disabled="testOnly && questionIndex === 0" @click="changeQuestion(-1)">← 이전</button><div class="tp-row"><button class="tp-button tp-text" @click="changeQuestion(1, true)">건너뛰기</button></div></div>
-    </section>
+      </section>
+
+      <footer class="quiz-footer">
+        <button type="button" class="os-btn" :disabled="testOnly && questionIndex === 0" @click="changeQuestion(-1)">← 이전</button>
+        <button type="button" class="os-btn os-btn--ghost" @click="changeQuestion(1, true)">건너뛰기</button>
+      </footer>
     </div>
 
-    <section
-      v-else-if="stage === 'profile'"
-      class="profile-deck"
-      aria-label="여행 취향 테스트 결과 슬라이드"
-      @keydown.left="stepProfileSlide(-1)"
-      @keydown.right="stepProfileSlide(1)"
-    >
-      <div class="profile-deck-nav" role="tablist" aria-label="결과 섹션 선택">
-        <button
-          v-for="(slide, index) in profileSlides"
-          :key="slide.id"
-          type="button"
-          role="tab"
-          class="profile-deck-tab"
-          :aria-selected="profileSlide === index"
-          :aria-pressed="profileSlide === index"
-          @click="setProfileSlide(index)"
-        >
-          <span class="profile-deck-num">{{ slide.badge }}</span>
-          <span>{{ slide.label }}</span>
-        </button>
-      </div>
+    <!-- STAGE: PROFILE (성향 진단 결과 · ID 카드 + 속성 시트) -->
+    <div v-else-if="stage === 'profile'" class="profile-shell">
+      <div class="profile-main">
+        <!-- Traveler ID Card -->
+        <article class="os-panel id-card">
+          <header class="id-card-bar">
+            <span class="id-card-brand">TRIPBIT OS · TRAVELER ID CARD</span>
+            <span class="os-mono id-card-code">{{ personaCardMeta.code }}</span>
+          </header>
 
-      <div class="profile-stage-layout">
-        <div class="profile-stage-spacer" aria-hidden="true"></div>
+          <div class="id-card-body">
+            <div class="id-card-avatar">
+              <span class="id-card-symbol" aria-hidden="true">{{ typeSymbols[profile.name] || '✦' }}</span>
+              <span class="os-mono id-card-ver">ID-2026</span>
+            </div>
 
-        <div class="profile-stage-center">
-          <div class="profile-slide-shell">
-            <button
-              type="button"
-              class="profile-slide-arrow is-prev"
-              :disabled="profileSlide === 0"
-              aria-label="이전 결과 슬라이드"
-              @click="stepProfileSlide(-1)"
-            >‹</button>
-
-            <div class="profile-slide-viewport">
-              <div class="profile-swipe-track" :style="profileTrackStyle">
-                <!-- Slide 1: Credit-Card-Ratio Animated Character Persona Pass -->
-                <div class="profile-swipe-pane" :aria-hidden="profileSlide !== 0">
-                  <div class="profile-card-stage">
-                    <article
-                      class="travel-credit-card"
-                      :class="['is-theme-' + personaCardMeta.theme, { 'is-tilting': cardTilt.active }]"
-                      :style="creditCardStyle"
-                      @pointermove="onCardTiltMove"
-                      @pointerleave="resetCardTilt"
-                    >
-                      <div class="tcc-holo-sheen" aria-hidden="true"></div>
-                      <div class="tcc-glare" aria-hidden="true"></div>
-                      <div class="tcc-orbit-rings" aria-hidden="true"></div>
-
-                      <header class="tcc-top">
-                        <div class="tcc-brand">
-                          <span class="tcc-chip" aria-hidden="true">
-                            <i></i><i></i><i></i>
-                          </span>
-                          <span class="tcc-brand-name">TRIPBIT <b>EXPLORER PASS</b></span>
-                        </div>
-                        <div class="tcc-top-right">
-                          <span class="tcc-code">{{ personaCardMeta.code }}</span>
-                          <svg class="tcc-wave" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                            <path d="M7 13a4 4 0 0 0 0-6M10.5 15.5a7.5 7.5 0 0 0 0-11M14 18a11 11 0 0 0 0-16"/>
-                          </svg>
-                        </div>
-                      </header>
-
-                      <div class="tcc-body">
-                        <div class="tcc-character-col">
-                          <div class="tcc-character-halo" aria-hidden="true"></div>
-                          <img
-                            class="tcc-character-img"
-                            :src="personaCardMeta.src"
-                            :alt="profile.name + ' 캐릭터'"
-                            draggable="false"
-                          >
-                          <span class="tcc-symbol-pill" aria-hidden="true">{{ typeSymbols[profile.name] || '✦' }}</span>
-                        </div>
-
-                        <div class="tcc-info-col">
-                          <span class="tcc-eyebrow">MY TRAVEL PERSONA</span>
-                          <h1>{{ profile.name }}</h1>
-                          <p class="tcc-style">{{ profile.style }}</p>
-                          <p class="tcc-desc">{{ typeDescriptions[profile.name] || profile.description }}</p>
-                          <div class="tcc-tags" v-if="profile.tags.length">
-                            <span v-for="tag in profile.tags.slice(0, 4)" :key="tag">#{{ tag }}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <footer class="tcc-bottom">
-                        <div class="tcc-meta-item">
-                          <span>선호 장소</span>
-                          <strong>{{ answers[4]?.join(' · ') || '자유 탐험' }}</strong>
-                        </div>
-                        <div class="tcc-meta-item">
-                          <span>기대 활동</span>
-                          <strong>{{ answers[1]?.join(' · ') || '맞춤 여정' }}</strong>
-                        </div>
-                        <div class="tcc-meta-item is-right">
-                          <span>ISSUED</span>
-                          <strong>ORBIT · 2026</strong>
-                        </div>
-                      </footer>
-                    </article>
-                  </div>
-                </div>
-
-                <!-- Slide 2: 취향 분석 그래프 -->
-                <div class="profile-swipe-pane" :aria-hidden="profileSlide !== 1">
-                  <article class="profile-slide-card is-graph">
-                    <header class="profile-slide-head">
-                      <div>
-                        <span class="tp-tag profile-eyebrow">5대 여행 성향 지수</span>
-                        <h2>나의 여행 취향 그래프</h2>
-                      </div>
-                      <span v-if="topScoreTrait" class="profile-top-pill">
-                        가장 높은 성향 · {{ topScoreTrait.label }} {{ topScoreTrait.score }}%
-                      </span>
-                    </header>
-                    <div class="profile-score-list">
-                      <div v-for="(score, index) in profile.scores" :key="scores[index]" class="profile-score-row">
-                        <strong class="profile-score-name">{{ scores[index] }}</strong>
-                        <div
-                          class="profile-score-track"
-                          role="meter"
-                          :aria-label="scores[index]"
-                          aria-valuemin="0"
-                          aria-valuemax="100"
-                          :aria-valuenow="score"
-                        >
-                          <div
-                            class="profile-score-fill"
-                            :class="'is-tone-' + index"
-                            :style="{ width: Math.max(4, score) + '%' }"
-                          ></div>
-                        </div>
-                        <span class="profile-score-pct">{{ score }}%</span>
-                      </div>
-                    </div>
-                  </article>
-                </div>
-
-                <!-- Slide 3: 추천 여행지 -->
-                <div class="profile-swipe-pane" :aria-hidden="profileSlide !== 2">
-                  <article class="profile-slide-card is-recommend">
-                    <header class="profile-slide-head">
-                      <div>
-                        <span class="tp-tag profile-eyebrow">{{ profile.name }} 맞춤 추천</span>
-                        <h2>나에게 추천하는 여행지</h2>
-                      </div>
-                      <span class="profile-slide-hint">도시를 누르면 바로 일정을 설계해 드려요</span>
-                    </header>
-                    <div class="profile-rec-grid">
-                      <article v-for="region in profile.recommended" :key="region" class="profile-rec-card">
-                        <div class="profile-rec-media" :class="{ 'is-artwork': isArtworkImage(region) }">
-                          <img v-if="destinationImage(region)" :src="destinationImage(region)" :alt="region" draggable="false">
-                        </div>
-                        <div class="profile-rec-body">
-                          <strong>{{ region }}</strong>
-                          <button class="tp-button tp-outline" @click="startTrip(region)">여행 계획하기 →</button>
-                        </div>
-                      </article>
-                    </div>
-                  </article>
-                </div>
+            <div class="id-card-info">
+              <span class="os-kicker">DIAGNOSTIC RESULT</span>
+              <h1>{{ profile.name }}</h1>
+              <p class="id-card-style">{{ profile.style }}</p>
+              <p class="os-muted id-card-desc">{{ typeDescriptions[profile.name] || profile.description }}</p>
+              <div v-if="profile.tags.length" class="id-card-tags">
+                <span v-for="tag in profile.tags.slice(0, 5)" :key="tag" class="os-badge os-badge--blue">#{{ tag }}</span>
               </div>
             </div>
-
-            <button
-              type="button"
-              class="profile-slide-arrow is-next"
-              :disabled="profileSlide === profileSlides.length - 1"
-              aria-label="다음 결과 슬라이드"
-              @click="stepProfileSlide(1)"
-            >›</button>
           </div>
 
-          <div class="profile-slide-dots" aria-label="슬라이드 페이지">
-            <div class="profile-dots-group">
-              <button
-                v-for="(slide, index) in profileSlides"
-                :key="'dot-' + slide.id"
-                type="button"
-                class="profile-dot"
-                :class="{ 'is-active': profileSlide === index }"
-                :aria-label="slide.label"
-                @click="setProfileSlide(index)"
-              ></button>
+          <dl class="id-card-props">
+            <div>
+              <dt>선호 장소</dt>
+              <dd>{{ answers[4]?.join(' · ') || '자유 탐험' }}</dd>
+            </div>
+            <div>
+              <dt>기대 활동</dt>
+              <dd>{{ answers[1]?.join(' · ') || '맞춤 여정' }}</dd>
+            </div>
+            <div>
+              <dt>대표 성향</dt>
+              <dd class="os-mono">{{ topScoreTrait ? `${topScoreTrait.label} ${topScoreTrait.score}%` : '-' }}</dd>
+            </div>
+          </dl>
+        </article>
+
+        <!-- Property Sheet: 5-axis Scores -->
+        <fieldset class="os-group">
+          <legend>5대 여행 성향 지수</legend>
+          <div class="score-list">
+            <div v-for="(score, index) in profile.scores" :key="scores[index]" class="score-row">
+              <strong class="score-name">{{ scores[index] }}</strong>
+              <div
+                class="os-progress score-meter"
+                role="meter"
+                :aria-label="scores[index]"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="score"
+              >
+                <span :style="{ width: Math.max(4, score) + '%' }"></span>
+              </div>
+              <span class="os-mono score-pct">{{ score }}%</span>
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        <aside class="profile-side-actions" aria-label="결과 작업 메뉴">
-          <button class="tp-button tp-primary profile-side-cta" @click="startTrip()">내 취향으로 여행 계획하기 →</button>
-          <div class="profile-side-divider" aria-hidden="true"></div>
-          <div class="profile-side-links">
-            <button type="button" class="profile-side-btn" @click="startQuiz()">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5 7.5 10l5 5"/></svg>
-              이전 · 취향 수정
-            </button>
-            <button type="button" class="profile-side-btn" @click="startQuiz(true)">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 1 1.6 3.9M4.5 6.5v3.5H8"/></svg>
-              다시 테스트하기
-            </button>
-            <button type="button" class="profile-side-btn" @click="saveProfile">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h10v13l-5-3-5 3z"/></svg>
-              결과 저장하기
-            </button>
-            <button type="button" class="profile-side-btn" @click="share">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14.5" cy="5.5" r="2"/><circle cx="5.5" cy="10" r="2"/><circle cx="14.5" cy="14.5" r="2"/><path d="M7.3 9.1 12.7 6.4M7.3 10.9l5.4 2.7"/></svg>
-              결과 공유하기
-            </button>
+        <!-- Property Sheet: Recommended Destinations -->
+        <fieldset class="os-group">
+          <legend>맞춤 추천 여행지</legend>
+          <div class="rec-grid">
+            <article v-for="region in profile.recommended" :key="region" class="os-panel rec-card">
+              <div class="rec-media" :class="{ 'is-artwork': isArtworkImage(region) }">
+                <img v-if="destinationImage(region)" :src="destinationImage(region)" :alt="region" draggable="false">
+              </div>
+              <div class="rec-body">
+                <strong>{{ region }}</strong>
+                <button type="button" class="os-btn os-btn--sm" @click="startTrip(region)">여행 계획하기 →</button>
+              </div>
+            </article>
           </div>
-        </aside>
+        </fieldset>
       </div>
-    </section>
 
-    <div v-else class="mission-flight-deck planner-single-deck">
-        <section v-if="stage === 'conditions' || (stage === 'result' && proposal?.status === 'PENDING' && !approvedPlanId)" class="tp-panel stack">
-          <label v-if="stage === 'result' && proposalVersions.length > 1" class="field">비교할 일정 제안
-            <select :value="proposal.suggestionId" :disabled="plannerBusy || approving"
-              @change="proposal = proposalVersions.find(item => String(item.suggestionId) === $event.target.value)">
+      <!-- Right Action Pane -->
+      <aside class="profile-aside" aria-label="결과 작업 메뉴">
+        <span class="os-kicker">ACTIONS</span>
+        <button type="button" class="os-btn os-btn--primary os-btn--lg os-btn--block" @click="startTrip()">
+          내 취향으로 여행 계획하기 →
+        </button>
+
+        <div class="os-panel profile-aside-menu">
+          <button type="button" class="os-nav__item" @click="startQuiz()">
+            <OsIcon name="back" :size="14" />
+            <span>이전 · 취향 수정</span>
+          </button>
+          <button type="button" class="os-nav__item" @click="startQuiz(true)">
+            <OsIcon name="refresh" :size="14" />
+            <span>다시 테스트하기</span>
+          </button>
+          <button type="button" class="os-nav__item" @click="saveProfile">
+            <OsIcon name="download" :size="14" />
+            <span>결과 저장하기</span>
+          </button>
+          <button type="button" class="os-nav__item" @click="share">
+            <OsIcon name="share" :size="14" />
+            <span>결과 공유하기</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- STAGE: LOADING (OS Subwindow Dialog) -->
+    <div v-else-if="stage === 'loading'" class="loading-shell">
+      <section class="os-subwindow loading-dialog" aria-label="AI 여행 일정 생성">
+        <div class="os-subwindow__bar">
+          <span>AI 일정 생성기</span>
+          <span class="os-mono">WORKING</span>
+        </div>
+        <div class="os-subwindow__body loading-body">
+          <div class="loading-head">
+            <OsIcon name="planner" :size="36" />
+            <div>
+              <h1>나만의 여행을 준비하고 있어요</h1>
+              <p class="os-meta">선택한 조건과 성향을 바탕으로 최적의 동선을 구성합니다.</p>
+            </div>
+          </div>
+
+          <div class="os-progress loading-bar" aria-hidden="true">
+            <span :style="{ width: requestingProposal ? '78%' : '36%' }"></span>
+          </div>
+
+          <ol class="loading-steps" aria-live="polite">
+            <li :aria-current="!requestingProposal ? 'step' : undefined" :class="{ 'is-done': requestingProposal }">
+              <span class="os-mono">{{ requestingProposal ? '[✓]' : '[…]' }}</span>
+              <span>여행 지역과 조건 확인 중</span>
+            </li>
+            <li :aria-current="requestingProposal ? 'step' : undefined">
+              <span class="os-mono">{{ requestingProposal ? '[…]' : '[ ]' }}</span>
+              <span>AI 여행 일정 생성 중</span>
+            </li>
+          </ol>
+
+          <div class="loading-actions">
+            <button type="button" class="os-btn" @click="stopLoading">조건으로 돌아가기</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- AI Planner Prompt Bar (Conditions & Pending Proposal Modification) -->
+    <section
+      v-if="stage === 'conditions' || (stage === 'result' && proposal?.status === 'PENDING' && !approvedPlanId)"
+      class="planner-ai-bar"
+      aria-label="AI 플래너 대화"
+    >
+      <div class="os-panel planner-ai-panel">
+        <div v-if="stage === 'result' && proposalVersions.length > 1" class="planner-ai-version">
+          <label class="planner-ai-label">
+            <span>비교할 일정 제안</span>
+            <select
+              class="os-input planner-ai-select"
+              :value="proposal.suggestionId"
+              :disabled="plannerBusy || approving"
+              @change="proposal = proposalVersions.find(item => String(item.suggestionId) === $event.target.value)"
+            >
               <option v-for="(item, index) in proposalVersions" :key="item.suggestionId" :value="item.suggestionId">
                 {{ index === 0 ? '원안' : '수정안 ' + index }}
               </option>
             </select>
           </label>
-          <form class="stack" @submit.prevent="sendPlannerPrompt">
-            <label class="field">{{ stage === 'result' ? 'AI에게 일정 수정 요청' : 'AI에게 여행 조건 알려주기' }}
-              <input v-model="plannerPrompt" maxlength="10000" :readonly="plannerBusy || approving"
-                :placeholder="stage === 'result' ? '첫날을 실내 명소 위주로 바꿔줘' : '부산에 2명이서 2박 3일 여행을 가고 싶어요'">
-            </label>
-            <button type="submit" class="tp-button tp-outline" :disabled="plannerBusy || approving || !plannerPrompt.trim()">보내기</button>
-          </form>
-          <p v-if="plannerBusy" role="status">요청을 처리하고 있어요.</p>
-          <template v-if="stage === 'conditions' && plannerReply">
-            <p>{{ plannerReply.content }}</p>
-            <ul v-if="plannerReply.questions?.length"><li v-for="question in plannerReply.questions" :key="question">{{ question }}</li></ul>
-          </template>
-          <button v-if="stage === 'result'" type="button" class="tp-button tp-outline" :disabled="plannerBusy || approving" @click="rejectProposal">제안 거절</button>
-        </section>
-        <section v-if="stage !== 'result' && stage !== 'loading'" class="console-pane console-plan-input">
-          <div class="console-form">
-            <TripConditions v-model="trip" :profile="profile" :show-back="Boolean(savedProfile)" @back="go('profile')" @generate="generate()"/>
+        </div>
+
+        <form class="planner-ai-form" @submit.prevent="sendPlannerPrompt">
+          <label class="planner-ai-label planner-ai-input-wrap">
+            <span class="os-kicker">{{ stage === 'result' ? 'AI에게 일정 수정 요청' : 'AI에게 여행 조건 알려주기' }}</span>
+            <input
+              v-model="plannerPrompt"
+              class="os-input"
+              maxlength="10000"
+              :readonly="plannerBusy || approving"
+              :placeholder="stage === 'result' ? '첫날을 실내 명소 위주로 바꿔줘' : '부산에 2명이서 2박 3일 여행을 가고 싶어요'"
+            >
+          </label>
+          <div class="planner-ai-actions">
+            <button type="submit" class="os-btn os-btn--sm os-btn--lime" :disabled="plannerBusy || approving || !plannerPrompt.trim()">보내기</button>
+            <button v-if="stage === 'result'" type="button" class="os-btn os-btn--sm" :disabled="plannerBusy || approving" @click="rejectProposal">제안 거절</button>
           </div>
-        </section>
-        <section v-else class="console-pane console-plan-output" aria-label="여행 일정">
-    <section v-if="stage === 'loading'" class="tp-panel tp-loading" aria-label="AI 여행 일정 생성">
-      <div class="tp-loading-art"><img :src="artwork" alt=""><span aria-hidden="true">✦</span></div>
-      <h1>나만의 여행을 준비하고 있어요</h1>
-      <ol aria-live="polite">
-        <li :aria-current="!requestingProposal ? 'step' : undefined"><span aria-hidden="true">{{ requestingProposal ? '✓' : '·' }}</span>여행 지역과 조건 확인 중</li>
-        <li :aria-current="requestingProposal ? 'step' : undefined"><span aria-hidden="true">·</span>AI 여행 일정 생성 중</li>
-      </ol>
-      <button class="tp-button tp-outline" @click="stopLoading">조건으로 돌아가기</button>
+        </form>
+
+        <p v-if="plannerBusy" class="os-meta" role="status">요청을 처리하고 있어요.</p>
+        <div v-if="stage === 'conditions' && plannerReply" class="planner-ai-reply">
+          <p>{{ plannerReply.content }}</p>
+          <ul v-if="plannerReply.questions?.length" class="planner-ai-questions">
+            <li v-for="q in plannerReply.questions" :key="q">{{ q }}</li>
+          </ul>
+        </div>
+      </div>
     </section>
 
-    <TripResult v-else-if="stage === 'result' && (proposal || itinerary.length)"
-      v-model="itinerary" :trip="trip" :profile="profile"
-      :proposal="proposal" :approved-plan-id="approvedPlanId" :approving="approving"
-      :saved="saved" :saved-id="savedId" :cover="destinationImage(trip.region)"
-      @edit="go('conditions')" @regenerate="generate(true)" @save="saveTrip"/>
-        </section>
-    </div>
+    <!-- STAGE: RESULT (AI Itinerary Document) -->
+    <TripResult
+      v-if="stage === 'result' && (proposal || itinerary.length)"
+      v-model="itinerary"
+      :trip="trip"
+      :profile="profile"
+      :proposal="proposal"
+      :approved-plan-id="approvedPlanId"
+      :approving="approving"
+      :saved="saved"
+      :saved-id="savedId"
+      :cover="destinationImage(trip.region)"
+      @edit="go('conditions')"
+      @regenerate="generate(true)"
+      @save="saveTrip"
+    />
+
+    <!-- STAGE: CONDITIONS / WELCOME / INTRO (Desktop Wizard) -->
+    <TripConditions
+      v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading'"
+      v-model="trip"
+      :profile="profile"
+      :show-back="Boolean(savedProfile)"
+      @back="go('profile')"
+      @generate="generate()"
+    />
   </div>
 </template>
+
+<style scoped>
+.planner-app {
+  background: var(--os-paper);
+}
+
+.planner-toolbar {
+  flex: none;
+}
+
+.planner-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--os-text-sm);
+}
+
+.planner-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.planner-notice-wrap {
+  flex: none;
+  padding: 8px 12px 0;
+  background: var(--os-paper);
+}
+
+.planner-ai-bar {
+  flex: none;
+  padding: 10px 12px 0;
+  background: var(--os-paper);
+}
+
+.planner-ai-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.planner-ai-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planner-ai-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.planner-ai-label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+}
+
+.planner-ai-input-wrap {
+  flex: 1;
+  min-width: 220px;
+}
+
+.planner-ai-select {
+  min-width: 160px;
+}
+
+.planner-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.planner-ai-reply {
+  display: grid;
+  gap: 4px;
+  font-size: var(--os-text-sm);
+  color: var(--os-ink);
+}
+
+.planner-ai-questions {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+/* ─── QUIZ (성향 진단 프로그램) ─── */
+.quiz-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.quiz-progress-bar {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-50);
+}
+
+.quiz-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.quiz-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+}
+
+.quiz-question-box {
+  max-width: 820px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+
+.quiz-question-head {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.quiz-question-head h1 {
+  font-size: var(--os-text-2xl);
+  color: var(--os-ink);
+}
+
+.quiz-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quiz-choice-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  text-align: left;
+  transition: background var(--os-fast), border-color var(--os-fast);
+}
+
+.quiz-choice-tile:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.quiz-choice-tile[aria-pressed='true'] {
+  border-color: var(--os-blue-500);
+  background: var(--os-sky-100);
+  box-shadow: inset 2px 0 0 var(--os-blue-500);
+}
+
+.quiz-choice-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quiz-choice-copy strong {
+  font-size: var(--os-text-md);
+  color: var(--os-ink);
+}
+
+.quiz-choice-copy small {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+}
+
+.quiz-choice-check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--os-radius-xs);
+  background: var(--os-blue-500);
+  color: var(--os-white);
+}
+
+.quiz-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-top: 1px solid var(--os-line);
+  background: var(--os-sky-50);
+}
+
+/* ─── PROFILE (ID 카드 + 속성 시트) ─── */
+.profile-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  flex: 1;
+  min-height: 0;
+}
+
+.profile-main {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px;
+}
+
+.id-card {
+  overflow: hidden;
+}
+
+.id-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--os-blue-500);
+  color: var(--os-white);
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+}
+
+.id-card-code {
+  opacity: 0.9;
+}
+
+.id-card-body {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+}
+
+.id-card-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  width: 84px;
+  height: 92px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-sky-50);
+}
+
+.id-card-symbol {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.id-card-ver {
+  font-size: 10px;
+  color: var(--os-ink-3);
+}
+
+.id-card-info {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.id-card-info h1 {
+  font-size: var(--os-text-2xl);
+  color: var(--os-ink);
+}
+
+.id-card-style {
+  font-size: var(--os-text-sm);
+  font-weight: 700;
+  color: var(--os-blue-700);
+}
+
+.id-card-desc {
+  font-size: var(--os-text-sm);
+}
+
+.id-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.id-card-props {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+}
+
+.id-card-props > div {
+  padding: 9px 12px;
+  border-right: 1px solid var(--os-line-soft);
+}
+
+.id-card-props > div:last-child {
+  border-right: 0;
+}
+
+.id-card-props dt {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+  font-weight: 700;
+}
+
+.id-card-props dd {
+  margin: 2px 0 0;
+  font-size: var(--os-text-sm);
+  font-weight: 600;
+  color: var(--os-ink);
+}
+
+.score-list {
+  display: grid;
+  gap: 9px;
+}
+
+.score-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+}
+
+.score-name {
+  font-size: var(--os-text-sm);
+}
+
+.score-pct {
+  text-align: right;
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+  color: var(--os-blue-700);
+}
+
+.rec-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rec-card {
+  overflow: hidden;
+  display: grid;
+}
+
+.rec-media {
+  height: 92px;
+  background: var(--os-sky-50);
+  border-bottom: 1px solid var(--os-line-soft);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.rec-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rec-media.is-artwork img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+
+.rec-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+}
+
+.profile-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+  border-left: 1px solid var(--os-line);
+  background: var(--os-sky-50);
+}
+
+.profile-aside-menu {
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+}
+
+/* ─── LOADING (OS Dialog) ─── */
+.loading-shell {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--os-sky-25);
+}
+
+.loading-dialog {
+  width: min(440px, 100%);
+}
+
+.loading-body {
+  display: grid;
+  gap: 14px;
+}
+
+.loading-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.loading-head h1 {
+  font-size: var(--os-text-lg);
+}
+
+.loading-steps {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+  font-size: var(--os-text-sm);
+}
+
+.loading-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--os-ink-2);
+}
+
+.loading-steps li[aria-current='step'] {
+  color: var(--os-blue-700);
+  font-weight: 700;
+}
+
+.loading-steps li.is-done {
+  color: #2f7a35;
+}
+
+.loading-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .profile-shell {
+    grid-template-columns: 1fr;
+  }
+  .profile-aside {
+    border-left: 0;
+    border-top: 1px solid var(--os-line);
+  }
+  .quiz-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rec-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .quiz-choices {
+    grid-template-columns: 1fr;
+  }
+  .id-card-body {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .id-card-props {
+    grid-template-columns: 1fr;
+  }
+  .id-card-props > div {
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line-soft);
+  }
+}
+</style>
