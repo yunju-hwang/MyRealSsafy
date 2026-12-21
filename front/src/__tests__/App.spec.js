@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import router from '../router'
 import { demoRewardsKey, landmarks, visitRewardsKey } from '../visitDemo'
-import { communityPosts, hiddenPosts } from '../communityData'
 
 const response = (data, status = 200) => new Response(
   status < 400 ? JSON.stringify({ success: true, data }) : JSON.stringify(data),
@@ -128,6 +127,9 @@ describe('My Real SSAFY', () => {
       if (url.endsWith('/auth/refresh')) return response({ code: 'UNAUTHORIZED' }, 401)
       if (url.endsWith('/auth/login')) return response({ accessToken: 'test-access', member })
       if (url.endsWith('/members/me')) return response(member)
+      if (url.includes('/posts?')) return response({ content: [{ postId: 12, title: '부산 여행', boardType: 'QNA', nickname: '새싹' }], totalPages: 1 })
+      if (url.endsWith('/posts/12')) return response({ post: { postId: 12, memberId: 7, title: '부산 여행', content: '여행 질문', boardType: 'QNA' }, imageUrls: [], likes: { liked: false, likeCount: 0 } })
+      if (url.includes('/posts/12/comments?')) return response({ content: [], totalPages: 0 })
       throw new Error('Unexpected API request')
     })
     vi.stubGlobal('fetch', send)
@@ -149,6 +151,7 @@ describe('My Real SSAFY', () => {
       credentials: 'include',
     }))
     await router.push('/community')
+    await flushPromises()
     await app.get('.console-dispatch').trigger('click')
     expect(app.find('.tripbit-admin-link').exists()).toBe(false)
     expect(app.find('[aria-label="게시글 관리"]').exists()).toBe(false)
@@ -169,13 +172,18 @@ describe('My Real SSAFY', () => {
 
   it('keeps normal navigation and lets an admin manage posts in the community', async () => {
     const member = { memberId: 8, nickname: '관리자', role: 'ADMIN' }
-    vi.stubGlobal('fetch', vi.fn(async url => response(
-      url.endsWith('/auth/refresh') ? { accessToken: 'test-access' } : member,
-    )))
-    const post = { id: 'test-moderation', title: '관리 테스트', body: '테스트 글', category: '질문', likes: 0 }
-    const keys = ['enjoytrip.community.posts.v1', 'enjoytrip.admin.hidden.v1']
-    const previous = keys.map(key => localStorage.getItem(key))
-    communityPosts.unshift(post)
+    const post = { postId: 9, title: '관리 테스트', content: '테스트 글', boardType: 'QNA', status: 'ACTIVE' }
+    const send = vi.fn(async (url, options) => {
+      if (url.endsWith('/auth/refresh')) return response({ accessToken: 'test-access' })
+      if (url.endsWith('/admin/posts/9/status')) {
+        expect(options.method).toBe('PATCH')
+        post.status = JSON.parse(options.body).status
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/posts?')) return response({ content: [{ ...post }], totalPages: 1 })
+      return response(member)
+    })
+    vi.stubGlobal('fetch', send)
     await router.push('/')
     const app = mount(App, { global: { plugins: [createPinia(), router] } })
     try {
@@ -187,25 +195,17 @@ describe('My Real SSAFY', () => {
       expect(app.get('main h1').text()).toBe('관리자 대시보드')
       expect(app.text()).not.toContain('게시글 관리')
       await router.push('/community')
-      await app.get('.console-dispatch').trigger('click')
+      await flushPromises()
+      await app.findAll('button').find(button => button.text() === '게시글 관리').trigger('click')
+      await flushPromises()
       const moderation = app.get('[aria-label="게시글 관리"]')
-      await moderation.findAll('button')[0].trigger('click')
-      expect(hiddenPosts).toContain(post.id)
-      await moderation.findAll('button')[0].trigger('click')
-      expect(hiddenPosts).not.toContain(post.id)
-      await moderation.findAll('button')[1].trigger('click')
-      expect(communityPosts.some(item => item.id === post.id)).toBe(true)
-      await moderation.findAll('button')[1].trigger('click')
-      expect(communityPosts.some(item => item.id === post.id)).toBe(false)
+      await moderation.get('button').trigger('click')
+      await flushPromises()
+      expect(post.status).toBe('HIDDEN')
+      await app.get('[aria-label="게시글 관리"] button').trigger('click')
+      await flushPromises()
+      expect(post.status).toBe('ACTIVE')
     } finally {
-      const index = communityPosts.findIndex(item => item.id === post.id)
-      if (index >= 0) communityPosts.splice(index, 1)
-      const hiddenIndex = hiddenPosts.indexOf(post.id)
-      if (hiddenIndex >= 0) hiddenPosts.splice(hiddenIndex, 1)
-      keys.forEach((key, index) => {
-        if (previous[index] === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, previous[index])
-      })
       app.unmount()
     }
   })
