@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import { useNotifications } from '../stores/notifications'
 import { authPaths } from './apps'
 import { useWindows } from './windows'
 import { useOsTheme, wallpaperThemes } from './theme'
@@ -18,6 +19,7 @@ const emit = defineEmits(['logout'])
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const notifications = useNotifications()
 const win = useWindows()
 const theme = useOsTheme()
 
@@ -148,7 +150,9 @@ onBeforeUnmount(() => {
         </summary>
         <div class="site-account-links os-topbar__dropdown">
           <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
-          <RouterLink to="/notifications" @click="closeAccount">알림</RouterLink>
+          <RouterLink to="/notifications" @click="closeAccount">
+            알림<span v-if="notifications.unreadCount > 0" class="os-badge os-badge--coral" style="margin-left:auto">{{ notifications.unreadCount }}</span>
+          </RouterLink>
           <button type="button" @click="closeAccount(); theme.togglePets()">
             데스크톱 펫 {{ theme.petsVisible ? '숨기기' : '보이기' }}
           </button>

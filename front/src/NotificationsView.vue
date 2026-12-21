@@ -2,11 +2,13 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import { useNotifications } from './stores/notifications'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 
 const router = useRouter()
 const auth = useAuth()
+const notifications = useNotifications()
 const page = ref(0)
 const refresh = ref(0)
 const inbox = ref(null)
@@ -29,7 +31,10 @@ watch([page, refresh, () => auth.member?.memberId], async ([index, _, memberId],
   if (!loading.value) return
   try {
     const result = await auth.request(`/notifications?page=${index}&size=20`)
-    if (active) inbox.value = result
+    if (active) {
+      inbox.value = result
+      notifications.setCount(result?.unreadCount ?? 0)
+    }
   } catch (failure) {
     if (active) error.value = failure.message
   } finally {

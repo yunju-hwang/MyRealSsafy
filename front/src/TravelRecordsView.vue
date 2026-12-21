@@ -708,7 +708,10 @@ const statMapStops = computed(() => {
                     </div>
                   </div>
                   <p class="os-meta records__stats-line">
-                    방문 {{ statistics.totalVisitCount }}회 · 관광지 {{ statistics.visitedAttractionCount }}곳 · 지역 {{ statistics.visitedRegionCount }}곳
+                    방문 {{ statistics.totalVisitCount }}회 · 관광지 {{ statistics.visitedAttractionCount }}곳 · 지역 {{ statistics.visitedRegionCount }}곳<template v-if="statistics.acquiredObjectCount != null"> · 획득 오브젝트 {{ statistics.acquiredObjectCount }}개</template>
+                  </p>
+                  <p v-if="statistics.regions?.length" class="os-meta records__stats-line">
+                    지역별 방문: {{ statistics.regions.map(r => `${r.regionName} ${r.visitedAttractionCount}곳`).join(' · ') }}
                   </p>
                   <TravelMap
                     v-if="statMapStops.length"

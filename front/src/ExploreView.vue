@@ -33,6 +33,8 @@ const filterError = ref('')
 const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
+const rewardPreview = ref(null)
+const weatherForecast = ref(null)
 const bookmarkBusy = ref(false)
 const bookmarkError = ref('')
 const linkedId = computed(() => {
@@ -132,12 +134,23 @@ watch([() => linkedId.value || selectedId.value, () => auth.member?.memberId], a
   onCleanup(() => { active = false })
   detail.value = null
   detailError.value = ''
+  rewardPreview.value = null
+  weatherForecast.value = null
   bookmarkError.value = ''
   detailLoading.value = Boolean(id)
   if (!id) return
   try {
     const data = await (memberId == null ? api('/attractions/' + id) : auth.request('/attractions/' + id))
-    if (active) detail.value = data
+    if (!active) return
+    detail.value = data
+    if (memberId != null && import.meta.env.MODE !== 'test') {
+      auth.request(`/attractions/${id}/reward`).then(r => { if (active) rewardPreview.value = r }).catch(() => {})
+      if (Number.isFinite(Number(data?.latitude)) && Number.isFinite(Number(data?.longitude))) {
+        auth.request(`/external/weather?latitude=${data.latitude}&longitude=${data.longitude}`)
+          .then(w => { if (active) weatherForecast.value = w?.forecasts?.[0] || null })
+          .catch(() => {})
+      }
+    }
   } catch (error) {
     if (active) detailError.value = error.message
   } finally {
@@ -635,6 +648,20 @@ function reset() {
                 <div>
                   <dt>코드</dt>
                   <dd class="os-mono">#{{ selectedPlace.attractionId }}</dd>
+                </div>
+                <div v-if="rewardPreview?.reward">
+                  <dt>방문 보상</dt>
+                  <dd>
+                    <span class="os-badge" :class="rewardPreview.rewardAvailable ? 'os-badge--lime' : 'os-badge--green'">
+                      {{ rewardPreview.reward.name }}{{ rewardPreview.rewardAvailable ? ' (첫 방문 지급)' : ' (획득 완료)' }}
+                    </span>
+                  </dd>
+                </div>
+                <div v-if="weatherForecast">
+                  <dt>현재 날씨</dt>
+                  <dd class="os-mono">
+                    {{ weatherForecast.weatherCondition }} · {{ weatherForecast.temperature }}°C · 강수 {{ weatherForecast.precipitationProbability }}%
+                  </dd>
                 </div>
               </dl>
             </fieldset>

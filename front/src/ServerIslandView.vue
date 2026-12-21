@@ -10,6 +10,8 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const publicId = computed(() => typeof route.query.islandId === 'string' && /^[1-9]\d*$/.test(route.query.islandId) ? route.query.islandId : null)
+const publicMemberId = computed(() => typeof route.query.memberId === 'string' && /^[1-9]\d*$/.test(route.query.memberId) ? route.query.memberId : null)
+const isPublicView = computed(() => Boolean(publicId.value || publicMemberId.value))
 const island = ref(null)
 const placements = ref([])
 const inventory = ref([])
@@ -37,7 +39,7 @@ function display(data) {
   placements.value = data.placements.map(item => ({ ...item }))
 }
 
-watch([publicId, () => auth.member?.memberId, reload], async ([id, memberId], _, onCleanup) => {
+watch([publicId, publicMemberId, () => auth.member?.memberId, reload], async ([id, targetMemberId, memberId], _, onCleanup) => {
   const version = ++generation
   let active = true
   onCleanup(() => { active = false })
@@ -51,10 +53,10 @@ watch([publicId, () => auth.member?.memberId, reload], async ([id, memberId], _,
   catalog.value = null
   error.value = ''
   notice.value = ''
-  loading.value = Boolean(id || memberId != null)
+  loading.value = Boolean(id || targetMemberId || memberId != null)
   if (!loading.value) return
   try {
-    const path = id ? '/islands/' + id : '/islands/me'
+    const path = id ? '/islands/' + id : targetMemberId ? `/members/${targetMemberId}/island` : '/islands/me'
     const result = await (memberId == null ? api(path) : auth.request(path))
     if (active && version === generation) display(result)
   } catch (failure) {
@@ -163,13 +165,13 @@ function selectPlacement(item) {
 }
 
 function moveActiveToCell(x, y) {
-  if (publicId.value || busy.value || !activePlacement.value) return
+  if (isPublicView.value || busy.value || !activePlacement.value) return
   activePlacement.value.gridX = Math.max(0, Math.min(gridCols.value - 1, x))
   activePlacement.value.gridY = Math.max(0, Math.min(gridRows.value - 1, y))
 }
 
 function nudgeActive(dx, dy) {
-  if (publicId.value || busy.value || !activePlacement.value) return
+  if (isPublicView.value || busy.value || !activePlacement.value) return
   moveActiveToCell(Number(activePlacement.value.gridX) + dx, Number(activePlacement.value.gridY) + dy)
 }
 
@@ -178,13 +180,13 @@ function isRotatable(item) {
 }
 
 function rotateActive() {
-  if (publicId.value || busy.value || !activePlacement.value || !isRotatable(activePlacement.value)) return
+  if (isPublicView.value || busy.value || !activePlacement.value || !isRotatable(activePlacement.value)) return
   activePlacement.value.rotation = (Number(activePlacement.value.rotation || 0) + 90) % 360
 }
 
 async function loadObjectMemory() {
   const target = activePlacement.value
-  if (!target || publicId.value || !auth.member || memoryLoading.value) return
+  if (!target || isPublicView.value || !auth.member || memoryLoading.value) return
   const current = generation
   memoryLoading.value = true
   memoryError.value = ''
@@ -232,7 +234,8 @@ function saveInfo() {
 
 function toggleLike() {
   return run(async active => {
-    const result = await auth.request(`/islands/${publicId.value}/likes`, {
+    const targetId = island.value?.islandId || publicId.value
+    const result = await auth.request(`/islands/${targetId}/likes`, {
       method: island.value.likes.liked ? 'DELETE' : 'POST',
     })
     if (active()) island.value = { ...island.value, likes: result }
@@ -260,7 +263,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
     <header class="os-toolbar island__toolbar">
       <div class="island__title-group">
         <OsIcon name="island" :size="18" />
-        <strong class="island__title">{{ island?.name || (publicId ? '공개 여행섬' : '내 여행섬') }}</strong>
+        <strong class="island__title">{{ island?.name || (isPublicView ? '공개 여행섬' : '내 여행섬') }}</strong>
         <span
           v-if="island"
           class="os-badge"
@@ -275,7 +278,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
 
       <div class="island__toolbar-actions">
         <button
-          v-if="publicId && island"
+          v-if="isPublicView && island && island.likes"
           type="button"
           class="os-btn os-btn--sm"
           :class="{ 'os-btn--lime': island.likes.liked }"
@@ -290,7 +293,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
           <OsIcon name="map" :size="13" />
           <span>여행섬 시연 열기</span>
         </RouterLink>
-        <RouterLink v-if="publicId" class="os-btn os-btn--sm" to="/island">
+        <RouterLink v-if="isPublicView" class="os-btn os-btn--sm" to="/island">
           <OsIcon name="island" :size="13" />
           <span>내 여행섬</span>
         </RouterLink>
@@ -315,7 +318,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
     </div>
 
     <!-- Unauthenticated Empty State -->
-    <div v-if="!loading && !auth.member && !publicId" class="os-content island__gate">
+    <div v-if="!loading && !auth.member && !isPublicView" class="os-content island__gate">
       <div class="os-empty os-panel island__gate-card">
         <OsPixelSprites kind="chibi" :size="48" />
         <h2 class="os-heading">나만의 10×10 여행섬 스튜디오</h2>
@@ -332,11 +335,11 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
       <section class="os-content island__stage" aria-label="10×10 여행섬 캔버스">
         <div class="island__stage-head">
           <div>
-            <span class="os-kicker">{{ publicId ? 'PUBLIC ISLAND VIEWER' : 'ISLAND STUDIO 10×10' }}</span>
+            <span class="os-kicker">{{ isPublicView ? 'PUBLIC ISLAND VIEWER' : 'ISLAND STUDIO 10×10' }}</span>
             <h2 class="os-title">{{ island.name }}</h2>
             <p v-if="island.description" class="os-muted island__desc">{{ island.description }}</p>
           </div>
-          <span v-if="!publicId" class="os-bubble island__tip">
+          <span v-if="!isPublicView" class="os-bubble island__tip">
             {{ activePlacement ? `${activePlacement.name} 선택됨 · 빈 타일 클릭으로 이동` : '오브젝트를 클릭해 위치·추억을 확인하세요' }}
           </span>
         </div>
@@ -370,7 +373,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
                   :key="cell.key"
                   type="button"
                   class="island__cell"
-                  :class="{ 'is-targetable': !publicId && Boolean(activePlacement) }"
+                  :class="{ 'is-targetable': !isPublicView && Boolean(activePlacement) }"
                   :title="`(${cell.x}, ${cell.y})`"
                   :aria-label="`타일 ${cell.x}, ${cell.y}`"
                   @mouseenter="hoveredCell = cell"
@@ -442,7 +445,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
               </div>
 
               <!-- Quick Studio Move & Rotate Controls -->
-              <div v-if="!publicId" class="island__quick-controls">
+              <div v-if="!isPublicView" class="island__quick-controls">
                 <div class="island__nudge" role="group" aria-label="좌표 한 칸 이동">
                   <button type="button" class="os-btn os-btn--sm" :disabled="busy || activePlacement.gridX <= 0" @click="nudgeActive(-1, 0)">←</button>
                   <button type="button" class="os-btn os-btn--sm" :disabled="busy || activePlacement.gridY <= 0" @click="nudgeActive(0, -1)">↑</button>
@@ -494,11 +497,12 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
       <!-- Right Sidebar: Studio Inspector / Editor / Public Info -->
       <aside class="os-sidebar island__inspector" aria-label="여행섬 편집 및 정보 패널">
         <!-- Public Island Mode -->
-        <template v-if="publicId">
+        <template v-if="isPublicView">
           <fieldset class="os-group island__group">
             <legend>공개 여행섬</legend>
             <p class="os-meta">{{ island.description || '여행자가 꾸민 공개 10×10 여행섬이에요.' }}</p>
             <button
+              v-if="island.likes"
               type="button"
               class="os-btn os-btn--block"
               :class="{ 'os-btn--lime': island.likes.liked }"
@@ -681,7 +685,7 @@ const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
 
     <!-- Bottom Statusbar -->
     <footer class="os-statusbar island__statusbar">
-      <span>{{ publicId ? '공개 여행섬 뷰어' : '10×10 여행섬 스튜디오' }}</span>
+      <span>{{ isPublicView ? '공개 여행섬 뷰어' : '10×10 여행섬 스튜디오' }}</span>
       <span v-if="island" class="os-mono">배치 {{ placements.length }}개</span>
       <span v-if="island" class="os-mono">v{{ island.version ?? 0 }}</span>
       <span v-if="hoveredCell" class="os-mono">타일 ({{ hoveredCell.x }}, {{ hoveredCell.y }})</span>
