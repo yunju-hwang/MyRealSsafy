@@ -150,9 +150,9 @@ function setDays(days, custom = false) {
   clearTimeout(autoAdvanceTimer)
   customDays.value = custom
   trip.value.days = days
-  if (trip.value.dateMode === '직접 선택' && trip.value.start) trip.value.dateMode = '기간 기준'
+  if (!trip.value.start || trip.value.dateMode === '직접 선택') trip.value.dateMode = '기간 기준'
   if (trip.value.start) trip.value.end = plusDays(trip.value.start, days - 1)
-  if (!custom && days < 6 && (trip.value.end || trip.value.dateMode === '미정')) advanceAfterSelection('date')
+  if (!custom && days < 6 && trip.value.end) advanceAfterSelection('date')
 }
 
 function selectDay(day) {
@@ -221,8 +221,14 @@ function generate() {
     jumpTo('region')
     return
   }
-  if (trip.value.dateMode !== '미정' && !trip.value.end) {
-    error.value = '여행 날짜를 선택하거나 날짜 미정을 선택해 주세요.'
+  if (!trip.value.start || !trip.value.end) {
+    if (trip.value.dateMode === '미정') trip.value.dateMode = '기간 기준'
+    error.value = trip.value.days === 1 ? '달력에서 당일치기 여행 날짜를 선택해 주세요.' : '달력에서 여행 날짜를 선택해 주세요.'
+    jumpTo('date')
+    return
+  }
+  if (trip.value.days > 7) {
+    error.value = 'AI 일정은 최대 7일까지 생성할 수 있어요.'
     jumpTo('date')
     return
   }

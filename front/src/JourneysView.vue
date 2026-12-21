@@ -7,6 +7,7 @@ import { candidatesFor, copy, durationLabel } from './planner/itinerary'
 import { copyCourse, courseSnapshot, readCourse } from './planner/courseSharing'
 import TravelMap from './TravelMap.vue'
 import TripInvite from './planner/TripInvite.vue'
+import ServerTrips from './planner/ServerTrips.vue'
 import { commitTrips, savedTrips } from './planner/storage'
 import ChoiceArt from './planner/ChoiceArt.vue'
 import SpaceFolderArt from './SpaceFolderArt.vue'
@@ -368,10 +369,13 @@ function transfer(day, index, event) {
 
 <template>
   <div class="journeys-view mission-journeys" :class="{ 'is-editing': draft, 'has-open-trip': hasOpenTrip }">
+    <ServerTrips v-if="route?.query.planId || route?.query.server === '1'"/>
+    <template v-else>
     <p v-if="saveError" class="notice error" role="alert">{{ saveError }}</p>
     <template v-if="!draft">
       <div class="journey-desktop-bar">
         <RouterLink class="desktop-back-link" to="/desktop">← My desktop</RouterLink>
+        <RouterLink class="desktop-back-link" to="/trips?server=1">서버에 저장한 여행</RouterLink>
       </div>
       <p v-if="saved" class="notice" role="status">{{ saved }}</p>
       <section v-if="sharedCourse" class="panel stack">
@@ -595,5 +599,6 @@ function transfer(day, index, event) {
       @drop-item="deleteTripByDrop"
       @undo="undoDeleteTrip"
     />
+    </template>
   </div>
 </template>

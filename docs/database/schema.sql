@@ -263,6 +263,7 @@ CREATE TABLE ai_plan_suggestions (
     CONSTRAINT fk_ai_plan_suggestions_12 FOREIGN KEY (plan_id,member_id) REFERENCES travel_plans (plan_id,member_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- 기존 DB에는 migrations/003-visit-request-idempotency.sql로 요청 해시와 응답 스냅샷을 추가한다.
 CREATE TABLE visit_records (
     visit_id BIGINT AUTO_INCREMENT NOT NULL,
     member_id BIGINT NOT NULL,

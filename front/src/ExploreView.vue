@@ -1,9 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { places } from './demoPlaces'
-import { photoLicense, photoSource, photoUrl, placePhotos } from './placePhotos'
+import { api } from './api'
 import TravelMap from './TravelMap.vue'
 
 const route = useRoute()
@@ -14,19 +13,102 @@ const selectedId = ref('')
 const carouselIndex = ref(0)
 const viewMode = ref('list')
 const selectionHeading = ref(null)
-const regions = [...new Set(places.map(place => place.region))]
-const types = [...new Set(places.map(place => place.type))]
+const regions = ref([])
+const types = ref([])
+const results = ref([])
+const total = ref(0)
+const page = ref(0)
+const hasNext = ref(false)
+const loading = ref(true)
+const searchError = ref('')
+const filterError = ref('')
+const detail = ref(null)
+const detailError = ref('')
+const detailLoading = ref(false)
+const retry = ref(0)
 const hasFilters = computed(() => Boolean(keyword.value.trim() || region.value || type.value))
+const provinces = computed(() => regions.value.filter(item => item.parentRegionId == null))
+const provinceNames = computed(() => new Map(provinces.value.map(item => [item.regionId, item.regionName])))
+const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
 
-const results = computed(() => {
-  const query = keyword.value.trim().toLowerCase()
-  return places.filter(place =>
-    (!region.value || place.region === region.value) &&
-    (!type.value || place.type === type.value) &&
-    [place.name, place.region, place.type, place.description].some(value => value.toLowerCase().includes(query)),
-  )
+async function loadFilters() {
+  filterError.value = ''
+  try {
+    const [regionItems, typeItems] = await Promise.all([api('/regions'), api('/attraction-types')])
+    if (!Array.isArray(regionItems) || !Array.isArray(typeItems)) {
+      throw new Error('필터 목록 응답 형식이 올바르지 않습니다.')
+    }
+    regions.value = regionItems
+    types.value = typeItems
+  } catch {
+    filterError.value = '지역과 관광지 유형을 불러오지 못했어요.'
+  }
+}
+onMounted(loadFilters)
+
+watch([keyword, region, type], () => { page.value = 0 }, { flush: 'sync' })
+watch([keyword, region, type, page, retry], ([query, regionId, typeId, currentPage], _, onCleanup) => {
+  let active = true
+  loading.value = true
+  searchError.value = ''
+  results.value = []
+  const timer = setTimeout(async () => {
+    const params = new URLSearchParams({ page: currentPage, size: 12 })
+    if (query.trim()) params.set('keyword', query.trim())
+    if (regionId) params.set('regionId', regionId)
+    if (typeId) params.set('typeId', typeId)
+    try {
+      const data = await api('/attractions?' + params)
+      if (!active) return
+      results.value = data.content.map(item => ({ ...item, id: String(item.attractionId) }))
+      total.value = data.totalElements
+      hasNext.value = data.hasNext
+    } catch (error) {
+      if (!active) return
+      searchError.value = error.message
+      hasNext.value = false
+    } finally {
+      if (active) loading.value = false
+    }
+  }, 250)
+  onCleanup(() => { active = false; clearTimeout(timer) })
+}, { immediate: true })
+
+watch(selectedId, async (id, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  detail.value = null
+  detailError.value = ''
+  detailLoading.value = Boolean(id)
+  if (!id) return
+  try {
+    const data = await api('/attractions/' + id)
+    if (active) detail.value = data
+  } catch (error) {
+    if (active) detailError.value = error.message
+  } finally {
+    if (active) detailLoading.value = false
+  }
 })
-const mapStops = computed(() => results.value.map(place => ({ ...place, photoId: place.id })))
+
+const mapStops = computed(() => {
+  const places = results.value.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
+  if (!places.length) return []
+  const latitudes = places.map(item => item.latitude)
+  const longitudes = places.map(item => item.longitude)
+  const north = Math.max(...latitudes)
+  const west = Math.min(...longitudes)
+  const height = north - Math.min(...latitudes)
+  const width = Math.max(...longitudes) - west
+  return places.map(item => ({
+    ...item,
+    description: item.id === selectedId.value && detail.value
+      ? [detail.value.address, detail.value.description, detail.value.telephone].filter(Boolean).join(' · ')
+      : item.address,
+    x: width ? 12 + (item.longitude - west) / width * 76 : 50,
+    y: height ? 15 + (north - item.latitude) / height * 70 : 50,
+  }))
+})
 const featured = computed(() => results.value[carouselIndex.value])
 watch(results, items => {
   carouselIndex.value = 0
@@ -70,7 +152,7 @@ function reset() {
   <div class="explore-page console-explore">
     <div class="console-band explore-command">
       <div><span class="terminal-kicker">DESTINATION RADAR</span><h1>관광지 탐색</h1><p>목록에서 장소를 고르거나 지도의 핀을 눌러 살펴보세요.</p></div>
-      <span class="terminal-counter" role="status">{{ results.length }}곳 찾음</span>
+      <span class="terminal-counter" role="status">{{ loading ? '검색 중' : searchError ? '검색 실패' : total.toLocaleString('ko-KR') + '곳 찾음' }}</span>
       <div class="explore-view-options" role="group" aria-label="관광지 보기 방식">
         <button type="button" :aria-pressed="viewMode === 'list'" @click="viewMode = 'list'">목록·지도 보기</button>
         <button type="button" :aria-pressed="viewMode === 'cards'" @click="viewMode = 'cards'">카드 보기</button>
@@ -78,23 +160,26 @@ function reset() {
     </div>
     <form class="panel explore-filters" role="search" aria-label="관광지 검색" @submit.prevent>
       <label class="field explore-keyword">키워드<input v-model="keyword" type="search" maxlength="100" placeholder="관광지 이름 또는 지역"></label>
-      <label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="name in regions" :key="name">{{ name }}</option></select></label>
-      <label class="field">관광지 유형<select v-model="type"><option value="">전체</option><option v-for="name in types" :key="name">{{ name }}</option></select></label>
+      <label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="item in regions" :key="item.regionId" :value="item.regionId">{{ [provinceNames.get(item.parentRegionId), item.regionName].filter(Boolean).join(' · ') }}</option></select></label>
+      <label class="field">관광지 유형<select v-model="type"><option value="">전체</option><option v-for="item in types" :key="item.typeId" :value="item.typeId">{{ item.typeName }}</option></select></label>
       <button v-if="hasFilters" type="button" class="explore-reset" @click="reset">필터 초기화</button>
       <div class="explore-quick-regions" role="group" aria-label="지역 빠른 선택">
         <button type="button" class="tp-chip" :aria-pressed="region === ''" @click="region = ''">전체 지역</button>
-        <button v-for="name in regions" :key="name" type="button" class="tp-chip" :aria-pressed="region === name" @click="region = region === name ? '' : name">{{ name }}</button>
+        <button v-for="item in provinces" :key="item.regionId" type="button" class="tp-chip" :aria-pressed="region === item.regionId" @click="region = region === item.regionId ? '' : item.regionId">{{ item.regionName }}</button>
       </div>
     </form>
 
-    <section v-if="viewMode === 'cards'" class="explore-recommend" aria-label="관광지 사진 카드" @keydown.left.prevent="navigate(-1)" @keydown.right.prevent="navigate(1)">
+    <p v-if="filterError" role="status">{{ filterError }} <button type="button" @click="loadFilters">필터 다시 불러오기</button></p>
+    <p v-if="loading" class="explore-empty" role="status">관광지를 불러오는 중이에요.</p>
+    <p v-else-if="searchError" class="explore-empty" role="alert">{{ searchError }} <button type="button" @click="retry++">다시 시도</button></p>
+    <section v-else-if="viewMode === 'cards'" class="explore-recommend" aria-label="관광지 사진 카드" @keydown.left.prevent="navigate(-1)" @keydown.right.prevent="navigate(1)">
       <p v-if="!featured" class="explore-empty" role="status">조건에 맞는 관광지가 없습니다.</p>
       <template v-else>
       <div class="explore-gallery">
         <div class="explore-deck">
           <button v-for="(place, index) in results" :key="place.id" type="button" class="explore-photo-card" :aria-pressed="featured.id === place.id" :data-offset="offsetFor(index)" :style="{ '--offset': offsetFor(index), '--distance': Math.abs(offsetFor(index)) }" @click="carouselIndex = index">
-            <img :src="photoUrl(place.id)" alt="">
-            <span class="explore-card-copy"><small>{{ place.region }} · {{ place.type }}</small><strong>{{ place.name }}</strong></span>
+            <img :src="place.thumbnailUrl || undefined" alt="" loading="lazy">
+            <span class="explore-card-copy"><small>{{ typeNames.get(place.typeId) || '관광지' }}<template v-if="place.address"> · {{ place.address }}</template></small><strong>{{ place.name }}</strong></span>
           </button>
         </div>
         <div v-if="results.length > 1" class="explore-carousel-controls">
@@ -110,20 +195,27 @@ function reset() {
       <section class="panel explore-list" aria-label="관광지 검색 결과">
         <h2 class="retro-pane-title">검색 결과</h2>
         <button v-for="place in results" :key="place.id" type="button" class="list explore-place" :aria-pressed="selectedId === place.id" @click="select(place)">
-          <img :src="photoUrl(place.id)" alt="" loading="lazy">
-          <span><strong>{{ place.name }}</strong><small>{{ place.region }} · {{ place.type }}<template v-if="selectedId === place.id"> · 지도 선택됨</template></small></span>
+          <img :src="place.thumbnailUrl || undefined" alt="" loading="lazy">
+          <span><strong>{{ place.name }}</strong><small>{{ typeNames.get(place.typeId) || '관광지' }}<template v-if="place.address"> · {{ place.address }}</template><template v-if="selectedId === place.id"> · 지도 선택됨</template></small></span>
           <span class="explore-row-arrow" aria-hidden="true">›</span>
         </button>
         <p v-if="!results.length" class="explore-empty" role="status">조건에 맞는 관광지가 없습니다.</p>
       </section>
       <section class="panel explore-map" aria-labelledby="explore-map-title">
         <h2 id="explore-map-title" class="retro-pane-title" ref="selectionHeading" tabindex="-1">지역 지도</h2>
-        <TravelMap v-model="selectedId" :stops="mapStops"/>
+        <TravelMap v-model="selectedId" :stops="mapStops" map-label="관광지 위치 개략도"/>
+        <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
+        <p v-else-if="detailError" role="alert">{{ detailError }}</p>
       </section>
     </div>
+    <nav v-if="!loading && !searchError && (page > 0 || hasNext)" class="explore-carousel-controls" aria-label="관광지 검색 페이지">
+      <button type="button" :disabled="page === 0" @click="page--">이전</button>
+      <span>{{ page + 1 }} 페이지</span>
+      <button type="button" :disabled="!hasNext" @click="page++">다음</button>
+    </nav>
     <details class="explore-photo-credits">
       <summary>사진 출처</summary>
-      <ul><li v-for="place in places" :key="place.id"><a :href="photoSource(place.id)">{{ place.name }}</a> · {{ placePhotos[place.id].author }} · <a :href="photoLicense(place.id)">{{ placePhotos[place.id].license }}</a></li></ul>
+      <ul><li>한국관광공사 TourAPI</li></ul>
     </details>
   </div>
 </template>
