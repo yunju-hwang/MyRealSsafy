@@ -95,6 +95,8 @@ public class SecurityConfig {
         var rejectSuggestion = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/ai/plan-suggestions/{suggestionId}/reject");
         var verifyVisit = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits");
+        var verifyRegionArrival = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/visits/region-arrivals");
         var saveIslandPlacements = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PUT, "/api/v1/islands/me/placements");
         var updateIsland = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/islands/me");
@@ -142,7 +144,7 @@ public class SecurityConfig {
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
-                        draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
+                        verifyRegionArrival, draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
                         uploadAiDocument, deleteAiDocument, readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,
