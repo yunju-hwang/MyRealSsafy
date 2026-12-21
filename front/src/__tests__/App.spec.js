@@ -37,9 +37,9 @@ describe('My Real SSAFY', () => {
     await flushPromises()
     expect(app.get('h1').text()).toContain('TRIPBIT')
     expect(app.find('.tripbit-home-drawer').exists()).toBe(false)
-    expect(app.findAll('.orbital-station')).toHaveLength(5)
-    expect(app.get('.station-rocket').attributes('href')).toBe('/planner')
-    expect(app.get('.station-dome').attributes('href')).toBe('/island')
+    expect(app.findAll('.os-desktop__icons .os-desk-icon')).toHaveLength(9)
+    expect(app.get('.os-desktop__icons a[href="/planner"]').exists()).toBe(true)
+    expect(app.get('.os-desktop__icons a[href="/island"]').exists()).toBe(true)
     expect(app.findAll('.portal-nav a').map(link => [link.text(), link.attributes('href')])).toEqual([
       ['홈', '/'],
       ['관광지 탐색', '/explore'],

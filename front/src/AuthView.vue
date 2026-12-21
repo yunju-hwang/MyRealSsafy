@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './stores/auth'
+import OsIcon from './os/OsIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -27,7 +28,17 @@ if (resetToken && route.path === '/reset-password') {
   router.replace({ path: route.path, query: route.query, hash: '' })
 }
 const title = computed(() => ({
-  '/login': '로그인', '/signup': '회원가입', '/forgot-password': '비밀번호 찾기', '/reset-password': '새 비밀번호 설정',
+  '/login': '로그인',
+  '/signup': '회원가입',
+  '/forgot-password': '비밀번호 찾기',
+  '/reset-password': '새 비밀번호 설정',
+})[route.path])
+
+const subtitle = computed(() => ({
+  '/login': '아이디와 비밀번호를 입력해 TRIPBIT OS에 로그온하세요.',
+  '/signup': '새 여행자 계정을 만들고 일정과 기록을 동기화하세요.',
+  '/forgot-password': '가입한 이메일을 입력하면 재설정 안내를 보내드립니다.',
+  '/reset-password': '계정에 사용할 새 비밀번호를 입력해 주세요.',
 })[route.path])
 
 async function run(operation) {
@@ -75,45 +86,285 @@ function submit() {
 </script>
 
 <template>
-  <section class="auth-card panel stack">
-    <h1>{{ title }}</h1>
-    <p v-if="route.query.joined" role="status">가입이 완료됐습니다. 새 계정으로 로그인해 주세요.</p>
-    <p v-if="route.query.reset" role="status">비밀번호가 변경됐습니다.</p>
-    <form class="stack" :class="{ 'console-signup': route.path === '/signup' }" :aria-busy="busy" @submit.prevent="submit">
-      <template v-if="['/login', '/signup'].includes(route.path)">
-        <div class="console-auth-field"><label class="field">아이디<input v-model="form.loginId" required :minlength="route.path === '/signup' ? 4 : undefined" maxlength="50" autocomplete="username" @input="delete checks.loginId"></label>
-        <template v-if="route.path === '/signup'">
-          <button class="secondary" type="button" :disabled="busy" @click="check('loginId', '/auth/check-id')">아이디 중복 확인</button>
-          <small v-if="checks.loginId" role="status">{{ checks.loginId }}</small>
-        </template>
-        </div>
-        <label class="field">비밀번호<input v-model="form.password" required :minlength="route.path === '/signup' ? 8 : undefined" maxlength="72" type="password" :autocomplete="route.path === '/login' ? 'current-password' : 'new-password'"></label>
-      </template>
-      <label v-if="route.path === '/reset-password'" class="field">새 비밀번호<input v-model="form.newPassword" required minlength="8" maxlength="72" type="password" autocomplete="new-password"></label>
-      <label v-if="['/signup', '/reset-password'].includes(route.path)" class="field">비밀번호 확인<input v-model="form.passwordConfirm" required type="password" maxlength="72" autocomplete="new-password"></label>
-      <div v-if="['/signup', '/forgot-password'].includes(route.path)" class="console-auth-field"><label class="field">이메일<input v-model="form.email" required type="email" maxlength="255" autocomplete="email" @input="delete checks.email"></label>
-      <template v-if="route.path === '/signup'">
-        <button class="secondary" type="button" :disabled="busy" @click="check('email', '/auth/check-email')">이메일 중복 확인</button>
-        <small v-if="checks.email" role="status">{{ checks.email }}</small>
-      </template></div>
-      <template v-if="route.path === '/signup'">
-        <label class="field">닉네임<input v-model="form.nickname" required minlength="2" maxlength="30" autocomplete="nickname"></label>
-        <div class="auth-terms">
-          <div v-if="termsUrl || privacyUrl" class="actions">
-            <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">이용약관 (새 탭)</a>
-            <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">개인정보 처리방침 (새 탭)</a>
+  <div class="auth-dialog">
+    <nav v-if="route.path !== '/reset-password'" class="os-tabs auth-tabs" aria-label="인증 메뉴">
+      <RouterLink
+        class="os-tab"
+        :class="{ 'is-active': route.path === '/login' }"
+        :aria-current="route.path === '/login' ? 'page' : undefined"
+        :to="{ path: '/login', query: returnQuery }"
+      >
+        로그인
+      </RouterLink>
+      <RouterLink
+        class="os-tab"
+        :class="{ 'is-active': route.path === '/signup' }"
+        :aria-current="route.path === '/signup' ? 'page' : undefined"
+        :to="{ path: '/signup', query: returnQuery }"
+      >
+        회원가입
+      </RouterLink>
+      <RouterLink
+        class="os-tab"
+        :class="{ 'is-active': route.path === '/forgot-password' }"
+        :aria-current="route.path === '/forgot-password' ? 'page' : undefined"
+        :to="{ path: '/forgot-password', query: returnQuery }"
+      >
+        비밀번호 찾기
+      </RouterLink>
+    </nav>
+
+    <div class="auth-body">
+      <div class="auth-intro">
+        <OsIcon :name="route.path === '/login' ? 'key' : 'lock'" :size="route.path === '/login' ? 24 : 18"/>
+        <p class="os-meta">{{ subtitle }}</p>
+      </div>
+
+      <p v-if="route.query.joined" class="os-alert os-alert--ok" role="status">
+        가입이 완료됐습니다. 새 계정으로 로그인해 주세요.
+      </p>
+      <p v-if="route.query.reset" class="os-alert os-alert--ok" role="status">
+        비밀번호가 변경됐습니다.
+      </p>
+
+      <form class="auth-form" :aria-busy="busy" @submit.prevent="submit">
+        <template v-if="['/login', '/signup'].includes(route.path)">
+          <div class="auth-field-group">
+            <label class="os-field">
+              <span>아이디</span>
+              <div class="auth-inline-input">
+                <input
+                  v-model="form.loginId"
+                  class="os-input"
+                  required
+                  :minlength="route.path === '/signup' ? 4 : undefined"
+                  maxlength="50"
+                  autocomplete="username"
+                  placeholder="아이디 입력"
+                  @input="delete checks.loginId"
+                >
+                <button
+                  v-if="route.path === '/signup'"
+                  class="os-btn"
+                  type="button"
+                  :disabled="busy"
+                  @click="check('loginId', '/auth/check-id')"
+                >
+                  중복 확인
+                </button>
+              </div>
+            </label>
+            <small v-if="route.path === '/signup' && checks.loginId" class="auth-check-status" role="status">
+              {{ checks.loginId }}
+            </small>
           </div>
-          <small v-if="!termsUrl || !privacyUrl">프로젝트 안내 · 공식 이용약관 및 개인정보 처리방침 링크는 준비 중입니다.</small>
-          <label><input v-model="form.termsAgreed" required type="checkbox"> 필수 약관에 동의합니다</label>
+
+          <label class="os-field">
+            <span>비밀번호</span>
+            <input
+              v-model="form.password"
+              class="os-input"
+              required
+              :minlength="route.path === '/signup' ? 8 : undefined"
+              maxlength="72"
+              type="password"
+              :autocomplete="route.path === '/login' ? 'current-password' : 'new-password'"
+              placeholder="비밀번호 입력"
+            >
+          </label>
+        </template>
+
+        <label v-if="route.path === '/reset-password'" class="os-field">
+          <span>새 비밀번호</span>
+          <input
+            v-model="form.newPassword"
+            class="os-input"
+            required
+            minlength="8"
+            maxlength="72"
+            type="password"
+            autocomplete="new-password"
+            placeholder="8자 이상 입력"
+          >
+        </label>
+
+        <label v-if="['/signup', '/reset-password'].includes(route.path)" class="os-field">
+          <span>비밀번호 확인</span>
+          <input
+            v-model="form.passwordConfirm"
+            class="os-input"
+            required
+            type="password"
+            maxlength="72"
+            autocomplete="new-password"
+            placeholder="비밀번호 다시 입력"
+          >
+        </label>
+
+        <div v-if="['/signup', '/forgot-password'].includes(route.path)" class="auth-field-group">
+          <label class="os-field">
+            <span>이메일</span>
+            <div class="auth-inline-input">
+              <input
+                v-model="form.email"
+                class="os-input"
+                required
+                type="email"
+                maxlength="255"
+                autocomplete="email"
+                placeholder="name@example.com"
+                @input="delete checks.email"
+              >
+              <button
+                v-if="route.path === '/signup'"
+                class="os-btn"
+                type="button"
+                :disabled="busy"
+                @click="check('email', '/auth/check-email')"
+              >
+                중복 확인
+              </button>
+            </div>
+          </label>
+          <small v-if="route.path === '/signup' && checks.email" class="auth-check-status" role="status">
+            {{ checks.email }}
+          </small>
         </div>
-      </template>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="message" role="status">{{ message }}</p>
-      <button class="primary" :disabled="busy">{{ busy ? '처리 중…' : route.path === '/forgot-password' ? '재설정 메일 요청' : title }}</button>
-    </form>
-    <div class="actions" v-if="route.path === '/login'"><RouterLink :to="{ path: '/signup', query: returnQuery }">회원가입</RouterLink><RouterLink :to="{ path: '/forgot-password', query: returnQuery }">비밀번호 찾기</RouterLink></div>
-    <RouterLink v-else :to="{ path: '/login', query: returnQuery }">로그인으로 돌아가기</RouterLink>
-  </section>
+
+        <template v-if="route.path === '/signup'">
+          <label class="os-field">
+            <span>닉네임</span>
+            <input
+              v-model="form.nickname"
+              class="os-input"
+              required
+              minlength="2"
+              maxlength="30"
+              autocomplete="nickname"
+              placeholder="2~30자 닉네임"
+            >
+          </label>
+
+          <fieldset class="os-group auth-terms">
+            <legend>약관 동의</legend>
+            <div v-if="termsUrl || privacyUrl" class="auth-terms__links">
+              <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">이용약관 (새 탭)</a>
+              <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">개인정보 처리방침 (새 탭)</a>
+            </div>
+            <p v-if="!termsUrl || !privacyUrl" class="os-hint">
+              프로젝트 안내 · 공식 이용약관 및 개인정보 처리방침 링크는 준비 중입니다.
+            </p>
+            <label class="os-check">
+              <input v-model="form.termsAgreed" required type="checkbox">
+              <span>필수 약관에 동의합니다</span>
+            </label>
+          </fieldset>
+        </template>
+
+        <p v-if="error" class="os-alert" role="alert">{{ error }}</p>
+        <p v-if="message" class="os-alert os-alert--info" role="status">{{ message }}</p>
+
+        <div class="auth-actions">
+          <button class="os-btn os-btn--primary os-btn--block" :disabled="busy">
+            {{ busy ? '처리 중…' : route.path === '/forgot-password' ? '재설정 메일 요청' : title }}
+          </button>
+        </div>
+      </form>
+
+      <footer class="auth-footer">
+        <template v-if="route.path === '/login'">
+          <RouterLink :to="{ path: '/signup', query: returnQuery }">새 계정 만들기</RouterLink>
+          <span class="auth-sep" aria-hidden="true">·</span>
+          <RouterLink :to="{ path: '/forgot-password', query: returnQuery }">비밀번호 찾기</RouterLink>
+        </template>
+        <RouterLink v-else :to="{ path: '/login', query: returnQuery }">로그인으로 돌아가기</RouterLink>
+      </footer>
+    </div>
+  </div>
 </template>
 
+<style scoped>
+.auth-dialog {
+  display: flex;
+  flex-direction: column;
+  background: var(--os-paper);
+}
 
+.auth-tabs {
+  padding-top: 8px;
+  background: var(--os-sky-50);
+}
+
+.auth-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 18px;
+}
+
+.auth-intro {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-sky-25);
+  color: var(--os-blue-700);
+}
+
+.auth-form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-field-group {
+  display: grid;
+  gap: 4px;
+}
+
+.auth-inline-input {
+  display: flex;
+  gap: 6px;
+}
+
+.auth-inline-input .os-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-check-status {
+  color: var(--os-blue-700);
+  font-size: var(--os-text-xs);
+  font-weight: 600;
+}
+
+.auth-terms {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-terms__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: var(--os-text-xs);
+}
+
+.auth-actions {
+  padding-top: 2px;
+}
+
+.auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--os-line-soft);
+  font-size: var(--os-text-sm);
+}
+
+.auth-sep {
+  color: var(--os-ink-3);
+}
+</style>

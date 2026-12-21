@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import OsIcon from '@/os/OsIcon.vue'
 import { places } from './demoPlaces'
 import { dateKey, plusDays } from './planner/data'
 import { candidatesFor, copy, durationLabel } from './planner/itinerary'
@@ -10,15 +11,15 @@ import TripInvite from './planner/TripInvite.vue'
 import ServerTrips from './planner/ServerTrips.vue'
 import { commitTrips, savedTrips } from './planner/storage'
 import ChoiceArt from './planner/ChoiceArt.vue'
-import SpaceFolderArt from './SpaceFolderArt.vue'
 import CuteTrashBin from './CuteTrashBin.vue'
-import './journeys.css'
 
 const busanCover = import.meta.env.BASE_URL + 'places/busan-neon-sunset.png'
 const today = dateKey(new Date())
 const formatShortDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' })
-const activeFolder = ref(null)
-const folderOpen = ref(false)
+
+const activeFolder = ref('all')
+const folderOpen = ref(true)
+const viewMode = ref('icon')
 const expanded = ref(null)
 const editingIndex = ref(null)
 const draft = ref(null)
@@ -33,22 +34,24 @@ const activeDay = ref(0)
 const editorFeedback = ref('')
 const heading = ref(null)
 const folderToggle = ref(null)
-const folderIndex = ref(null)
-const subfolderTab = ref(null)
-const preview = ref(null)
 const previewHeading = ref(null)
 const titleField = ref(null)
 const pendingDelete = ref(null)
 const pendingDayDelete = ref(null)
 const scheduleFeedback = ref('')
 const draggingTripIndex = ref(null)
+const draggingStop = ref(null)
 const lastDeletedTrip = ref(null)
 const deletedTripMsg = ref('')
 let tripToastTimer = null
+
 const route = useRoute()
 const router = useRouter()
+
 watch(() => [route?.query.trip, route?.query.recent, route?.query.view], ([tripId, recent, view]) => {
-  const index = typeof tripId === 'string' ? savedTrips.findIndex(trip => trip.plannerId === tripId) : recent === '1' && savedTrips.length ? 0 : -1
+  const index = typeof tripId === 'string'
+    ? savedTrips.findIndex(trip => trip.plannerId === tripId)
+    : recent === '1' && savedTrips.length ? 0 : -1
   if (index >= 0) {
     activeFolder.value = 'all'
     expanded.value = index
@@ -59,14 +62,17 @@ watch(() => [route?.query.trip, route?.query.recent, route?.query.view], ([tripI
     folderOpen.value = true
   }
 }, { immediate: true })
+
 const previewDay = ref(0)
 const mapSelection = ref('')
+
 const sharedCourse = computed(() => {
   const hash = route?.hash || ''
   if (!hash.startsWith('#course=')) return null
   const value = hash.slice(8)
   try { return readCourse(value) || readCourse(decodeURIComponent(value)) } catch { return null }
 })
+
 const symbols = ['🌋', '🏯', '🌊', '🏘️']
 
 const entries = computed(() => savedTrips.map((trip, index) => {
@@ -74,24 +80,31 @@ const entries = computed(() => savedTrips.map((trip, index) => {
   const status = !trip.start ? 'undated' : end < today ? 'complete' : 'upcoming'
   return { trip, index, end, status }
 }))
-const upcoming = computed(() => entries.value.filter(entry => entry.status === 'upcoming').sort((a, b) => a.trip.start.localeCompare(b.trip.start)))
-const complete = computed(() => entries.value.filter(entry => entry.status === 'complete').sort((a, b) => b.end.localeCompare(a.end)))
-const undated = computed(() => entries.value.filter(entry => entry.status === 'undated'))
+
+const upcoming = computed(() => entries.value.filter(e => e.status === 'upcoming').sort((a, b) => a.trip.start.localeCompare(b.trip.start)))
+const complete = computed(() => entries.value.filter(e => e.status === 'complete').sort((a, b) => b.end.localeCompare(a.end)))
+const undated = computed(() => entries.value.filter(e => e.status === 'undated'))
+
 const folders = computed(() => [
-  ['all', '전체', entries.value.length, 'planet'],
-  ['upcoming', '여행 예정', upcoming.value.length, 'orbit'],
-  ['undated', '날짜 미정', undated.value.length, 'star'],
-  ['complete', '여행 완료', complete.value.length, 'constellation'],
+  ['all', '전체', entries.value.length],
+  ['upcoming', '여행 예정', upcoming.value.length],
+  ['undated', '날짜 미정', undated.value.length],
+  ['complete', '여행 완료', complete.value.length],
 ])
-const activeFolderLabel = computed(() => folders.value.find(([key]) => key === activeFolder.value)?.[1])
-const hasOpenTrip = computed(() => folderOpen.value && expanded.value !== null)
-const showFolderBrowser = computed(() => folderOpen.value && !hasOpenTrip.value)
+
+const activeFolderLabel = computed(() => folders.value.find(([key]) => key === activeFolder.value)?.[1] ?? '')
+
 const visible = computed(() => {
   if (activeFolder.value === 'upcoming') return upcoming.value
   if (activeFolder.value === 'complete') return complete.value
   if (activeFolder.value === 'undated') return undated.value
   if (activeFolder.value === 'all') return [...upcoming.value, ...undated.value, ...complete.value]
   return []
+})
+
+const openEntry = computed(() => {
+  if (expanded.value === null) return null
+  return entries.value.find(e => e.index === expanded.value) ?? null
 })
 
 function selectFolder(key) {
@@ -101,29 +114,15 @@ function selectFolder(key) {
   mapSelection.value = ''
   pendingDelete.value = null
   saveError.value = ''
-  if (folderOpen.value) nextTick(() => {
-    const target = key ? subfolderTab.value : folderIndex.value?.querySelector('button')
-    target?.focus({ preventScroll: true })
-  })
 }
 
 function toggleFolder() {
-  if (hasOpenTrip.value) {
-    expanded.value = null
-    pendingDelete.value = null
-    nextTick(() => subfolderTab.value?.focus({ preventScroll: true }))
-    return
-  }
   folderOpen.value = !folderOpen.value
-  if (folderOpen.value) {
-    nextTick(() => folderIndex.value?.querySelector('button')?.focus({ preventScroll: true }))
-    return
-  }
-  selectFolder(null)
-  nextTick(() => folderToggle.value?.focus({ preventScroll: true }))
 }
+
 const regions = [...new Set(places.map(place => place.region))]
 const categories = [...new Set(places.map(place => place.type))]
+
 const matchingPlaces = computed(() => {
   const query = keyword.value.trim().toLowerCase()
   return places.filter(place =>
@@ -132,11 +131,13 @@ const matchingPlaces = computed(() => {
     (place.name + ' ' + place.region).toLowerCase().includes(query),
   )
 })
+
 const draftChanged = computed(() => draft.value && JSON.stringify(draft.value) !== JSON.stringify(savedTrips[editingIndex.value]))
 const canLeave = () => !draftChanged.value || window.confirm('저장하지 않은 변경사항을 버리고 돌아갈까요?')
 const unregisterGuard = router?.beforeEach((to, from) =>
   from.path !== '/trips' || to.path === from.path || canLeave(),
 )
+
 onUnmounted(() => {
   unregisterGuard?.()
   clearTimeout(tripToastTimer)
@@ -146,19 +147,22 @@ function moveToHeading() {
   nextTick(() => {
     const target = heading.value || previewHeading.value || folderToggle.value
     target?.focus({ preventScroll: true })
-    target?.scrollIntoView?.({ block: 'start' })
   })
 }
+
 function shortDate(date) {
   return formatShortDate.format(new Date(date + 'T12:00:00'))
 }
+
 function dateRange(trip) {
   if (!trip.start) return '날짜 미정'
   return trip.days.length > 1 ? trip.start + ' ~ ' + plusDays(trip.start, trip.days.length - 1) : trip.start
 }
+
 function dayLabel(trip, index) {
   return 'DAY ' + String(index + 1).padStart(2, '0') + (trip.start ? ' · ' + shortDate(plusDays(trip.start, index)) : '')
 }
+
 function statusLabel(entry) {
   if (entry.status === 'undated') return '날짜 미정'
   if (entry.status === 'complete') return '여행 완료'
@@ -166,33 +170,51 @@ function statusLabel(entry) {
   if (days < 0) return '여행 중'
   return days === 0 ? 'D-Day' : 'D-' + days
 }
+
+function statusBadgeClass(entry) {
+  if (entry.status === 'complete') return 'os-badge--green'
+  if (entry.status === 'undated') return ''
+  const days = Math.round((Date.parse(entry.trip.start) - Date.parse(today)) / 86400000)
+  if (days <= 0) return 'os-badge--sun'
+  return 'os-badge--blue'
+}
+
 function countStops(trip) {
   return trip.days.reduce((total, day) => total + day.length, 0)
 }
-function togglePreview(index) {
-  expanded.value = expanded.value === index ? null : index
+
+function openTrip(index) {
+  expanded.value = index
   previewDay.value = 0
   mapSelection.value = ''
-  if (expanded.value !== null) {
-    nextTick(() => {
-      previewHeading.value?.focus({ preventScroll: true })
-      if (window.matchMedia?.('(max-width: 800px)').matches) preview.value?.scrollIntoView?.({ block: 'start' })
-    })
-  }
+  pendingDelete.value = null
+  nextTick(() => {
+    previewHeading.value?.focus({ preventScroll: true })
+  })
 }
+
+function closeTrip() {
+  expanded.value = null
+  pendingDelete.value = null
+  mapSelection.value = ''
+}
+
 function mapStops(trip) {
   const candidates = candidatesFor(trip.region)
   return (trip.days[previewDay.value] || []).map((name, index) => {
     const place = places.find(item => item.name === name)
     const candidate = candidates.find(item => item.name === name)
     return {
-      id: String(index), name, photoId: place?.id,
+      id: String(index),
+      name,
+      photoId: place?.id,
       description: place?.description || candidate?.description || '여행 일정에 추가한 장소예요.',
       x: candidate?.x ?? place?.x ?? 25 + (index * 19) % 53,
       y: candidate?.y ?? place?.y ?? 25 + (index * 13) % 53,
     }
   })
 }
+
 function importShared() {
   if (!copyCourse(sharedCourse.value)) {
     saveError.value = '이 브라우저에 코스를 저장할 수 없어요.'
@@ -218,12 +240,14 @@ function edit(entry) {
   saveError.value = ''
   moveToHeading()
 }
+
 function leaveEdit() {
   if (!canLeave()) return
   saveError.value = ''
   draft.value = null
   moveToHeading()
 }
+
 function saveTrip() {
   const title = draft.value.title.trim()
   if (!title) {
@@ -245,6 +269,7 @@ function saveTrip() {
   saved.value = '이 브라우저에 일정을 저장했어요.'
   moveToHeading()
 }
+
 function removeTrip() {
   if (pendingDelete.value === null) return
   if (!commitTrips(savedTrips.filter((_, index) => index !== pendingDelete.value))) {
@@ -256,6 +281,7 @@ function removeTrip() {
   expanded.value = null
   saved.value = '일정을 삭제했어요.'
 }
+
 function startDragTrip(event, entry) {
   draggingTripIndex.value = entry.index
   if (event.dataTransfer) {
@@ -303,18 +329,11 @@ function undoDeleteTrip() {
   clearTimeout(tripToastTimer)
 }
 
-function jumpTo(id) {
-  nextTick(() => {
-    const section = document.getElementById(id)
-    section?.focus({ preventScroll: true })
-    section?.scrollIntoView?.({ block: 'start' })
-  })
-}
 function selectPlace(place) {
   selected.value = place
   editorFeedback.value = ''
-  if (window.matchMedia?.('(max-width: 600px)').matches) jumpTo('journey-place-detail')
 }
+
 function suggest() {
   const options = places.filter(place => !draft.value.days[activeDay.value].includes(place.name))
   const choice = options.find(place => place.region === draft.value.region) ?? options[0]
@@ -322,21 +341,25 @@ function suggest() {
   if (choice) selectPlace(choice)
   else selected.value = null
 }
+
 function addPlace(place) {
   const stops = draft.value.days[activeDay.value]
   if (stops.includes(place.name)) return
   stops.push(place.name)
   editorFeedback.value = place.name + '을(를) ' + (activeDay.value + 1) + '일차에 추가했어요.'
 }
+
 function removePlace(day, index) {
   const [name] = draft.value.days[day].splice(index, 1)
   editorFeedback.value = ''
   scheduleFeedback.value = name + '을(를) ' + (day + 1) + '일차에서 삭제했어요.'
 }
+
 function requestDayRemoval(index) {
   if (draft.value.days[index].length) pendingDayDelete.value = index
   else removeDay(index)
 }
+
 function removeDay(index) {
   const days = draft.value.days
   if (days.length <= 1) return
@@ -346,8 +369,8 @@ function removeDay(index) {
   pendingDayDelete.value = null
   editorFeedback.value = ''
   scheduleFeedback.value = (index + 1) + '일차를 삭제했어요. 이후 일정의 날짜가 하루씩 앞당겨집니다.'
-  jumpTo('journey-editor-schedule')
 }
+
 function reorder(day, index, direction) {
   const stops = draft.value.days[day]
   const next = index + direction
@@ -355,6 +378,7 @@ function reorder(day, index, direction) {
   const [stop] = stops.splice(index, 1)
   stops.splice(next, 0, stop)
 }
+
 function transfer(day, index, event) {
   const target = Number(event.target.value)
   const stops = draft.value.days[target]
@@ -365,230 +389,690 @@ function transfer(day, index, event) {
   }
   event.target.value = ''
 }
+
+function startDragStop(day, index) {
+  draggingStop.value = { day, index }
+}
+
+function dropStop(targetDay, targetIndex) {
+  if (!draggingStop.value) return
+  const { day: fromDay, index: fromIndex } = draggingStop.value
+  draggingStop.value = null
+  const name = draft.value.days[fromDay]?.[fromIndex]
+  if (!name) return
+  if (fromDay === targetDay) {
+    if (fromIndex === targetIndex) return
+    const stops = draft.value.days[fromDay]
+    stops.splice(fromIndex, 1)
+    stops.splice(targetIndex, 0, name)
+  } else if (!draft.value.days[targetDay].includes(name)) {
+    draft.value.days[fromDay].splice(fromIndex, 1)
+    draft.value.days[targetDay].splice(targetIndex, 0, name)
+    activeDay.value = targetDay
+  }
+}
+
+function endDragStop() {
+  draggingStop.value = null
+}
 </script>
 
 <template>
-  <div class="journeys-view mission-journeys" :class="{ 'is-editing': draft, 'has-open-trip': hasOpenTrip }">
-    <ServerTrips v-if="route?.query.planId || route?.query.server === '1'"/>
-    <template v-else>
-    <p v-if="saveError" class="notice error" role="alert">{{ saveError }}</p>
+  <ServerTrips v-if="route?.query.planId || route?.query.server === '1'" />
+
+  <div v-else class="os-app trips-app">
+    <!-- ══════════ DOCUMENT MANAGER (BROWSE / VIEW) ══════════ -->
     <template v-if="!draft">
-      <div class="journey-desktop-bar">
-        <RouterLink class="desktop-back-link" to="/desktop">← My desktop</RouterLink>
-        <RouterLink class="desktop-back-link" to="/trips?server=1">서버에 저장한 여행</RouterLink>
-      </div>
-      <p v-if="saved" class="notice" role="status">{{ saved }}</p>
-      <section v-if="sharedCourse" class="panel stack">
-        <h2>공유받은 일정 · {{ sharedCourse.title }}</h2>
-        <p>{{ sharedCourse.region }} · {{ durationLabel(sharedCourse.days.length) }}</p>
-        <button type="button" class="primary" @click="importShared">내 일정으로 가져와 편집</button>
-      </section>
-      <div class="journey-workspace" :class="{ 'has-trip': hasOpenTrip }">
-      <section class="journey-explorer" :class="{ 'is-open': showFolderBrowser, 'is-folder-index': showFolderBrowser && !activeFolder }" :data-folder="activeFolder || undefined" aria-label="여행 일정 탐색기">
-        <header v-if="showFolderBrowser && activeFolder" class="journey-explorer-toolbar">
-          <div class="journey-explorer-path">
+      <div class="os-toolbar trips-toolbar">
+        <button
+          v-if="openEntry"
+          type="button"
+          class="os-btn os-btn--sm"
+          @click="closeTrip"
+        >
+          <OsIcon name="back" :size="13" />
+          목록으로
+        </button>
+        <button
+          v-else-if="activeFolder"
+          type="button"
+          class="os-btn os-btn--sm"
+          aria-label="상위 여행 폴더로 돌아가기"
+          @click="selectFolder(null)"
+        >
+          <OsIcon name="up" :size="13" />
+          상위 폴더
+        </button>
+
+        <nav class="trips-breadcrumb" aria-label="현재 위치">
+          <button
+            type="button"
+            class="trips-crumb"
+            @click="selectFolder(null)"
+          >
+            여행 문서
+          </button>
+          <template v-if="activeFolderLabel">
+            <span class="trips-crumb-sep" aria-hidden="true">/</span>
             <button
               type="button"
-              class="journey-explorer-back"
-              aria-label="상위 여행 폴더로 돌아가기"
-              @click="selectFolder(null)"
-            >←</button>
-            <h1 ref="heading" tabindex="-1" class="journey-explorer-title">
-              <button
-                type="button"
-                class="journey-explorer-tab"
-                @click="selectFolder(null)"
-              >여행 폴더</button>
-            </h1>
-            <span v-if="activeFolderLabel" ref="subfolderTab" tabindex="-1" class="journey-explorer-tab" aria-current="location">{{ activeFolderLabel }}</span>
+              class="trips-crumb"
+              :aria-current="!openEntry ? 'location' : undefined"
+              @click="closeTrip"
+            >
+              {{ activeFolderLabel }}
+            </button>
+          </template>
+          <template v-if="openEntry">
+            <span class="trips-crumb-sep" aria-hidden="true">/</span>
+            <span class="trips-crumb is-current" aria-current="location">{{ openEntry.trip.title }}</span>
+          </template>
+        </nav>
+
+        <div class="os-toolbar__spacer" />
+
+        <div v-if="activeFolder && !openEntry" class="trips-view-toggle" role="group" aria-label="보기 방식">
+          <button
+            type="button"
+            class="os-btn os-btn--sm"
+            :aria-pressed="viewMode === 'icon'"
+            @click="viewMode = 'icon'"
+          >
+            <OsIcon name="grid" :size="13" />
+            아이콘
+          </button>
+          <button
+            type="button"
+            class="os-btn os-btn--sm"
+            :aria-pressed="viewMode === 'detail'"
+            @click="viewMode = 'detail'"
+          >
+            <OsIcon name="list" :size="13" />
+            자세히
+          </button>
+        </div>
+
+        <RouterLink class="os-btn os-btn--primary os-btn--sm" to="/planner">
+          <OsIcon name="plus" :size="13" />
+          새 일정
+        </RouterLink>
+        <RouterLink class="os-btn os-btn--sm" to="/records">여행 기록</RouterLink>
+        <RouterLink class="os-btn os-btn--sm" to="/community">코스 커뮤니티</RouterLink>
+        <RouterLink class="os-btn os-btn--ghost os-btn--sm" to="/desktop">내 여행 공간</RouterLink>
+      </div>
+
+      <!-- Notices / Shared course banner -->
+      <div v-if="saveError || saved || sharedCourse" class="trips-banners">
+        <p v-if="saveError" class="os-alert" role="alert">{{ saveError }}</p>
+        <p v-if="saved" class="os-alert os-alert--ok" role="status">{{ saved }}</p>
+        <section v-if="sharedCourse" class="os-panel trips-shared">
+          <div class="trips-shared__info">
+            <OsIcon name="documents" :size="28" />
+            <div>
+              <h2 class="os-heading">공유받은 일정 · {{ sharedCourse.title }}</h2>
+              <p class="os-meta">{{ sharedCourse.region || '지역 미정' }} · {{ durationLabel(sharedCourse.days.length) }}</p>
+            </div>
           </div>
-          <nav class="journey-explorer-actions" aria-label="여행 일정 메뉴">
-            <RouterLink class="primary" to="/planner">+ 새 일정 만들기</RouterLink>
-            <RouterLink class="secondary" to="/records">여행 기록</RouterLink>
-            <RouterLink class="secondary" to="/community">코스 커뮤니티</RouterLink>
-          </nav>
-        </header>
-        <div class="journey-explorer-grid">
-        <aside class="console-trip-sidebar">
-          <section class="journey-folder" :class="{ 'is-browsing': showFolderBrowser }" aria-label="여행 폴더">
-            <h2 v-show="!showFolderBrowser" class="journey-folder-heading">
-              <button
-                ref="folderToggle"
-                type="button"
-                class="journey-folder-toggle"
-                :aria-expanded="showFolderBrowser"
-                aria-controls="journey-folder-contents"
-                @click="toggleFolder"
-              >
-                <span class="journey-folder-tab">
-                  <svg viewBox="0 0 152 44" aria-hidden="true">
-                    <path d="M0 44V19C0 8 8 0 19 0h76c11 0 17 5 26 14l6 6c7 7 13 9 25 9v15Z" />
-                  </svg>
-                  <span>여행 폴더</span>
-                  <span class="journey-folder-chevron" aria-hidden="true"></span>
-                </span>
-                <span v-if="!showFolderBrowser" class="journey-folder-pocket journey-folder-cover">
-                  <span v-if="hasOpenTrip" class="journey-folder-label">{{ activeFolderLabel }}</span>
-                  <span class="journey-folder-count">{{ hasOpenTrip ? visible.length : entries.length }}개 일정</span>
-                </span>
-              </button>
-            </h2>
-            <div v-show="showFolderBrowser" id="journey-folder-contents" class="journey-folder-pocket">
-              <div v-if="!activeFolder" ref="folderIndex" class="journey-subfolders" role="group" aria-label="여행 일정 하위 폴더">
+          <button type="button" class="os-btn os-btn--primary" @click="importShared">내 일정으로 가져와 편집</button>
+        </section>
+      </div>
+
+      <!-- Explorer split: left folder tree + right document pane -->
+      <div class="os-split trips-split">
+        <aside class="os-sidebar trips-sidebar" aria-label="여행 폴더 탐색">
+          <p class="os-sidebar__title">폴더 탐색</p>
+          <button
+            ref="folderToggle"
+            type="button"
+            class="os-nav__item journey-folder-toggle"
+            :aria-expanded="String(folderOpen)"
+            aria-controls="journey-folder-contents"
+            @click="toggleFolder"
+          >
+            <OsIcon :name="folderOpen ? 'chevron-down' : 'chevron'" :size="13" />
+            <OsIcon :name="folderOpen ? 'folder-open' : 'folder'" :size="18" />
+            <span class="trips-tree__label">내 여행 폴더</span>
+            <span class="os-badge os-mono">{{ entries.length }}</span>
+          </button>
+
+          <div
+            v-show="folderOpen"
+            id="journey-folder-contents"
+            class="journey-subfolders trips-tree__children"
+            role="group"
+            aria-label="여행 일정 하위 폴더"
+          >
+            <button
+              v-for="[key, label, count] in folders"
+              :key="key"
+              type="button"
+              class="os-nav__item journey-subfolder"
+              :class="{ 'is-active': activeFolder === key }"
+              :aria-label="label + ' 일정 ' + count + '개'"
+              :aria-selected="activeFolder === key"
+              @click="selectFolder(key)"
+            >
+              <OsIcon :name="activeFolder === key ? 'folder-open' : 'folder'" :size="16" />
+              <span class="trips-tree__label">{{ label }}</span>
+              <span class="os-meta os-mono">{{ count }}</span>
+            </button>
+          </div>
+
+          <hr class="trips-tree__sep">
+          <p class="os-sidebar__title">원격 저장소</p>
+          <RouterLink class="os-nav__item" to="/trips?server=1">
+            <OsIcon name="documents" :size="16" />
+            <span class="trips-tree__label">서버에 저장된 일정</span>
+          </RouterLink>
+        </aside>
+
+        <section class="os-content trips-main" aria-label="여행 문서 목록 및 상세">
+          <!-- A. Open Trip Document Viewer -->
+          <article v-if="openEntry" class="doc-viewer journeys-preview">
+            <header
+              class="os-panel doc-viewer__head"
+              draggable="true"
+              @dragstart="startDragTrip($event, openEntry)"
+              @dragend="endDragTrip"
+            >
+              <div class="doc-viewer__title-wrap">
+                <OsIcon name="documents" :size="32" />
+                <div>
+                  <h2 ref="previewHeading" tabindex="-1" class="os-title doc-viewer__title">{{ openEntry.trip.title }}</h2>
+                  <p class="os-meta">
+                    <strong>{{ openEntry.trip.region || '지역 미정' }}</strong>
+                    · <span class="os-mono">{{ dateRange(openEntry.trip) }}</span>
+                    <template v-if="openEntry.trip.startTime && openEntry.trip.endTime">
+                      · 출발 <time class="os-mono">{{ openEntry.trip.startTime }}</time> ~ 종료 <time class="os-mono">{{ openEntry.trip.endTime }}</time>
+                    </template>
+                  </p>
+                </div>
+              </div>
+
+              <div class="doc-viewer__actions">
+                <button type="button" class="os-btn os-btn--primary os-btn--sm" @click="edit(openEntry)">
+                  <OsIcon name="edit" :size="13" />
+                  일정 편집
+                </button>
+                <TripInvite :course="openEntry.trip" />
                 <button
-                  v-for="[key, label, count, motif] in folders"
-                  :key="key"
                   type="button"
-                  class="journey-subfolder"
-                  :aria-label="label + ' 일정 ' + count + '개'"
-                  aria-controls="journey-subfolder-contents"
-                  @click="selectFolder(key)"
+                  class="os-btn os-btn--sm"
+                  @click="router.push({ path: '/community', state: { courseDraft: courseSnapshot(openEntry.trip) } })"
                 >
-                  <SpaceFolderArt :motif="motif" :theme="key"/>
-                  <span class="journey-subfolder-label">{{ label }} <span class="journey-subfolder-count">{{ count }}</span></span>
+                  코스 추천
+                </button>
+                <button
+                  type="button"
+                  class="os-btn os-btn--danger os-btn--sm"
+                  @click="pendingDelete = openEntry.index"
+                >
+                  <OsIcon name="trash" :size="13" />
+                  일정 삭제
                 </button>
               </div>
-              <div v-show="activeFolder" id="journey-subfolder-contents" class="journey-subfolder-contents">
-                <ul v-if="visible.length" class="journey-folder-list" :aria-label="activeFolderLabel + ' 일정'">
-                  <li
+            </header>
+
+            <div class="os-tabs doc-viewer__tabs" role="tablist" aria-label="일차 선택">
+              <button
+                v-for="(_, day) in openEntry.trip.days"
+                :key="day"
+                type="button"
+                role="tab"
+                class="os-tab"
+                :aria-selected="previewDay === day"
+                @click="previewDay = day; mapSelection = ''"
+              >
+                DAY {{ day + 1 }}
+              </button>
+            </div>
+
+            <div class="doc-viewer__grid">
+              <div class="doc-viewer__schedule">
+                <section
+                  v-for="(day, index) in openEntry.trip.days"
+                  v-show="previewDay === index"
+                  :key="index"
+                  class="os-panel doc-viewer__day"
+                >
+                  <header class="doc-viewer__day-head">
+                    <strong>{{ dayLabel(openEntry.trip, index) }}</strong>
+                    <span class="os-badge os-mono">{{ day.length }}곳</span>
+                  </header>
+                  <p v-if="!day.length" class="os-meta doc-viewer__empty-day">등록된 관광지가 없어요.</p>
+                  <ol v-else class="os-list doc-viewer__stops">
+                    <li v-for="(name, item) in day" :key="item">
+                      <button
+                        type="button"
+                        class="os-row doc-viewer__stop"
+                        :class="{ 'is-selected': mapSelection === String(item) }"
+                        :aria-pressed="mapSelection === String(item)"
+                        @click="mapSelection = mapSelection === String(item) ? '' : String(item)"
+                      >
+                        <span class="doc-viewer__order os-mono">{{ item + 1 }}</span>
+                        <span>{{ name }}</span>
+                      </button>
+                    </li>
+                  </ol>
+                </section>
+
+                <fieldset class="os-group doc-viewer__facts">
+                  <legend>여행 요약</legend>
+                  <dl class="doc-facts">
+                    <div>
+                      <dt>일정 상태</dt>
+                      <dd><span class="os-badge" :class="statusBadgeClass(openEntry)">{{ statusLabel(openEntry) }}</span></dd>
+                    </div>
+                    <div>
+                      <dt>여행 기간</dt>
+                      <dd class="os-mono">{{ durationLabel(openEntry.trip.days.length) }}</dd>
+                    </div>
+                    <div>
+                      <dt>주요 여행지</dt>
+                      <dd class="os-mono">{{ countStops(openEntry.trip) }}곳</dd>
+                    </div>
+                  </dl>
+                </fieldset>
+
+                <RouterLink
+                  v-if="openEntry.status !== 'undated'"
+                  class="os-btn os-btn--sm doc-viewer__visit-link"
+                  :to="{ path: '/records', hash: '#visit-check' }"
+                >
+                  <OsIcon name="pin" :size="13" />
+                  방문 인증 열기 →
+                </RouterLink>
+              </div>
+
+              <div class="doc-viewer__map-col">
+                <TravelMap v-model="mapSelection" :stops="mapStops(openEntry.trip)" route />
+                <figure v-if="openEntry.trip.region === '부산'" class="os-panel doc-viewer__cover">
+                  <img :src="busanCover" alt="부산 노을 풍경">
+                </figure>
+              </div>
+            </div>
+          </article>
+
+          <!-- B. Folder Overview Grid (when activeFolder is null, e.g. ?view=folders) -->
+          <div v-else-if="!activeFolder" class="folder-overview">
+            <p class="os-meta">열어볼 여행 폴더를 선택하세요.</p>
+            <div class="folder-overview__grid">
+              <button
+                v-for="[key, label, count] in folders"
+                :key="key"
+                type="button"
+                class="folder-tile"
+                @click="selectFolder(key)"
+              >
+                <OsIcon name="folder" :size="48" />
+                <span class="folder-tile__name">{{ label }}</span>
+                <span class="os-meta os-mono">{{ count }}개 문서</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- C. Trip Documents List (Icon View / Detail View) -->
+          <div v-else class="doc-browser">
+            <div v-if="!visible.length" class="os-empty os-panel">
+              <OsIcon name="folder" :size="44" />
+              <p>{{ entries.length ? '해당하는 여행 일정이 없어요.' : '저장한 여행 일정이 없어요.' }}</p>
+              <RouterLink class="os-btn os-btn--primary os-btn--sm" to="/planner">+ 새 일정 만들기</RouterLink>
+            </div>
+
+            <!-- Icon View -->
+            <ul v-else-if="viewMode === 'icon'" class="doc-grid" :aria-label="activeFolderLabel + ' 일정'">
+              <li
+                v-for="entry in visible"
+                :key="entry.trip.plannerId ?? entry.index"
+                :class="{ 'is-dragging': draggingTripIndex === entry.index }"
+                draggable="true"
+                @dragstart="startDragTrip($event, entry)"
+                @dragend="endDragTrip"
+              >
+                <button
+                  type="button"
+                  class="doc-tile journey-folder-file"
+                  @click="openTrip(entry.index)"
+                >
+                  <div class="doc-tile__top">
+                    <OsIcon name="documents" :size="36" />
+                    <span class="os-badge journeys-status" :class="statusBadgeClass(entry)">{{ statusLabel(entry) }}</span>
+                  </div>
+                  <strong class="doc-tile__title">{{ entry.trip.title }}</strong>
+                  <span class="os-meta">{{ entry.trip.region || '지역 미정' }} · {{ durationLabel(entry.trip.days.length) }}</span>
+                  <span class="os-meta os-mono">{{ dateRange(entry.trip) }}</span>
+                </button>
+              </li>
+            </ul>
+
+            <!-- Detail View -->
+            <div v-else class="os-well">
+              <table class="os-table" :aria-label="activeFolderLabel + ' 일정'">
+                <thead>
+                  <tr>
+                    <th>문서 이름</th>
+                    <th>지역</th>
+                    <th>기간</th>
+                    <th>일정 날짜</th>
+                    <th>장소</th>
+                    <th>상태</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
                     v-for="entry in visible"
                     :key="entry.trip.plannerId ?? entry.index"
-                    :class="{ 'is-dragging-to-trash': draggingTripIndex === entry.index }"
+                    :class="{ 'is-dragging': draggingTripIndex === entry.index }"
                     draggable="true"
                     @dragstart="startDragTrip($event, entry)"
                     @dragend="endDragTrip"
                   >
-                    <button
-                      type="button"
-                      class="journey-folder-file"
-                      :aria-expanded="expanded === entry.index"
-                      :aria-controls="'journey-days-' + entry.index"
-                      @click="togglePreview(entry.index)"
-                    >
-                      <span class="journey-folder-file-copy">
-                        <strong>{{ entry.trip.title }}</strong>
-                        <small>{{ entry.trip.region || '지역 미정' }} · {{ durationLabel(entry.trip.days.length) }}</small>
-                      </span>
-                      <span class="journeys-status">{{ statusLabel(entry) }}</span>
-                    </button>
-                  </li>
-                </ul>
-                <p v-else class="journey-folder-empty">{{ entries.length ? '해당하는 여행 일정이 없어요.' : '저장한 여행 일정이 없어요.' }}</p>
-              </div>
+                    <td>
+                      <button
+                        type="button"
+                        class="doc-table-btn journey-folder-file"
+                        @click="openTrip(entry.index)"
+                      >
+                        <OsIcon name="documents" :size="18" />
+                        <span>{{ entry.trip.title }}</span>
+                      </button>
+                    </td>
+                    <td>{{ entry.trip.region || '지역 미정' }}</td>
+                    <td class="os-mono">{{ durationLabel(entry.trip.days.length) }}</td>
+                    <td class="os-mono os-meta">{{ dateRange(entry.trip) }}</td>
+                    <td class="os-mono">{{ countStops(entry.trip) }}곳</td>
+                    <td>
+                      <span class="os-badge journeys-status" :class="statusBadgeClass(entry)">{{ statusLabel(entry) }}</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </section>
-        </aside>
-        </div>
-      </section>
-      <section v-if="hasOpenTrip" ref="preview" class="retro-file-preview" aria-label="선택한 여행 일정">
-        <h2 ref="previewHeading" tabindex="-1" class="retro-pane-title">{{ savedTrips[expanded]?.title }}</h2>
-        <div v-for="entry in visible" v-show="folderOpen && expanded === entry.index" :key="entry.trip.plannerId ?? entry.index" :id="'journey-days-' + entry.index" class="journeys-preview">
-          <template v-if="folderOpen && expanded === entry.index">
-            <div
-              class="mission-trip-overview"
-              draggable="true"
-              @dragstart="startDragTrip($event, entry)"
-              @dragend="endDragTrip"
-            >
-              <img v-if="entry.trip.region === '부산'" :src="busanCover" alt="">
-              <div>
-                <strong>{{ entry.trip.region || '지역 미정' }}</strong>
-                <p>{{ dateRange(entry.trip) }}</p>
-                <p v-if="entry.trip.startTime && entry.trip.endTime">출발 <time>{{ entry.trip.startTime }}</time> · 여행 종료 <time>{{ entry.trip.endTime }}</time></p>
-              </div>
-              <div class="actions console-trip-tools">
-                <button type="button" class="secondary" @click="edit(entry)">일정 편집</button>
-                <TripInvite :course="entry.trip"/>
-                <button type="button" class="secondary" @click="router.push({ path: '/community', state: { courseDraft: courseSnapshot(entry.trip) } })">코스 추천</button>
-                <details class="journeys-more" @keydown.esc="$event.currentTarget.open = false" @focusout="!$event.currentTarget.contains($event.relatedTarget) && ($event.currentTarget.open = false)"><summary :aria-label="entry.trip.title + ' 더보기'">⋯</summary><button type="button" class="secondary" @click="$event.currentTarget.closest('details').open = false; pendingDelete = entry.index">일정 삭제</button></details>
-              </div>
-            </div>
-            <div class="actions" role="group" aria-label="지도 일차">
-              <button v-for="(_, day) in entry.trip.days" :key="day" class="secondary" :aria-pressed="previewDay === day"
-                @click="previewDay = day; mapSelection = ''">DAY {{ day + 1 }}</button>
-            </div>
-          </template>
-            <div v-if="folderOpen && expanded === entry.index" class="mission-trip-detail">
-            <div class="mission-timeline">
-              <section v-for="(day, index) in entry.trip.days" v-show="previewDay === index" :key="index" :class="{ 'is-current': previewDay === index }">
-                <strong>{{ dayLabel(entry.trip, index) }}</strong>
-                <p v-if="!day.length">등록된 관광지가 없어요.</p>
-                <ol v-else>
-                  <li v-for="(name, item) in day" :key="item" :class="{ 'is-selected': mapSelection === String(item) }">
-                    <button type="button" class="mission-stop-button" :aria-pressed="mapSelection === String(item)" @click="mapSelection = mapSelection === String(item) ? '' : String(item)">
-                      <span class="mission-stop-order">{{ item + 1 }}</span>
-                      <span>{{ name }}</span>
-                    </button>
-                  </li>
-                </ol>
-              </section>
-            </div>
-            <TravelMap v-model="mapSelection" :stops="mapStops(entry.trip)" route/>
-            <aside class="console-trip-summary"><h3>여행 한눈에 보기</h3><dl class="console-facts"><div><dt>일정 상태</dt><dd>{{ statusLabel(entry) }}</dd></div><div><dt>여행 기간</dt><dd>{{ durationLabel(entry.trip.days.length) }}</dd></div><div><dt>주요 여행지</dt><dd>{{ countStops(entry.trip) }}곳</dd></div></dl></aside>
           </div>
-          <RouterLink v-if="entry.status !== 'undated'" :to="{ path: '/records', hash: '#visit-check' }">방문 인증 열기 →</RouterLink>
+        </section>
+      </div>
+
+      <!-- Delete Trip Confirmation Sub-window -->
+      <div v-if="pendingDelete !== null" class="os-backdrop" @click.self="pendingDelete = null">
+        <div class="os-subwindow trips-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-trip-title">
+          <div class="os-subwindow__bar">
+            <span id="delete-trip-title">일정 삭제 확인</span>
+          </div>
+          <div class="os-subwindow__body trips-confirm-dialog__body">
+            <p>‘{{ savedTrips[pendingDelete]?.title }}’ 일정을 삭제할까요?</p>
+            <div class="trips-confirm-dialog__actions">
+              <button type="button" class="os-btn" @click="pendingDelete = null">취소</button>
+              <button type="button" class="os-btn os-btn--primary" @click="removeTrip">일정 삭제 확인</button>
+            </div>
+          </div>
         </div>
-      </section>
       </div>
-      <div v-if="pendingDelete !== null" class="journeys-card journeys-confirm" role="alert">
-        <p>‘{{ savedTrips[pendingDelete]?.title }}’ 일정을 삭제할까요?</p><div class="actions"><button class="secondary" @click="pendingDelete = null">취소</button><button class="primary" @click="removeTrip">일정 삭제 확인</button></div>
-      </div>
+
+      <footer class="os-statusbar">
+        <span>{{ activeFolderLabel ? activeFolderLabel + ' 폴더' : '여행 폴더' }}</span>
+        <span>문서 <strong class="os-mono">{{ activeFolder ? visible.length : entries.length }}</strong>개</span>
+        <span class="os-meta">문서를 오른쪽 아래 로켓 휴지통으로 끌어 삭제할 수 있어요</span>
+      </footer>
     </template>
 
+    <!-- ══════════ DOCUMENT EDITOR MODE ══════════ -->
     <template v-else>
-      <div class="remaining-cover journeys-heading console-band">
-        <div><span class="journeys-kicker">맞춤 일정 편집</span><h1 ref="heading" tabindex="-1">{{ draft.title || '나의 여행 일정' }}</h1><p>{{ draft.region || '지역 미정' }} · {{ dateRange(draft) }} · {{ draft.days.length }}일</p></div>
-        <div class="actions"><button class="secondary" @click="leaveEdit">← 이전 화면</button><button class="secondary" @click="suggest">예시 일정 추천받기</button><button class="primary" type="submit" form="journeys-edit">일정 저장</button></div>
+      <div class="os-toolbar trips-toolbar">
+        <button type="button" class="os-btn os-btn--sm" @click="leaveEdit">
+          <OsIcon name="back" :size="13" />
+          이전 화면
+        </button>
+        <div class="editor-head-info">
+          <h1 ref="heading" tabindex="-1" class="editor-head-title">{{ draft.title || '나의 여행 일정' }}</h1>
+          <span class="os-meta os-mono">{{ draft.region || '지역 미정' }} · {{ dateRange(draft) }} · {{ draft.days.length }}일</span>
+        </div>
+        <div class="os-toolbar__spacer" />
+        <button type="button" class="os-btn os-btn--sm" @click="suggest">
+          <OsIcon name="sparkle" :size="13" />
+          예시 일정 추천받기
+        </button>
+        <button type="submit" form="journeys-edit" class="os-btn os-btn--primary os-btn--sm">
+          <OsIcon name="check" :size="13" />
+          일정 저장
+        </button>
       </div>
-      <div class="journeys-editor-tools">
-        <span>관광지를 추가하거나 일차별 일정에서 삭제하고 순서를 바꿀 수 있어요.</span>
-        <button type="button" class="secondary" @click="jumpTo('journey-editor-schedule')">일차별 일정으로 이동 ↓</button>
+
+      <div v-if="saveError" class="trips-banners">
+        <p class="os-alert" role="alert">{{ saveError }}</p>
       </div>
-      <form id="journeys-edit" class="journeys-editor" @submit.prevent="saveTrip">
-        <section class="journeys-column">
-          <h2>관광지 탐색</h2>
-          <label class="field">검색<input v-model="keyword" type="search" placeholder="관광지 또는 지역 검색"></label>
-          <div class="journeys-selectors"><label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="value in regions" :key="value">{{ value }}</option></select></label><label class="field">카테고리<select v-model="category"><option value="">전체</option><option v-for="value in categories" :key="value">{{ value }}</option></select></label></div>
-          <p v-if="!matchingPlaces.length">검색 조건에 맞는 관광지가 없어요.</p>
-          <button v-for="place in matchingPlaces" :key="place.id" type="button" class="journeys-place" :aria-pressed="selected?.id === place.id" @click="recommended = false; selectPlace(place)">
-            <ChoiceArt :symbol="symbols[places.indexOf(place)]" :tone="places.indexOf(place)"/>
-            <span><strong>{{ place.name }}</strong><small>{{ place.region }} · {{ place.type }}</small><small v-if="draft.days.some(day => day.includes(place.name))" class="journeys-kicker">DAY {{ draft.days.flatMap((day, index) => day.includes(place.name) ? [String(index + 1).padStart(2, '0')] : []).join(', ') }} 추가됨</small></span>
-          </button>
-        </section>
-        <section class="journeys-column">
-          <h2 id="journey-place-detail" tabindex="-1">관광지 상세</h2>
-          <div v-if="selected" class="journeys-detail">
-            <ChoiceArt :symbol="symbols[places.indexOf(selected)]" :tone="places.indexOf(selected)"/>
-            <span class="journeys-kicker">{{ selected.region }} · {{ selected.type }}</span><h3>{{ selected.name }}</h3><p>{{ selected.description }}</p>
-            <p v-if="recommended" role="status">현재 선택한 날짜에 담을 수 있는 예시 추천입니다.</p>
-            <label class="field">추가할 날짜<select v-model="activeDay"><option v-for="(_, index) in draft.days" :key="index" :value="index">{{ dayLabel(draft, index) }}</option></select></label>
-            <button type="button" class="primary" :disabled="draft.days[activeDay].includes(selected.name)" @click="addPlace(selected)">{{ draft.days[activeDay].includes(selected.name) ? '이 날짜에 추가됨' : '선택한 날짜에 추가' }}</button>
-            <p v-if="editorFeedback" role="status">{{ editorFeedback }}</p>
+
+      <form id="journeys-edit" class="doc-editor" @submit.prevent="saveTrip">
+        <!-- Column 1: Place Search -->
+        <section class="doc-editor__col" aria-label="관광지 탐색">
+          <div class="doc-editor__col-head">
+            <h2 class="os-heading">관광지 탐색</h2>
+            <span class="os-meta os-mono">{{ matchingPlaces.length }}곳</span>
           </div>
-          <div v-else class="journeys-placeholder"><p>{{ recommended ? '이 날짜에 추천할 예시 관광지가 더 없어요.' : '목록에서 관광지를 선택해 주세요.' }}</p></div>
+
+          <div class="os-search">
+            <OsIcon name="search" :size="14" />
+            <input v-model="keyword" type="search" class="os-input" aria-label="관광지 검색" placeholder="관광지 또는 지역 검색">
+          </div>
+
+          <div class="doc-editor__filters">
+            <label class="os-field">
+              지역
+              <select v-model="region" class="os-select">
+                <option value="">전체</option>
+                <option v-for="value in regions" :key="value">{{ value }}</option>
+              </select>
+            </label>
+            <label class="os-field">
+              카테고리
+              <select v-model="category" class="os-select">
+                <option value="">전체</option>
+                <option v-for="value in categories" :key="value">{{ value }}</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="doc-editor__scroll os-well">
+            <p v-if="!matchingPlaces.length" class="os-empty">검색 조건에 맞는 관광지가 없어요.</p>
+            <div v-else class="os-list">
+              <button
+                v-for="place in matchingPlaces"
+                :key="place.id"
+                type="button"
+                class="os-row journeys-place"
+                :class="{ 'is-selected': selected?.id === place.id }"
+                :aria-pressed="selected?.id === place.id"
+                @click="recommended = false; selectPlace(place)"
+              >
+                <ChoiceArt :symbol="symbols[Math.max(0, places.indexOf(place)) % symbols.length]" :tone="Math.max(0, places.indexOf(place))" />
+                <span class="place-row__copy">
+                  <strong>{{ place.name }}</strong>
+                  <small class="os-meta">{{ place.region }} · {{ place.type }}</small>
+                  <span
+                    v-if="draft.days.some(day => day.includes(place.name))"
+                    class="os-badge os-badge--blue os-mono"
+                  >
+                    DAY {{ draft.days.flatMap((day, idx) => day.includes(place.name) ? [String(idx + 1).padStart(2, '0')] : []).join(', ') }} 추가됨
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
         </section>
-        <section class="journeys-column journeys-schedule">
-          <h2 id="journey-editor-schedule" tabindex="-1">일차별 일정</h2>
-          <label class="field">여행 이름<input ref="titleField" v-model="draft.title" required maxlength="100"></label>
-          <p>{{ dateRange(draft) }} · {{ draft.days.length }}일 · 관광지 {{ countStops(draft) }}곳</p>
-          <p v-if="scheduleFeedback" role="status">{{ scheduleFeedback }}</p>
-          <section v-for="(day, index) in draft.days" :key="index" class="journeys-day" :class="{ 'is-active': activeDay === index }">
-            <div class="journeys-day-tools"><button type="button" class="journeys-day-heading" :aria-pressed="activeDay === index" @click="activeDay = index"><strong>{{ dayLabel(draft, index) }}</strong><span>{{ day.length }}곳</span></button>
-            <button v-if="draft.days.length > 1" type="button" class="journeys-remove" :aria-label="(index + 1) + '일차 삭제'" :disabled="pendingDayDelete !== null" @click="requestDayRemoval(index)">일차 삭제</button></div>
-            <div v-if="pendingDayDelete === index" class="journeys-confirm">
-              <p>이 일차와 관광지 {{ day.length }}곳을 삭제할까요? 이후 일정이 하루씩 앞당겨집니다.</p>
-              <div class="actions"><button type="button" class="secondary" @click="pendingDayDelete = null">취소</button><button type="button" class="secondary journeys-remove" @click="removeDay(index)">일차 삭제 확인</button></div>
+
+        <!-- Column 2: Place Detail -->
+        <section class="doc-editor__col" aria-label="관광지 상세">
+          <div class="doc-editor__col-head">
+            <h2 id="journey-place-detail" tabindex="-1" class="os-heading">관광지 상세</h2>
+          </div>
+
+          <div v-if="selected" class="os-panel doc-editor__detail">
+            <div class="doc-editor__detail-top">
+              <ChoiceArt :symbol="symbols[Math.max(0, places.indexOf(selected)) % symbols.length]" :tone="Math.max(0, places.indexOf(selected))" />
+              <div>
+                <span class="os-badge os-badge--blue">{{ selected.region }} · {{ selected.type }}</span>
+                <h3 class="os-title">{{ selected.name }}</h3>
+              </div>
             </div>
-            <p v-if="!day.length">아직 담은 관광지가 없어요.</p>
-            <div v-for="(name, item) in day" :key="item" class="journeys-stop">
-              <div class="journeys-stop-row"><span>{{ item + 1 }}. {{ name }}</span><button type="button" :aria-label="name + ' 위로'" :disabled="item === 0" @click="reorder(index, item, -1)">↑</button><button type="button" :aria-label="name + ' 아래로'" :disabled="item === day.length - 1" @click="reorder(index, item, 1)">↓</button><button type="button" class="journeys-remove" :aria-label="name + ' 삭제'" @click="removePlace(index, item)">삭제</button></div>
-              <label v-if="draft.days.length > 1" class="field"><select :aria-label="name + ' 날짜 이동'" value="" @change="transfer(index, item, $event)"><option value="" disabled>날짜 이동</option><template v-for="(_, target) in draft.days" :key="target"><option v-if="index !== target" :value="target" :disabled="draft.days[target].includes(name)">{{ dayLabel(draft, target) }}</option></template></select></label>
-            </div>
-          </section>
-          <button type="button" class="secondary" @click="draft.days.push([]); activeDay = draft.days.length - 1">+ 일차 추가</button>
+            <p class="os-muted">{{ selected.description }}</p>
+            <p v-if="recommended" class="os-alert os-alert--info" role="status">
+              현재 선택한 날짜에 담을 수 있는 예시 추천입니다.
+            </p>
+            <label class="os-field">
+              추가할 날짜
+              <select v-model="activeDay" class="os-select">
+                <option v-for="(_, index) in draft.days" :key="index" :value="index">{{ dayLabel(draft, index) }}</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              class="os-btn os-btn--primary os-btn--block"
+              :disabled="draft.days[activeDay].includes(selected.name)"
+              @click="addPlace(selected)"
+            >
+              {{ draft.days[activeDay].includes(selected.name) ? '이 날짜에 추가됨' : '선택한 날짜에 추가' }}
+            </button>
+            <p v-if="editorFeedback" class="os-alert os-alert--ok" role="status">{{ editorFeedback }}</p>
+          </div>
+
+          <div v-else class="os-empty os-panel doc-editor__placeholder">
+            <OsIcon name="pin" :size="32" />
+            <p>{{ recommended ? '이 날짜에 추천할 예시 관광지가 더 없어요.' : '목록에서 관광지를 선택해 주세요.' }}</p>
+          </div>
+        </section>
+
+        <!-- Column 3: Day-by-day Document Sheet -->
+        <section class="doc-editor__col doc-editor__schedule" aria-label="일차별 일정">
+          <div class="doc-editor__col-head">
+            <h2 id="journey-editor-schedule" tabindex="-1" class="os-heading">일차별 일정</h2>
+            <span class="os-meta os-mono">{{ draft.days.length }}일 · {{ countStops(draft) }}곳</span>
+          </div>
+
+          <label class="os-field">
+            여행 이름
+            <input ref="titleField" v-model="draft.title" class="os-input" required maxlength="100">
+          </label>
+
+          <p v-if="scheduleFeedback" class="os-alert os-alert--info" role="status">{{ scheduleFeedback }}</p>
+
+          <div class="doc-editor__scroll doc-editor__days">
+            <fieldset
+              v-for="(day, index) in draft.days"
+              :key="index"
+              class="os-group doc-day-card"
+              :class="{ 'is-active': activeDay === index }"
+              @dragover.prevent
+              @drop="dropStop(index, day.length)"
+            >
+              <legend>
+                <button
+                  type="button"
+                  class="doc-day-card__tab"
+                  :aria-pressed="activeDay === index"
+                  @click="activeDay = index"
+                >
+                  {{ dayLabel(draft, index) }}
+                  <span class="os-mono">({{ day.length }}곳)</span>
+                </button>
+              </legend>
+
+              <div class="doc-day-card__tools">
+                <span class="os-meta">드래그 또는 버튼으로 순서 변경</span>
+                <button
+                  v-if="draft.days.length > 1"
+                  type="button"
+                  class="os-btn os-btn--danger os-btn--sm"
+                  :aria-label="(index + 1) + '일차 삭제'"
+                  :disabled="pendingDayDelete !== null"
+                  @click="requestDayRemoval(index)"
+                >
+                  일차 삭제
+                </button>
+              </div>
+
+              <div v-if="pendingDayDelete === index" class="os-alert doc-day-card__confirm">
+                <div class="doc-day-card__confirm-body">
+                  <p>이 일차와 관광지 {{ day.length }}곳을 삭제할까요? 이후 일정이 하루씩 앞당겨집니다.</p>
+                  <div class="doc-day-card__confirm-actions">
+                    <button type="button" class="os-btn os-btn--sm" @click="pendingDayDelete = null">취소</button>
+                    <button type="button" class="os-btn os-btn--danger os-btn--sm" @click="removeDay(index)">일차 삭제 확인</button>
+                  </div>
+                </div>
+              </div>
+
+              <p v-if="!day.length" class="os-meta">아직 담은 관광지가 없어요.</p>
+
+              <div
+                v-for="(name, item) in day"
+                :key="item + '-' + name"
+                class="doc-stop-item"
+                draggable="true"
+                @dragstart="startDragStop(index, item)"
+                @dragover.prevent
+                @drop.stop="dropStop(index, item)"
+                @dragend="endDragStop"
+              >
+                <div class="doc-stop-item__row">
+                  <OsIcon name="drag" :size="13" class="doc-stop-item__handle" />
+                  <span class="doc-stop-item__name"><span class="os-mono">{{ item + 1 }}.</span> {{ name }}</span>
+                  <div class="doc-stop-item__btns">
+                    <button
+                      type="button"
+                      class="os-btn os-btn--sm"
+                      :aria-label="name + ' 위로'"
+                      :disabled="item === 0"
+                      @click="reorder(index, item, -1)"
+                    >↑</button>
+                    <button
+                      type="button"
+                      class="os-btn os-btn--sm"
+                      :aria-label="name + ' 아래로'"
+                      :disabled="item === day.length - 1"
+                      @click="reorder(index, item, 1)"
+                    >↓</button>
+                    <button
+                      type="button"
+                      class="os-btn os-btn--danger os-btn--sm"
+                      :aria-label="name + ' 삭제'"
+                      @click="removePlace(index, item)"
+                    >삭제</button>
+                  </div>
+                </div>
+                <select
+                  v-if="draft.days.length > 1"
+                  class="os-select doc-stop-item__move"
+                  :aria-label="name + ' 날짜 이동'"
+                  value=""
+                  @change="transfer(index, item, $event)"
+                >
+                  <option value="" disabled>날짜 이동</option>
+                  <template v-for="(_, target) in draft.days" :key="target">
+                    <option v-if="index !== target" :value="target" :disabled="draft.days[target].includes(name)">
+                      {{ dayLabel(draft, target) }}
+                    </option>
+                  </template>
+                </select>
+              </div>
+            </fieldset>
+
+            <button
+              type="button"
+              class="os-btn os-btn--block"
+              @click="draft.days.push([]); activeDay = draft.days.length - 1"
+            >
+              <OsIcon name="plus" :size="13" />
+              일차 추가
+            </button>
+          </div>
         </section>
       </form>
+
+      <footer class="os-statusbar">
+        <span>문서 편집 중</span>
+        <span>{{ draftChanged ? '저장되지 않은 변경사항 있음' : '변경사항 없음' }}</span>
+        <span class="os-mono">{{ draft.days.length }}일 · {{ countStops(draft) }}곳</span>
+      </footer>
     </template>
+
     <CuteTrashBin
       :dragging="draggingTripIndex !== null"
       :deleted-label="deletedTripMsg"
@@ -599,6 +1083,538 @@ function transfer(day, index, event) {
       @drop-item="deleteTripByDrop"
       @undo="undoDeleteTrip"
     />
-    </template>
   </div>
 </template>
+
+<style scoped>
+.trips-app {
+  position: relative;
+}
+
+.trips-toolbar {
+  gap: 6px;
+}
+
+.trips-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+  font-size: var(--os-text-xs);
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.trips-crumb {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--os-radius-xs);
+  background: transparent;
+  color: var(--os-ink-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trips-crumb:hover {
+  background: var(--os-sky-100);
+  color: var(--os-blue-700);
+}
+
+.trips-crumb.is-current,
+.trips-crumb[aria-current='location'] {
+  color: var(--os-ink);
+  font-weight: 700;
+}
+
+.trips-crumb-sep {
+  color: var(--os-ink-3);
+}
+
+.trips-view-toggle {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.trips-banners {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+
+.trips-shared {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  flex-wrap: wrap;
+}
+
+.trips-shared__info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.trips-split {
+  grid-template-columns: 224px minmax(0, 1fr);
+}
+
+.trips-tree__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trips-tree__children {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  padding-left: 14px;
+}
+
+.trips-tree__sep {
+  border: 0;
+  border-top: 1px solid var(--os-line);
+  margin: 12px 0;
+}
+
+.trips-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--os-s4);
+}
+
+/* Folder overview grid */
+.folder-overview {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.folder-overview__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--os-s3);
+}
+
+.folder-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  color: var(--os-ink);
+  transition: background var(--os-fast), border-color var(--os-fast);
+}
+
+.folder-tile:hover {
+  background: var(--os-sky-50);
+  border-color: var(--os-blue-400);
+}
+
+.folder-tile__name {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+/* Document browser — icon view & table view */
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--os-s3);
+  list-style: none;
+}
+
+.doc-grid > li.is-dragging,
+tr.is-dragging {
+  opacity: 0.45;
+}
+
+.doc-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  text-align: left;
+  transition: background var(--os-fast), border-color var(--os-fast), box-shadow var(--os-fast);
+}
+
+.doc-tile:hover {
+  background: var(--os-sky-25);
+  border-color: var(--os-blue-400);
+  box-shadow: var(--os-shadow-sm);
+}
+
+.doc-tile__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.doc-tile__title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.doc-table-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  color: var(--os-ink);
+  text-align: left;
+}
+
+.doc-table-btn:hover {
+  color: var(--os-blue-600);
+  text-decoration: underline;
+}
+
+/* Document Viewer */
+.doc-viewer {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.doc-viewer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+
+.doc-viewer__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.doc-viewer__title {
+  margin-bottom: 2px;
+}
+
+.doc-viewer__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.doc-viewer__tabs {
+  padding: 0;
+}
+
+.doc-viewer__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 1.15fr);
+  gap: var(--os-s4);
+  align-items: start;
+}
+
+.doc-viewer__schedule {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.doc-viewer__day {
+  overflow: hidden;
+}
+
+.doc-viewer__day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+  font-size: var(--os-text-sm);
+}
+
+.doc-viewer__empty-day {
+  padding: 16px 12px;
+}
+
+.doc-viewer__stop {
+  cursor: pointer;
+}
+
+.doc-viewer__order {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--os-radius-xs);
+  background: var(--os-sky-200);
+  color: var(--os-blue-700);
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+  flex: none;
+}
+
+.doc-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.doc-facts > div {
+  display: grid;
+  gap: 4px;
+}
+
+.doc-facts dt {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+}
+
+.doc-facts dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--os-text-sm);
+}
+
+.doc-viewer__visit-link {
+  justify-self: start;
+}
+
+.doc-viewer__map-col {
+  display: grid;
+  gap: var(--os-s3);
+}
+
+.doc-viewer__cover {
+  margin: 0;
+  overflow: hidden;
+}
+
+.doc-viewer__cover img {
+  width: 100%;
+  max-height: 150px;
+  object-fit: cover;
+}
+
+/* Confirm dialog */
+.trips-confirm-dialog {
+  width: min(380px, 100%);
+}
+
+.trips-confirm-dialog__body {
+  display: grid;
+  gap: 14px;
+}
+
+.trips-confirm-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Editor mode */
+.editor-head-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.editor-head-title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+.doc-editor {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 0.95fr) minmax(280px, 1.25fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.doc-editor__col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px;
+  border-right: 1px solid var(--os-line);
+  overflow: hidden;
+}
+
+.doc-editor__col:last-child {
+  border-right: 0;
+}
+
+.doc-editor__col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doc-editor__filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.doc-editor__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.place-row__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doc-editor__detail {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.doc-editor__detail-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.doc-editor__placeholder {
+  flex: 1;
+}
+
+.doc-editor__days {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding-right: 2px;
+}
+
+.doc-day-card {
+  display: grid;
+  gap: 8px;
+}
+
+.doc-day-card.is-active {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.doc-day-card__tab {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.doc-day-card__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doc-day-card__confirm-body {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.doc-day-card__confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.doc-stop-item {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+  cursor: grab;
+}
+
+.doc-stop-item__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-stop-item__handle {
+  color: var(--os-ink-3);
+}
+
+.doc-stop-item__name {
+  flex: 1;
+  font-size: var(--os-text-sm);
+  font-weight: 600;
+}
+
+.doc-stop-item__btns {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.doc-stop-item__move {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: var(--os-text-xs);
+}
+
+@media (max-width: 960px) {
+  .doc-viewer__grid {
+    grid-template-columns: 1fr;
+  }
+  .doc-editor {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+  .doc-editor__col {
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line);
+    overflow: visible;
+  }
+  .doc-editor__scroll {
+    max-height: 280px;
+  }
+}
+
+@media (max-width: 720px) {
+  .trips-split {
+    grid-template-columns: 1fr;
+  }
+  .trips-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line);
+    max-height: 210px;
+  }
+}
+</style>

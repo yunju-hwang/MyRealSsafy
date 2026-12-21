@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { api } from './api'
+import OsIcon from './os/OsIcon.vue'
 import TravelMap from './TravelMap.vue'
 
 const route = useRoute()
@@ -10,9 +11,11 @@ const keyword = ref(String(route.query.keyword || ''))
 const region = ref('')
 const type = ref('')
 const selectedId = ref('')
-const carouselIndex = ref(0)
-const viewMode = ref('list')
+const viewMode = ref('details') // 'details' | 'icons' | 'map'
+const sidebarOpen = ref(false)
+const expandedProvinceId = ref(null)
 const selectionHeading = ref(null)
+
 const regions = ref([])
 const types = ref([])
 const results = ref([])
@@ -26,10 +29,42 @@ const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
 const retry = ref(0)
+
 const hasFilters = computed(() => Boolean(keyword.value.trim() || region.value || type.value))
 const provinces = computed(() => regions.value.filter(item => item.parentRegionId == null))
 const provinceNames = computed(() => new Map(provinces.value.map(item => [item.regionId, item.regionName])))
+const regionById = computed(() => new Map(regions.value.map(item => [String(item.regionId), item])))
+const subRegionsByParent = computed(() => {
+  const map = new Map()
+  for (const item of regions.value) {
+    if (item.parentRegionId == null) continue
+    const key = item.parentRegionId
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(item)
+  }
+  return map
+})
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
+
+const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
+
+const activeRegionLabel = computed(() => {
+  if (!region.value) return '전체 지역'
+  const item = regionById.value.get(String(region.value))
+  if (!item) return '지역'
+  const parent = provinceNames.value.get(item.parentRegionId)
+  return parent ? `${parent} \\ ${item.regionName}` : item.regionName
+})
+
+const activeTypeLabel = computed(() => {
+  if (!type.value) return ''
+  return typeNames.value.get(Number(type.value)) || typeNames.value.get(type.value) || ''
+})
+
+watch(() => route.query.keyword, value => {
+  const next = String(value || '')
+  if (next !== keyword.value) keyword.value = next
+})
 
 async function loadFilters() {
   filterError.value = ''
@@ -109,195 +144,1036 @@ const mapStops = computed(() => {
     y: height ? 15 + (north - item.latitude) / height * 70 : 50,
   }))
 })
-const featured = computed(() => results.value[carouselIndex.value])
+
 watch(results, items => {
-  carouselIndex.value = 0
   if (!items.some(place => place.id === selectedId.value)) selectedId.value = ''
 })
 
-async function select(place) {
+async function selectPlace(place) {
   selectedId.value = selectedId.value === place.id ? '' : place.id
   if (!selectedId.value) return
   await nextTick()
   const heading = selectionHeading.value
-  if (heading && heading.getBoundingClientRect().top >= window.innerHeight - 100) {
+  if (heading && window.innerWidth <= 960) {
     heading.focus({ preventScroll: true })
-    heading.scrollIntoView({ block: 'start' })
+    heading.scrollIntoView({ block: 'nearest' })
   }
 }
-function navigate(offset) {
-  const count = results.value.length
-  if (count) carouselIndex.value = (carouselIndex.value + offset + count) % count
+
+function selectProvince(province) {
+  const children = subRegionsByParent.value.get(province.regionId) || []
+  if (region.value === province.regionId) {
+    region.value = ''
+    expandedProvinceId.value = null
+  } else {
+    region.value = province.regionId
+    expandedProvinceId.value = children.length ? province.regionId : null
+  }
+  sidebarOpen.value = false
 }
-function offsetFor(index) {
-  const count = results.value.length
-  const distance = index - carouselIndex.value
-  return Math.abs(distance) > count / 2 ? distance - Math.sign(distance) * count : distance
+
+function selectSubRegion(sub) {
+  region.value = region.value === sub.regionId ? '' : sub.regionId
+  sidebarOpen.value = false
 }
-async function showDetail() {
-  selectedId.value = featured.value.id
-  viewMode.value = 'list'
-  await nextTick()
-  selectionHeading.value?.focus()
+
+function selectType(typeId) {
+  type.value = type.value === typeId ? '' : typeId
+  sidebarOpen.value = false
 }
+
+function formatCoords(place) {
+  if (!place || !Number.isFinite(place.latitude) || !Number.isFinite(place.longitude)) return '—'
+  return `${place.latitude.toFixed(3)}, ${place.longitude.toFixed(3)}`
+}
+
 function reset() {
   keyword.value = ''
   region.value = ''
   type.value = ''
   selectedId.value = ''
+  expandedProvinceId.value = null
 }
 </script>
 
 <template>
-  <div class="explore-page console-explore">
-    <div class="console-band explore-command">
-      <div><span class="terminal-kicker">DESTINATION RADAR</span><h1>관광지 탐색</h1><p>목록에서 장소를 고르거나 지도의 핀을 눌러 살펴보세요.</p></div>
-      <span class="terminal-counter" role="status">{{ loading ? '검색 중' : searchError ? '검색 실패' : total.toLocaleString('ko-KR') + '곳 찾음' }}</span>
-      <div class="explore-view-options" role="group" aria-label="관광지 보기 방식">
-        <button type="button" :aria-pressed="viewMode === 'list'" @click="viewMode = 'list'">목록·지도 보기</button>
-        <button type="button" :aria-pressed="viewMode === 'cards'" @click="viewMode = 'cards'">카드 보기</button>
+  <div class="os-app explore">
+    <!-- Explorer Toolbar -->
+    <div class="os-toolbar explore__toolbar">
+      <button
+        type="button"
+        class="os-btn os-btn--sm explore__drawer-toggle"
+        :aria-expanded="sidebarOpen"
+        aria-controls="explore-sidebar"
+        @click="sidebarOpen = !sidebarOpen"
+      >
+        <OsIcon name="filter" :size="14" />
+        <span>폴더</span>
+      </button>
+
+      <!-- Breadcrumb / Address Bar -->
+      <nav class="explore__address os-well" aria-label="현재 탐색 경로">
+        <OsIcon name="folder-open" :size="16" />
+        <button type="button" class="explore__crumb" @click="region = ''; type = ''">내 여행지</button>
+        <span class="explore__sep" aria-hidden="true">\</span>
+        <button type="button" class="explore__crumb" @click="type = ''">{{ activeRegionLabel }}</button>
+        <template v-if="activeTypeLabel">
+          <span class="explore__sep" aria-hidden="true">\</span>
+          <span class="explore__crumb is-current">{{ activeTypeLabel }}</span>
+        </template>
+        <template v-if="keyword.trim()">
+          <span class="explore__sep" aria-hidden="true">\</span>
+          <span class="explore__crumb is-current">"{{ keyword.trim() }}"</span>
+        </template>
+      </nav>
+
+      <!-- Search Box -->
+      <form class="explore__search" role="search" aria-label="관광지 검색" @submit.prevent>
+        <label class="sr-only" for="explore-keyword-input">관광지 키워드 검색</label>
+        <div class="os-search">
+          <OsIcon name="search" :size="14" />
+          <input
+            id="explore-keyword-input"
+            v-model="keyword"
+            class="os-input explore__search-input"
+            type="search"
+            maxlength="100"
+            placeholder="이름 또는 지역 검색..."
+          >
+        </div>
+        <button
+          v-if="hasFilters"
+          type="button"
+          class="os-btn os-btn--sm"
+          title="모든 필터 초기화"
+          @click="reset"
+        >
+          초기화
+        </button>
+      </form>
+
+      <!-- View Switcher -->
+      <div class="explore__views" role="group" aria-label="관광지 보기 방식">
+        <button
+          type="button"
+          class="os-btn os-btn--sm"
+          :aria-pressed="viewMode === 'details'"
+          @click="viewMode = 'details'"
+        >
+          <OsIcon name="list" :size="14" />
+          <span>상세 목록</span>
+        </button>
+        <button
+          type="button"
+          class="os-btn os-btn--sm"
+          :aria-pressed="viewMode === 'icons'"
+          @click="viewMode = 'icons'"
+        >
+          <OsIcon name="grid" :size="14" />
+          <span>큰 아이콘</span>
+        </button>
+        <button
+          type="button"
+          class="os-btn os-btn--sm"
+          :aria-pressed="viewMode === 'map'"
+          @click="viewMode = 'map'"
+        >
+          <OsIcon name="map" :size="14" />
+          <span>지도</span>
+        </button>
       </div>
     </div>
-    <form class="panel explore-filters" role="search" aria-label="관광지 검색" @submit.prevent>
-      <label class="field explore-keyword">키워드<input v-model="keyword" type="search" maxlength="100" placeholder="관광지 이름 또는 지역"></label>
-      <label class="field">지역<select v-model="region"><option value="">전체</option><option v-for="item in regions" :key="item.regionId" :value="item.regionId">{{ [provinceNames.get(item.parentRegionId), item.regionName].filter(Boolean).join(' · ') }}</option></select></label>
-      <label class="field">관광지 유형<select v-model="type"><option value="">전체</option><option v-for="item in types" :key="item.typeId" :value="item.typeId">{{ item.typeName }}</option></select></label>
-      <button v-if="hasFilters" type="button" class="explore-reset" @click="reset">필터 초기화</button>
-      <div class="explore-quick-regions" role="group" aria-label="지역 빠른 선택">
-        <button type="button" class="tp-chip" :aria-pressed="region === ''" @click="region = ''">전체 지역</button>
-        <button v-for="item in provinces" :key="item.regionId" type="button" class="tp-chip" :aria-pressed="region === item.regionId" @click="region = region === item.regionId ? '' : item.regionId">{{ item.regionName }}</button>
-      </div>
-    </form>
 
-    <p v-if="filterError" role="status">{{ filterError }} <button type="button" @click="loadFilters">필터 다시 불러오기</button></p>
-    <p v-if="loading" class="explore-empty" role="status">관광지를 불러오는 중이에요.</p>
-    <p v-else-if="searchError" class="explore-empty" role="alert">{{ searchError }} <button type="button" @click="retry++">다시 시도</button></p>
-    <section v-else-if="viewMode === 'cards'" class="explore-recommend" aria-label="관광지 사진 카드" @keydown.left.prevent="navigate(-1)" @keydown.right.prevent="navigate(1)">
-      <p v-if="!featured" class="explore-empty" role="status">조건에 맞는 관광지가 없습니다.</p>
-      <template v-else>
-      <div class="explore-gallery">
-        <div class="explore-deck">
-          <button v-for="(place, index) in results" :key="place.id" type="button" class="explore-photo-card" :aria-pressed="featured.id === place.id" :data-offset="offsetFor(index)" :style="{ '--offset': offsetFor(index), '--distance': Math.abs(offsetFor(index)) }" @click="carouselIndex = index">
-            <img :src="place.thumbnailUrl || undefined" alt="" loading="lazy">
-            <span class="explore-card-copy"><small>{{ typeNames.get(place.typeId) || '관광지' }}<template v-if="place.address"> · {{ place.address }}</template></small><strong>{{ place.name }}</strong></span>
+    <!-- 3-Pane Explorer Body -->
+    <div class="explore__workspace">
+      <!-- Left Sidebar: Drives & Folders -->
+      <aside
+        id="explore-sidebar"
+        class="os-sidebar explore__sidebar"
+        :class="{ 'is-open': sidebarOpen }"
+        aria-label="지역 및 유형 폴더"
+      >
+        <div v-if="filterError" class="os-alert explore__filter-error" role="status">
+          <span>{{ filterError }}</span>
+          <button type="button" class="os-btn os-btn--sm" @click="loadFilters">다시 불러오기</button>
+        </div>
+
+        <section class="explore__tree-group">
+          <h2 class="os-sidebar__title">지역 드라이브</h2>
+          <ul class="os-nav">
+            <li>
+              <button
+                type="button"
+                class="os-nav__item"
+                :aria-selected="region === ''"
+                @click="region = ''; expandedProvinceId = null; sidebarOpen = false"
+              >
+                <OsIcon name="computer" :size="16" />
+                <span>전체 지역</span>
+              </button>
+            </li>
+            <li v-for="prov in provinces" :key="prov.regionId">
+              <button
+                type="button"
+                class="os-nav__item"
+                :aria-selected="region === prov.regionId"
+                @click="selectProvince(prov)"
+              >
+                <OsIcon
+                  :name="region === prov.regionId || expandedProvinceId === prov.regionId ? 'folder-open' : 'folder'"
+                  :size="16"
+                />
+                <span class="explore__tree-label">{{ prov.regionName }}</span>
+                <span
+                  v-if="subRegionsByParent.get(prov.regionId)?.length"
+                  class="explore__tree-count os-mono"
+                >
+                  {{ subRegionsByParent.get(prov.regionId).length }}
+                </span>
+              </button>
+              <ul
+                v-if="expandedProvinceId === prov.regionId && subRegionsByParent.get(prov.regionId)?.length"
+                class="os-nav explore__sublist"
+              >
+                <li v-for="sub in subRegionsByParent.get(prov.regionId)" :key="sub.regionId">
+                  <button
+                    type="button"
+                    class="os-nav__item explore__subitem"
+                    :aria-selected="region === sub.regionId"
+                    @click="selectSubRegion(sub)"
+                  >
+                    <OsIcon name="pin" :size="13" />
+                    <span>{{ sub.regionName }}</span>
+                  </button>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </section>
+
+        <section class="explore__tree-group">
+          <h2 class="os-sidebar__title">관광지 유형</h2>
+          <ul class="os-nav">
+            <li>
+              <button
+                type="button"
+                class="os-nav__item"
+                :aria-selected="type === ''"
+                @click="type = ''; sidebarOpen = false"
+              >
+                <OsIcon name="folder-open" :size="16" />
+                <span>전체 유형</span>
+              </button>
+            </li>
+            <li v-for="item in types" :key="item.typeId">
+              <button
+                type="button"
+                class="os-nav__item"
+                :aria-selected="type === item.typeId"
+                @click="selectType(item.typeId)"
+              >
+                <OsIcon :name="type === item.typeId ? 'folder-open' : 'folder'" :size="16" />
+                <span>{{ item.typeName }}</span>
+              </button>
+            </li>
+          </ul>
+        </section>
+      </aside>
+
+      <!-- Center Main Pane -->
+      <section class="explore__main" aria-label="관광지 탐색 목록">
+        <div v-if="loading" class="os-empty explore__state" role="status">
+          <OsIcon name="explorer" :size="40" />
+          <p>관광지를 불러오는 중이에요...</p>
+          <div class="os-progress explore__progress" aria-hidden="true">
+            <span style="width: 65%" />
+          </div>
+        </div>
+
+        <div v-else-if="searchError" class="explore__state-pad">
+          <div class="os-alert" role="alert">
+            <span>{{ searchError }}</span>
+            <button type="button" class="os-btn os-btn--sm" @click="retry++">다시 시도</button>
+          </div>
+        </div>
+
+        <div v-else-if="!results.length" class="os-empty explore__state" role="status">
+          <OsIcon name="folder" :size="42" />
+          <p>조건에 맞는 관광지가 없습니다.</p>
+          <button v-if="hasFilters" type="button" class="os-btn os-btn--sm" @click="reset">
+            필터 초기화
           </button>
         </div>
-        <div v-if="results.length > 1" class="explore-carousel-controls">
-          <button class="explore-carousel-arrow" type="button" aria-label="이전 추천 관광지" @click="navigate(-1)">‹</button>
-          <div class="explore-carousel-current" aria-live="polite"><strong>{{ featured.name }}</strong><small>{{ carouselIndex + 1 }} / {{ results.length }}</small></div>
-          <button class="explore-carousel-arrow" type="button" aria-label="다음 추천 관광지" @click="navigate(1)">›</button>
+
+        <!-- View 1: Details Table -->
+        <div v-else-if="viewMode === 'details'" class="explore__scroll">
+          <table class="os-table explore__table">
+            <thead>
+              <tr>
+                <th scope="col">이름</th>
+                <th scope="col" class="explore__col-type">유형</th>
+                <th scope="col" class="explore__col-addr">주소</th>
+                <th scope="col" class="explore__col-coords">좌표</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="place in results"
+                :key="place.id"
+                class="explore__tr"
+                :class="{ 'is-selected': selectedId === place.id }"
+                :aria-selected="selectedId === place.id"
+                tabindex="0"
+                @click="selectPlace(place)"
+                @keydown.enter.prevent="selectPlace(place)"
+                @keydown.space.prevent="selectPlace(place)"
+              >
+                <td class="explore__cell-name">
+                  <img
+                    v-if="place.thumbnailUrl"
+                    class="explore__mini-thumb"
+                    :src="place.thumbnailUrl"
+                    alt=""
+                    loading="lazy"
+                  >
+                  <span v-else class="explore__mini-thumb explore__mini-thumb--empty" aria-hidden="true">
+                    <OsIcon name="pin" :size="14" />
+                  </span>
+                  <span class="explore__place-name">{{ place.name }}</span>
+                </td>
+                <td class="explore__col-type">
+                  <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
+                </td>
+                <td class="explore__col-addr os-muted">{{ place.address || '—' }}</td>
+                <td class="explore__col-coords os-mono os-meta">{{ formatCoords(place) }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-      </div>
-      <button type="button" class="primary explore-recommend-action" @click="showDetail">선택한 관광지 상세 보기 →</button>
-      </template>
-    </section>
-    <div v-else class="explore-results">
-      <section class="panel explore-list" aria-label="관광지 검색 결과">
-        <h2 class="retro-pane-title">검색 결과</h2>
-        <button v-for="place in results" :key="place.id" type="button" class="list explore-place" :aria-pressed="selectedId === place.id" @click="select(place)">
-          <img :src="place.thumbnailUrl || undefined" alt="" loading="lazy">
-          <span><strong>{{ place.name }}</strong><small>{{ typeNames.get(place.typeId) || '관광지' }}<template v-if="place.address"> · {{ place.address }}</template><template v-if="selectedId === place.id"> · 지도 선택됨</template></small></span>
-          <span class="explore-row-arrow" aria-hidden="true">›</span>
-        </button>
-        <p v-if="!results.length" class="explore-empty" role="status">조건에 맞는 관광지가 없습니다.</p>
+
+        <!-- View 2: Large Icons Grid -->
+        <div v-else-if="viewMode === 'icons'" class="explore__scroll explore__grid-wrap">
+          <div class="explore__grid">
+            <button
+              v-for="place in results"
+              :key="place.id"
+              type="button"
+              class="explore__tile"
+              :class="{ 'is-selected': selectedId === place.id }"
+              :aria-pressed="selectedId === place.id"
+              @click="selectPlace(place)"
+            >
+              <span class="explore__tile-media">
+                <img v-if="place.thumbnailUrl" :src="place.thumbnailUrl" alt="" loading="lazy">
+                <span v-else class="explore__tile-fallback" aria-hidden="true">
+                  <OsIcon name="explorer" :size="32" />
+                </span>
+              </span>
+              <span class="explore__tile-meta">
+                <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
+                <strong class="explore__tile-name">{{ place.name }}</strong>
+                <small class="explore__tile-addr">{{ place.address || '주소 정보 없음' }}</small>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- View 3: Map View -->
+        <div v-else class="explore__map-pane">
+          <TravelMap
+            v-model="selectedId"
+            class="explore__map-viewer"
+            :stops="mapStops"
+            map-label="관광지 위치 개략도"
+          />
+        </div>
+
+        <!-- Pagination -->
+        <nav
+          v-if="!loading && !searchError && (page > 0 || hasNext)"
+          class="explore__pager"
+          aria-label="관광지 검색 페이지"
+        >
+          <button type="button" class="os-btn os-btn--sm" :disabled="page === 0" @click="page--">
+            <OsIcon name="back" :size="13" />
+            <span>이전</span>
+          </button>
+          <span class="os-mono explore__page-num">{{ page + 1 }} 페이지</span>
+          <button type="button" class="os-btn os-btn--sm" :disabled="!hasNext" @click="page++">
+            <span>다음</span>
+            <OsIcon name="forward" :size="13" />
+          </button>
+        </nav>
       </section>
-      <section class="panel explore-map" aria-labelledby="explore-map-title">
-        <h2 id="explore-map-title" class="retro-pane-title" ref="selectionHeading" tabindex="-1">지역 지도</h2>
-        <TravelMap v-model="selectedId" :stops="mapStops" map-label="관광지 위치 개략도"/>
-        <p v-if="detailLoading" role="status">상세 정보를 불러오는 중이에요.</p>
-        <p v-else-if="detailError" role="alert">{{ detailError }}</p>
-      </section>
+
+      <!-- Right Pane: Properties Inspector -->
+      <aside class="explore__inspector" aria-label="선택한 관광지 속성">
+        <div class="explore__inspector-head">
+          <span class="explore__inspector-title">
+            <OsIcon name="info" :size="14" />
+            <span>속성</span>
+          </span>
+          <button
+            v-if="selectedPlace"
+            type="button"
+            class="os-btn os-btn--ghost os-btn--sm explore__close-btn"
+            aria-label="선택 해제"
+            @click="selectedId = ''"
+          >
+            <OsIcon name="close" :size="13" />
+          </button>
+        </div>
+
+        <div class="explore__inspector-body">
+          <template v-if="selectedPlace">
+            <div class="explore__preview os-well">
+              <img v-if="selectedPlace.thumbnailUrl" :src="selectedPlace.thumbnailUrl" alt="">
+              <div v-else class="explore__preview-empty" aria-hidden="true">
+                <OsIcon name="explorer" :size="36" />
+              </div>
+            </div>
+
+            <div class="explore__prop-header">
+              <span class="os-badge os-badge--blue">{{ typeNames.get(selectedPlace.typeId) || '관광지' }}</span>
+              <h2 ref="selectionHeading" class="explore__prop-name" tabindex="-1">
+                {{ detail?.name || selectedPlace.name }}
+              </h2>
+            </div>
+
+            <p v-if="detailLoading" class="os-meta" role="status">상세 정보를 불러오는 중이에요...</p>
+            <p v-else-if="detailError" class="os-alert" role="alert">{{ detailError }}</p>
+
+            <fieldset class="os-group explore__prop-group">
+              <legend>기본 정보</legend>
+              <dl class="explore__dl">
+                <div>
+                  <dt>주소</dt>
+                  <dd>{{ detail?.address || selectedPlace.address || '정보 없음' }}</dd>
+                </div>
+                <div v-if="detail?.telephone">
+                  <dt>연락처</dt>
+                  <dd class="os-mono">{{ detail.telephone }}</dd>
+                </div>
+                <div>
+                  <dt>좌표</dt>
+                  <dd class="os-mono">{{ formatCoords(selectedPlace) }}</dd>
+                </div>
+                <div>
+                  <dt>코드</dt>
+                  <dd class="os-mono">#{{ selectedPlace.attractionId }}</dd>
+                </div>
+              </dl>
+            </fieldset>
+
+            <div v-if="detail?.description" class="explore__desc os-well">
+              <span class="os-kicker">DESCRIPTION</span>
+              <p>{{ detail.description }}</p>
+            </div>
+
+            <div class="explore__prop-actions">
+              <button
+                v-if="viewMode !== 'map'"
+                type="button"
+                class="os-btn os-btn--primary os-btn--block"
+                @click="viewMode = 'map'"
+              >
+                <OsIcon name="map" :size="14" />
+                <span>지도에서 위치 보기</span>
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="explore__inspector-empty">
+              <OsIcon name="folder-open" :size="36" />
+              <strong>항목을 선택하세요</strong>
+              <p>목록이나 지도에서 관광지를 고르면 상세 속성과 설명이 여기에 표시됩니다.</p>
+            </div>
+            <fieldset class="os-group explore__prop-group">
+              <legend>현재 폴더 요약</legend>
+              <dl class="explore__dl">
+                <div>
+                  <dt>경로</dt>
+                  <dd>{{ activeRegionLabel }}</dd>
+                </div>
+                <div>
+                  <dt>유형</dt>
+                  <dd>{{ activeTypeLabel || '전체' }}</dd>
+                </div>
+                <div>
+                  <dt>항목 수</dt>
+                  <dd class="os-mono">{{ loading ? '...' : total.toLocaleString('ko-KR') + '곳' }}</dd>
+                </div>
+              </dl>
+            </fieldset>
+          </template>
+        </div>
+      </aside>
     </div>
-    <nav v-if="!loading && !searchError && (page > 0 || hasNext)" class="explore-carousel-controls" aria-label="관광지 검색 페이지">
-      <button type="button" :disabled="page === 0" @click="page--">이전</button>
-      <span>{{ page + 1 }} 페이지</span>
-      <button type="button" :disabled="!hasNext" @click="page++">다음</button>
-    </nav>
-    <details class="explore-photo-credits">
-      <summary>사진 출처</summary>
-      <ul><li>한국관광공사 TourAPI</li></ul>
-    </details>
+
+    <!-- Bottom Explorer Status Bar -->
+    <footer class="os-statusbar explore__statusbar">
+      <span role="status">
+        {{ loading ? '검색 중...' : searchError ? '검색 실패' : total.toLocaleString('ko-KR') + '개 항목' }}
+      </span>
+      <span class="os-mono">페이지 {{ page + 1 }} · {{ results.length }}개 표시</span>
+      <span v-if="selectedPlace" class="explore__status-sel">선택: {{ selectedPlace.name }}</span>
+      <span class="explore__status-credit">사진 출처: 한국관광공사 TourAPI</span>
+    </footer>
   </div>
 </template>
 
 <style scoped>
-.explore-filters :is(input, select) { min-height: 42px; }
-.explore-filters select { padding-right: 26px; }
-.explore-empty { padding: 18px; text-align: center; color: var(--tb-ink); }
-.explore-recommend { display: grid; gap: 14px; }
-.explore-gallery {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: 24px;
-  padding: 12px 0 16px;
-  background: var(--tb-surface-soft);
+.explore {
+  background: var(--os-paper);
 }
-.explore-deck { position: relative; height: clamp(260px, 34vw, 330px); }
-.explore-photo-card {
-  --card-gap: clamp(82px, 12vw, 152px);
-  position: absolute;
-  inset: auto;
-  left: 50%;
-  top: 22px;
-  z-index: calc(4 - var(--distance));
-  width: clamp(165px, 20vw, 238px);
+
+.explore__toolbar {
+  gap: 8px;
+}
+
+.explore__drawer-toggle {
+  display: none;
+}
+
+.explore__address {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: var(--os-text-xs);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.explore__crumb {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--os-radius-xs);
+  color: var(--os-ink-2);
+  font-size: var(--os-text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.explore__crumb:hover {
+  background: var(--os-sky-100);
+  color: var(--os-blue-700);
+}
+
+.explore__crumb.is-current {
+  color: var(--os-ink);
+  font-weight: 700;
+}
+
+.explore__sep {
+  color: var(--os-ink-3);
+  font-family: var(--os-font-mono);
+}
+
+.explore__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 260px;
+}
+
+.explore__search .os-search {
+  flex: 1;
+}
+
+.explore__search-input {
+  min-height: 30px;
+  padding: 4px 8px 4px 30px;
+  font-size: var(--os-text-sm);
+}
+
+.explore__views {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* 3-pane explorer layout */
+.explore__workspace {
   display: grid;
-  padding: 0;
-  text-align: left;
-  border-radius: 18px;
-  overflow: hidden;
-  border: 1px solid var(--tb-border);
-  background: var(--tb-surface-soft);
-  box-shadow: var(--tb-shadow-sm);
-  transform: translate(calc(-50% + var(--offset) * var(--card-gap)), calc(var(--distance) * 16px)) rotate(calc(var(--offset) * 10deg)) scale(calc(1 - var(--distance) * .08));
-  transition: transform .26s cubic-bezier(0.22, 1, 0.36, 1), opacity .2s ease, box-shadow .2s ease;
-}
-.explore-photo-card[aria-pressed="false"] { opacity: .76; }
-.explore-photo-card:hover { opacity: 1; }
-.explore-photo-card:focus-visible { z-index: 5; outline: 2.5px solid var(--tb-border); outline-offset: 2px; }
-.explore-photo-card[aria-pressed="true"] {
-  border-color: var(--tb-border);
-  box-shadow: var(--tb-shadow-sm);
-}
-.explore-photo-card[data-offset="2"] { --card-gap: clamp(68px, 10vw, 124px); }
-.explore-photo-card img { display: block; width: 100%; aspect-ratio: 1.25; object-fit: cover; background: var(--tb-surface-soft); }
-.explore-card-copy { display: grid; gap: 3px; padding: 11px 14px 13px; background: var(--tb-surface-soft); }
-.explore-card-copy small { color: var(--tb-ink); font-size: 11.5px; font-weight: 700; }
-.explore-card-copy strong { font-size: clamp(15px, 1.6vw, 18px); color: var(--tb-ink); font-weight: 800; }
-.explore-carousel-controls {
+  grid-template-columns: 224px minmax(0, 1fr) 292px;
+  flex: 1;
+  min-height: 0;
   position: relative;
-  z-index: 6;
+}
+
+.explore__sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.explore__filter-error {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.explore__tree-group {
+  display: grid;
+  gap: 4px;
+}
+
+.explore__tree-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__tree-count {
+  font-size: 10.5px;
+  color: var(--os-ink-3);
+}
+
+.explore__sublist {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--os-line);
+  margin-top: 2px;
+}
+
+.explore__subitem {
+  min-height: 28px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+/* Main Pane */
+.explore__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--os-white);
+}
+
+.explore__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.explore__state {
+  flex: 1;
+}
+
+.explore__state-pad {
+  padding: 16px;
+}
+
+.explore__progress {
+  width: 180px;
+}
+
+/* Details Table */
+.explore__table {
+  table-layout: fixed;
+}
+
+.explore__col-type {
+  width: 108px;
+}
+
+.explore__col-coords {
+  width: 126px;
+}
+
+.explore__tr {
+  cursor: pointer;
+}
+
+.explore__tr:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--os-blue-400);
+}
+
+.explore__tr.is-selected td {
+  background: var(--os-sky-100);
+  color: var(--os-blue-700);
+}
+
+.explore__tr.is-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--os-blue-500);
+}
+
+.explore__cell-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.explore__mini-thumb {
+  width: 34px;
+  height: 24px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-xs);
+  object-fit: cover;
+  background: var(--os-sky-50);
+  flex: none;
+}
+
+.explore__mini-thumb--empty {
+  display: grid;
+  place-items: center;
+  color: var(--os-ink-3);
+}
+
+.explore__place-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__col-addr {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Large Icons Grid */
+.explore__grid-wrap {
+  padding: 14px;
+}
+
+.explore__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 10px;
+}
+
+.explore__tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  text-align: left;
+  overflow: hidden;
+  transition: border-color var(--os-fast), background var(--os-fast);
+}
+
+.explore__tile:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.explore__tile.is-selected {
+  border-color: var(--os-blue-500);
+  background: var(--os-sky-100);
+  box-shadow: 0 0 0 1px var(--os-blue-500);
+}
+
+.explore__tile-media {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-bottom: 1px solid var(--os-line-soft);
+  background: var(--os-sky-50);
+  overflow: hidden;
+}
+
+.explore__tile-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.explore__tile-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--os-ink-3);
+}
+
+.explore__tile-meta {
+  display: grid;
+  gap: 4px;
+  padding: 8px 9px 10px;
+}
+
+.explore__tile-meta .os-badge {
+  justify-self: start;
+}
+
+.explore__tile-name {
+  font-size: var(--os-text-sm);
+  font-weight: 700;
+  color: var(--os-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__tile-addr {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Map Pane */
+.explore__map-pane {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  display: flex;
+}
+
+.explore__map-viewer {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Pagination */
+.explore__pager {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding: 4px 0 8px;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--os-line);
+  background: var(--os-sky-25);
 }
-.explore-carousel-arrow {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--tb-surface-soft);
-  border: 1px solid var(--tb-border);
-  color: var(--tb-ink);
-  font-size: 24px;
-  line-height: 1;
-  box-shadow: var(--tb-shadow-sm);
-  transition: background 150ms ease, transform 150ms ease;
+
+.explore__page-num {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+  min-width: 72px;
+  text-align: center;
 }
-.explore-carousel-arrow:hover { background: var(--tb-surface-soft); transform: scale(1.06); }
-.explore-carousel-current { display: grid; gap: 2px; text-align: center; min-width: 130px; }
-.explore-carousel-current strong { font-size: 15px; color: var(--tb-ink); }
-.explore-carousel-current small { font-size: 11.5px; color: var(--tb-ink); font-weight: 700; }
-.explore-recommend-action { justify-self: center; border-radius: 999px; padding: 10px 24px; }
-.explore-photo-credits { font-size: 12px; color: var(--tb-ink); margin: 6px 0 0; }
-.explore-photo-credits ul { padding-left: 18px; margin-top: 6px; }
-.explore-photo-credits a { text-decoration: underline; }
-@media (max-width: 740px) {
-  .explore-deck { height: 260px; }
-  .explore-photo-card { width: min(78%, 240px); top: 14px; }
-  .explore-photo-card:not([data-offset="0"]) { display: none; }
+
+/* Right Properties Inspector */
+.explore__inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--os-line);
+  background: var(--os-sky-25);
 }
-@media (prefers-reduced-motion: reduce) { .explore-photo-card { transition: none; } }
+
+.explore__inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-50);
+}
+
+.explore__inspector-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+  color: var(--os-ink-2);
+}
+
+.explore__close-btn {
+  padding: 0 5px;
+  min-height: 22px;
+}
+
+.explore__inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.explore__preview {
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  background: var(--os-sky-50);
+}
+
+.explore__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.explore__preview-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.explore__prop-header {
+  display: grid;
+  gap: 6px;
+}
+
+.explore__prop-header .os-badge {
+  justify-self: start;
+}
+
+.explore__prop-name {
+  font-size: var(--os-text-lg);
+  font-weight: 700;
+  color: var(--os-ink);
+  line-height: 1.3;
+}
+
+.explore__prop-group {
+  padding: 10px 12px;
+}
+
+.explore__dl {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+  font-size: var(--os-text-xs);
+}
+
+.explore__dl > div {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.explore__dl dt {
+  color: var(--os-ink-3);
+  font-weight: 600;
+}
+
+.explore__dl dd {
+  margin: 0;
+  color: var(--os-ink);
+  word-break: break-word;
+}
+
+.explore__desc {
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.explore__desc p {
+  font-size: var(--os-text-xs);
+  line-height: 1.65;
+  color: var(--os-ink-2);
+}
+
+.explore__prop-actions {
+  margin-top: auto;
+}
+
+.explore__inspector-empty {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 20px 10px 8px;
+  color: var(--os-ink-3);
+  font-size: var(--os-text-xs);
+}
+
+.explore__inspector-empty strong {
+  color: var(--os-ink-2);
+  font-size: var(--os-text-sm);
+}
+
+/* Status bar */
+.explore__statusbar {
+  flex-wrap: wrap;
+}
+
+.explore__status-sel {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--os-blue-700);
+  font-weight: 600;
+}
+
+.explore__status-credit {
+  margin-left: auto;
+}
+
+/* Responsive: tablet & mobile */
+@media (max-width: 1080px) {
+  .explore__workspace {
+    grid-template-columns: 200px minmax(0, 1fr) 256px;
+  }
+  .explore__col-coords {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .explore__drawer-toggle {
+    display: inline-flex;
+  }
+
+  .explore__workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .explore__sidebar {
+    display: none;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(260px, 82vw);
+    z-index: 20;
+    box-shadow: var(--os-shadow-pop);
+  }
+
+  .explore__sidebar.is-open {
+    display: flex;
+  }
+
+  .explore__inspector {
+    border-left: 0;
+    border-top: 1px solid var(--os-line-strong);
+    max-height: 42vh;
+  }
+
+  .explore__col-addr {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .explore__address {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .explore__search {
+    flex: 1 1 160px;
+  }
+
+  .explore__views span {
+    display: none;
+  }
+
+  .explore__status-credit {
+    display: none;
+  }
+}
 </style>

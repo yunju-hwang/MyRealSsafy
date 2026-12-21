@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import OsIcon from './os/OsIcon.vue'
 
 const props = defineProps({ preview: Boolean })
 const previewProfile = {
@@ -16,7 +17,7 @@ const form = ref({})
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
-const panel = ref('')
+const panel = ref('profile')
 const preferences = ref([])
 const preferencesLoaded = ref(false)
 const groups = {
@@ -31,6 +32,13 @@ const groups = {
 const priority = ['FOOD:음식', 'ACCOMMODATION:숙소', 'SIGHTSEEING:관광', 'EXPERIENCE:체험', 'REST:휴식', 'PHOTO:사진', 'SAVINGS:비용 절약']
 for (let rank = 1; rank <= 3; rank++) groups['PRIORITY_' + rank] = [rank + '순위', ...priority]
 const multi = ['TRAVEL_GOAL', 'PLACE']
+
+const sections = [
+  { id: 'profile', label: '프로필', icon: 'user' },
+  { id: 'preferences', label: '여행 취향', icon: 'sparkle' },
+  { id: 'password', label: '비밀번호', icon: 'lock' },
+  { id: 'withdraw', label: '회원 탈퇴', icon: 'trash' },
+]
 
 async function run(operation) {
   busy.value = true
@@ -114,53 +122,394 @@ function updateSecurity() {
 </script>
 
 <template>
-  <div class="console-account">
-  <section class="remaining-cover console-band">
-    <div><h1>마이페이지</h1><p>프로필과 여행 취향을 관리하세요.</p></div>
-    <div v-if="profile" class="remaining-profile-avatar"><img v-if="profile.profileImageUrl" :src="profile.profileImageUrl" alt="프로필 사진"><span v-else aria-hidden="true">{{ profile.nickname.slice(0, 1) }}</span></div>
-  </section>
-  <div v-if="preview" class="notice actions"><span>UI 미리보기 · 예시 프로필이며 변경 내용은 새로고침하면 초기화됩니다.</span><RouterLink class="secondary" to="/account">미리보기 닫기</RouterLink></div>
-  <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-  <p v-if="message" class="notice" role="status">{{ message }}</p>
-  <p v-if="busy" role="status">처리 중…</p>
-  <div class="split remaining-profile-main" v-if="profile">
-    <section class="panel stack console-pane">
-      <div class="remaining-between remaining-wrap"><h2>{{ profile.nickname }}</h2><span class="remaining-pill">{{ profile.emailVerified ? '이메일 인증 완료' : '이메일 미인증' }}</span></div>
-      <p>{{ profile.loginId }} · {{ profile.email }}</p>
-      <form class="stack" @submit.prevent="saveProfile">
-        <label class="field">닉네임<input v-model="form.nickname" required minlength="2" maxlength="30"></label>
-        <label class="field">프로필 이미지 URL<input v-model="form.profileImageUrl" type="url" maxlength="500"></label>
-        <div class="actions"><button class="primary" :disabled="busy">프로필 저장</button><button type="button" class="secondary" @click="form.profileImageUrl = ''">이미지 연결 해제</button></div>
-      </form>
-    </section>
-    <section class="panel stack console-pane">
-      <h2>계정 관리</h2>
-      <div class="actions">
-        <button class="secondary" :aria-pressed="panel === 'preferences'" :disabled="busy" @click="open('preferences')">여행 취향</button>
-        <button class="secondary" :aria-pressed="panel === 'password'" :disabled="busy" @click="open('password')">비밀번호 변경</button>
-        <button class="secondary" :disabled="busy || preview" @click="run(() => auth.logout())">로그아웃</button>
-      </div>
-      <div class="console-account-danger"><button class="secondary" :aria-pressed="panel === 'withdraw'" :disabled="busy" @click="open('withdraw')">회원 탈퇴</button></div>
-      <form v-if="panel === 'preferences' && preferencesLoaded" class="stack" @submit.prevent="savePreferences">
-        <fieldset v-for="([label, ...options], type) in groups" :key="type" :disabled="busy">
-          <legend>{{ label }}</legend>
-          <div v-if="multi.includes(type)" class="actions">
-            <label v-for="option in options" :key="option"><input type="checkbox" :checked="preferences.some(item => item.type === type && item.value === option.split(':')[0])" @change="select(type, option.split(':')[0], $event.target.checked)"> {{ option.split(':')[1] }}</label>
+  <div class="os-app cp-app">
+    <div v-if="preview" class="os-toolbar cp-preview-bar" role="status">
+      <OsIcon name="info" :size="15"/>
+      <span class="cp-preview-text">UI 미리보기 · 예시 프로필이며 변경 내용은 새로고침하면 초기화됩니다.</span>
+      <span class="os-toolbar__spacer"/>
+      <RouterLink class="os-btn os-btn--sm" to="/account">미리보기 닫기</RouterLink>
+    </div>
+
+    <div v-if="profile" class="os-split cp-split">
+      <aside class="os-sidebar cp-sidebar" aria-label="제어판 항목">
+        <div class="os-panel cp-user-card">
+          <div class="cp-avatar">
+            <img v-if="profile.profileImageUrl" :src="profile.profileImageUrl" alt="프로필 사진">
+            <span v-else aria-hidden="true">{{ profile.nickname.slice(0, 1) }}</span>
           </div>
-          <label v-else class="field"><select :aria-label="label" :value="preferences.find(item => item.type === type)?.value || ''" @change="select(type, $event.target.value, true)"><option value="">선택 안 함</option><option v-for="option in options" :key="option" :value="option.split(':')[0]">{{ option.split(':')[1] }}</option></select></label>
-        </fieldset>
-        <button class="primary" :disabled="busy">여행 취향 저장</button>
-      </form>
-      <form v-if="['password', 'withdraw'].includes(panel)" class="stack" @submit.prevent="updateSecurity">
-        <label class="field">현재 비밀번호<input v-model="form.currentPassword" required type="password" maxlength="72" autocomplete="current-password"></label>
-        <template v-if="panel === 'password'">
-          <label class="field">새 비밀번호<input v-model="form.newPassword" required minlength="8" maxlength="72" type="password" autocomplete="new-password"></label>
-          <label class="field">새 비밀번호 확인<input v-model="form.passwordConfirm" required type="password" maxlength="72" autocomplete="new-password"></label>
-        </template>
-        <button class="primary" :disabled="busy || preview">{{ panel === 'password' ? '비밀번호 변경' : '탈퇴 확인' }}</button>
-      </form>
-    </section>
-  </div>
-  <button v-else-if="error" class="secondary" :disabled="busy" @click="run(async () => showProfile(await auth.request('/members/me')))">다시 시도</button>
+          <div class="cp-user-meta">
+            <strong class="cp-user-name">{{ profile.nickname }}</strong>
+            <span class="os-meta os-mono cp-user-id">{{ profile.loginId }}</span>
+            <span class="os-meta cp-user-email">{{ profile.email }}</span>
+          </div>
+        </div>
+
+        <p class="os-sidebar__title">제어판 카테고리</p>
+        <ul class="os-nav" role="tablist" aria-label="계정 설정 카테고리">
+          <li v-for="item in sections" :key="item.id">
+            <button
+              type="button"
+              role="tab"
+              class="os-nav__item"
+              :class="{ 'is-active': panel === item.id, 'cp-nav-danger': item.id === 'withdraw' }"
+              :aria-selected="panel === item.id"
+              :disabled="busy"
+              @click="open(item.id)"
+            >
+              <OsIcon :name="item.icon" :size="15"/>
+              <span>{{ item.label }}</span>
+            </button>
+          </li>
+        </ul>
+
+        <div class="cp-sidebar-foot">
+          <button
+            type="button"
+            class="os-btn os-btn--block"
+            :disabled="busy || preview"
+            @click="run(() => auth.logout())"
+          >
+            <OsIcon name="power" :size="14"/>
+            <span>로그아웃</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="os-content cp-content" aria-label="설정 시트">
+        <div class="cp-feedback">
+          <p v-if="error" class="os-alert" role="alert">{{ error }}</p>
+          <p v-if="message" class="os-alert os-alert--ok" role="status">{{ message }}</p>
+          <p v-if="busy" class="os-alert os-alert--info" role="status">처리 중…</p>
+        </div>
+
+        <!-- 프로필 -->
+        <div v-if="panel === 'profile'" class="cp-sheet">
+          <fieldset class="os-group">
+            <legend>계정 등록 정보</legend>
+            <dl class="cp-props">
+              <div>
+                <dt>아이디</dt>
+                <dd class="os-mono">{{ profile.loginId }}</dd>
+              </div>
+              <div>
+                <dt>이메일</dt>
+                <dd class="cp-email-row">
+                  <span class="os-mono">{{ profile.email }}</span>
+                  <span class="os-badge" :class="profile.emailVerified ? 'os-badge--green' : 'os-badge--sun'">
+                    {{ profile.emailVerified ? '이메일 인증 완료' : '이메일 미인증' }}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </fieldset>
+
+          <fieldset class="os-group">
+            <legend>프로필 설정</legend>
+            <form class="cp-form" @submit.prevent="saveProfile">
+              <label class="os-field">
+                <span>닉네임</span>
+                <input v-model="form.nickname" class="os-input" required minlength="2" maxlength="30">
+              </label>
+              <label class="os-field">
+                <span>프로필 이미지 URL</span>
+                <input v-model="form.profileImageUrl" class="os-input" type="url" maxlength="500" placeholder="https://...">
+              </label>
+              <div class="cp-actions">
+                <button class="os-btn os-btn--primary" :disabled="busy">프로필 저장</button>
+                <button type="button" class="os-btn" :disabled="busy" @click="form.profileImageUrl = ''">이미지 연결 해제</button>
+              </div>
+            </form>
+          </fieldset>
+        </div>
+
+        <!-- 여행 취향 -->
+        <div v-else-if="panel === 'preferences'" class="cp-sheet">
+          <p v-if="!preferencesLoaded && !error" class="os-meta" role="status">여행 취향 정보를 불러오는 중…</p>
+          <form v-else-if="preferencesLoaded" class="cp-form" @submit.prevent="savePreferences">
+            <fieldset v-for="([label, ...options], type) in groups" :key="type" class="os-group" :disabled="busy">
+              <legend>{{ label }}</legend>
+              <div v-if="multi.includes(type)" class="cp-chip-grid">
+                <label
+                  v-for="option in options"
+                  :key="option"
+                  class="os-chip cp-check-chip"
+                  :class="{ 'is-active': preferences.some(item => item.type === type && item.value === option.split(':')[0]) }"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="preferences.some(item => item.type === type && item.value === option.split(':')[0])"
+                    @change="select(type, option.split(':')[0], $event.target.checked)"
+                  >
+                  <span>{{ option.split(':')[1] }}</span>
+                </label>
+              </div>
+              <label v-else class="os-field">
+                <select
+                  class="os-select"
+                  :aria-label="label"
+                  :value="preferences.find(item => item.type === type)?.value || ''"
+                  @change="select(type, $event.target.value, true)"
+                >
+                  <option value="">선택 안 함</option>
+                  <option v-for="option in options" :key="option" :value="option.split(':')[0]">
+                    {{ option.split(':')[1] }}
+                  </option>
+                </select>
+              </label>
+            </fieldset>
+            <div class="cp-actions">
+              <button class="os-btn os-btn--primary" :disabled="busy">여행 취향 저장</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 비밀번호 변경 -->
+        <div v-else-if="panel === 'password'" class="cp-sheet">
+          <fieldset class="os-group">
+            <legend>비밀번호 변경</legend>
+            <form class="cp-form" @submit.prevent="updateSecurity">
+              <label class="os-field">
+                <span>현재 비밀번호</span>
+                <input v-model="form.currentPassword" class="os-input" required type="password" maxlength="72" autocomplete="current-password">
+              </label>
+              <label class="os-field">
+                <span>새 비밀번호</span>
+                <input v-model="form.newPassword" class="os-input" required minlength="8" maxlength="72" type="password" autocomplete="new-password">
+              </label>
+              <label class="os-field">
+                <span>새 비밀번호 확인</span>
+                <input v-model="form.passwordConfirm" class="os-input" required type="password" maxlength="72" autocomplete="new-password">
+              </label>
+              <div class="cp-actions">
+                <button class="os-btn os-btn--primary" :disabled="busy || preview">비밀번호 변경</button>
+              </div>
+            </form>
+          </fieldset>
+        </div>
+
+        <!-- 회원 탈퇴 -->
+        <div v-else-if="panel === 'withdraw'" class="cp-sheet">
+          <fieldset class="os-group cp-danger-group">
+            <legend>회원 탈퇴</legend>
+            <div class="cp-form">
+              <p class="os-alert">
+                계정을 삭제하면 로그인 정보와 저장된 취향 설정이 즉시 제거되며 되돌릴 수 없습니다.
+              </p>
+              <form class="cp-form" @submit.prevent="updateSecurity">
+                <label class="os-field">
+                  <span>현재 비밀번호 확인</span>
+                  <input v-model="form.currentPassword" class="os-input" required type="password" maxlength="72" autocomplete="current-password">
+                </label>
+                <div class="cp-actions">
+                  <button class="os-btn os-btn--danger" :disabled="busy || preview">탈퇴 확인</button>
+                </div>
+              </form>
+            </div>
+          </fieldset>
+        </div>
+      </section>
+    </div>
+
+    <div v-else class="os-content cp-load-state">
+      <p v-if="error" class="os-alert" role="alert">{{ error }}</p>
+      <p v-else-if="busy" class="os-meta" role="status">계정 정보를 불러오는 중…</p>
+      <div v-if="error" class="cp-actions">
+        <button class="os-btn" :disabled="busy" @click="run(async () => showProfile(await auth.request('/members/me')))">
+          다시 시도
+        </button>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.cp-preview-bar {
+  background: var(--os-sun-soft);
+  border-bottom-color: #f1d79a;
+  color: #6b4500;
+  font-size: var(--os-text-sm);
+}
+
+.cp-preview-text {
+  font-weight: 600;
+}
+
+.cp-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-user-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+
+.cp-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--os-line-strong);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-100);
+  color: var(--os-blue-700);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: var(--os-text-lg);
+  overflow: hidden;
+}
+
+.cp-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cp-user-meta {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.cp-user-name,
+.cp-user-id,
+.cp-user-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-user-name {
+  font-size: var(--os-text-sm);
+}
+
+.cp-user-email {
+  font-size: var(--os-text-xs);
+}
+
+.cp-nav-danger {
+  color: var(--os-coral);
+}
+
+.cp-sidebar-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--os-line);
+}
+
+.cp-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cp-feedback {
+  display: grid;
+  gap: 8px;
+}
+
+.cp-feedback:empty {
+  display: none;
+}
+
+.cp-sheet {
+  display: grid;
+  gap: 14px;
+  max-width: 620px;
+}
+
+.cp-props {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.cp-props > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: var(--os-text-sm);
+}
+
+.cp-props dt {
+  color: var(--os-ink-3);
+  font-weight: 600;
+}
+
+.cp-props dd {
+  margin: 0;
+}
+
+.cp-email-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-form {
+  display: grid;
+  gap: 12px;
+}
+
+.cp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cp-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cp-check-chip {
+  cursor: pointer;
+}
+
+.cp-check-chip input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--os-blue-500);
+}
+
+.cp-danger-group {
+  border-color: #f2b9b9;
+}
+
+.cp-danger-group > legend {
+  color: #a83333;
+}
+
+.cp-load-state {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .cp-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .cp-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--os-line);
+  }
+
+  .cp-sidebar-foot {
+    margin-top: 0;
+  }
+
+  .cp-props > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+</style>

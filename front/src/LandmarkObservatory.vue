@@ -1,24 +1,28 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import OsIcon from '@/os/OsIcon.vue'
 import LandmarkPlanet from './LandmarkPlanet.vue'
 import CollectionFigurine from './CollectionFigurine.vue'
 import { collectionCatalog, REGION_LANDMARK_MAP, collectionSlot, collectionVisitPoints, landmarkLayoutKey } from './collectionGeography'
 import { readLocal, writeLocal } from './planner/storage'
 import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
-import './observatory.css'
 
 defineProps({ fromCollection: Boolean })
 const route = useRoute()
 const demo = ref(route.query.demo === '1')
+
 const earlierItems = [...existingLandmarks, ...collectionCatalog]
 const landmarks = Object.entries(REGION_LANDMARK_MAP).map(([region, item]) => ({
-  ...earlierItems.find(entry => entry.id === item.id), ...item, region,
+  ...earlierItems.find(entry => entry.id === item.id),
+  ...item,
+  region,
   ...(collectionVisitPoints[item.id] && { visit: collectionVisitPoints[item.id] }),
 }))
 const legacyNames = new Map(earlierItems.map(item => [item.id, item.name]))
 const matches = (name, item) => name === item.name || name === legacyNames.get(item.id)
 const reservedSlots = new Set(landmarks.map(collectionSlot))
+const regionGroups = ['전체', '수도권', '강원·충청', '전라·제주', '경상·독도']
 
 const demoLayoutKey = 'tripbit.observatory.demo-layout.v1'
 const stored = readLocal(landmarkLayoutKey, {}) || {}
@@ -35,428 +39,65 @@ const displayed = computed(() => new Set(inventory.value
   .filter(item => Object.values(cells.value).some(name => matches(name, item))).map(item => item.id)))
 
 const selectedRegion = ref('')
+const selectedGroup = ref('전체')
+const activeId = ref('')
 const landmarkList = ref(null)
+const mapPanel = ref(null)
 const notice = ref('')
 const placementEffect = ref(null)
-let spreadTick = 0
-let spreadTimer = null
-
-/* ==========================================================================
-   3D Rotating Twin-Hemisphere Celestial Globe Mode vs Split Side-by-Side Mode
-   ========================================================================== */
-const viewMode = ref('disc')
-const globeAngle = ref(0)
-const isGlobeDragging = ref(false)
-const globeCos = computed(() => Math.cos((globeAngle.value * Math.PI) / 180))
-const isBackFace = computed(() => globeCos.value < 0)
-const displayAngle = computed(() => Math.round(((globeAngle.value % 360) + 360) % 360))
-
-const discRotorStyle = computed(() => (
-  viewMode.value === 'disc'
-    ? { transform: `rotateY(${globeAngle.value.toFixed(2)}deg)` }
-    : {}
-))
-let globePointerId = null
-let globeStartX = 0
-let globeStartY = 0
-let globeStartAngle = 0
-let globeOriginFace = 0
-let globeLastX = 0
-let globeLastTime = 0
-let globeAxisLocked = ''
-let globeVelocity = 0
-let globeRaf = 0
-let inputRaf = 0
-let pendingAngle = null
-let wheelSettleTimer = null
-let wheelOriginFace = null
-
-function flushGlobeInput() {
-  if (inputRaf) cancelAnimationFrame(inputRaf)
-  inputRaf = 0
-  if (pendingAngle === null) return
-  globeAngle.value = pendingAngle
-  pendingAngle = null
-}
-
-function queueGlobeAngle(angle) {
-  pendingAngle = angle
-  if (!inputRaf) inputRaf = requestAnimationFrame(flushGlobeInput)
-}
-
-function stopGlobeMotion() {
-  flushGlobeInput()
-  if (globeRaf) {
-    cancelAnimationFrame(globeRaf)
-    globeRaf = 0
-  }
-  if (wheelSettleTimer) {
-    clearTimeout(wheelSettleTimer)
-    wheelSettleTimer = null
-  }
-  globeVelocity = 0
-}
-
-function animateGlobeTo(targetAngle, duration = 360) {
-  stopGlobeMotion()
-  const from = globeAngle.value
-  const delta = targetAngle - from
-  if (Math.abs(delta) < 0.2) {
-    globeAngle.value = targetAngle
-    return
-  }
-  const start = performance.now()
-  const step = now => {
-    const t = Math.min(1, (now - start) / duration)
-    const eased = 1 - (1 - t) ** 4
-    globeAngle.value = from + delta * eased
-    if (t < 1) globeRaf = requestAnimationFrame(step)
-    else globeRaf = 0
-  }
-  globeRaf = requestAnimationFrame(step)
-}
-
-function lockToVisibleFace() {
-  const nearest = Math.round(globeAngle.value / 180) * 180
-  settleGlobeAt(nearest)
-}
-
-function settleGlobeAt(angle) {
-  const distance = Math.abs(angle - globeAngle.value)
-  animateGlobeTo(angle, 145 + Math.min(distance, 150) * 1.05)
-}
-
-function finishGlobeRelease() {
-  flushGlobeInput()
-  const turned = globeAngle.value - globeOriginFace
-  const recentVelocity = performance.now() - globeLastTime < 85 ? globeVelocity : 0
-  const speed = Math.abs(recentVelocity)
-  if (Math.abs(turned) >= 28 || (Math.abs(turned) >= 12 && speed >= 0.55)) {
-    const dir = turned !== 0 ? Math.sign(turned) : Math.sign(recentVelocity || 1)
-    settleGlobeAt(globeOriginFace + dir * 180)
-    return
-  }
-  settleGlobeAt(globeOriginFace)
-}
-
-function rotateToFace(face) {
-  const wantBack = face === 'back'
-  const targetMod = wantBack ? 180 : 0
-  const currentMod = ((globeAngle.value % 360) + 360) % 360
-  let diff = targetMod - currentMod
-  if (diff > 180) diff -= 360
-  if (diff < -180) diff += 360
-  if (Math.abs(diff) < 1) return
-  animateGlobeTo(globeAngle.value + diff, 170 + Math.abs(diff) * 1.15)
-}
-
-function onScrubAngle(e) {
-  stopGlobeMotion()
-  const baseTurns = Math.floor(globeAngle.value / 360) * 360
-  globeAngle.value = baseTurns + Number(e.target.value)
-}
-
-function onScrubRelease() {
-  // Softly settle onto Map (0°/360°) or List (180°) when released near a face
-  const mod = ((globeAngle.value % 180) + 180) % 180
-  if (mod <= 68 || mod >= 112) {
-    lockToVisibleFace()
-  }
-}
-
-function detachDiscWindowListeners() {
-  window.removeEventListener('pointermove', onDiscPointerMove)
-  window.removeEventListener('pointerup', onDiscPointerUp)
-  window.removeEventListener('pointercancel', onDiscPointerUp)
-}
-
-function toggleSplitView() {
-  stopGlobeMotion()
-  detachDiscWindowListeners()
-  viewMode.value = viewMode.value === 'split' ? 'disc' : 'split'
-  isGlobeDragging.value = false
-  globePointerId = null
-}
-
-function onDiscPointerDown(e) {
-  if (viewMode.value !== 'disc' || e.button !== 0) return
-  if (e.target.closest('.hub-view-controls, .hub-globe-scrubber, .hub-collection-buttons button, .hub-show-all')) return
-  stopGlobeMotion()
-  detachDiscWindowListeners()
-  globePointerId = e.pointerId
-  globeStartX = e.clientX
-  globeStartY = e.clientY
-  globeStartAngle = globeAngle.value
-  globeOriginFace = Math.round(globeAngle.value / 180) * 180
-  globeLastX = e.clientX
-  globeLastTime = performance.now()
-  globeAxisLocked = ''
-  isGlobeDragging.value = false
-  globeVelocity = 0
-  window.addEventListener('pointermove', onDiscPointerMove)
-  window.addEventListener('pointerup', onDiscPointerUp)
-  window.addEventListener('pointercancel', onDiscPointerUp)
-}
-
-function onDiscPointerMove(e) {
-  if (viewMode.value !== 'disc' || globePointerId !== e.pointerId) return
-  const totalDx = e.clientX - globeStartX
-  const totalDy = e.clientY - globeStartY
-  if (!globeAxisLocked) {
-    if (Math.hypot(totalDx, totalDy) < 7) return
-    if (Math.abs(totalDx) >= Math.abs(totalDy) * 0.95) {
-      globeAxisLocked = 'x'
-      isGlobeDragging.value = true
-      pointerDown = false
-      isDragging.value = false
-      globeLastX = e.clientX
-      globeLastTime = performance.now()
-    } else {
-      globeAxisLocked = 'y'
-      globePointerId = null
-      detachDiscWindowListeners()
-      return
-    }
-  }
-  const now = performance.now()
-  const dt = Math.max(8, now - globeLastTime)
-  const stepDx = e.clientX - globeLastX
-  globeLastX = e.clientX
-  globeLastTime = now
-
-  const stepDeg = stepDx * .42
-  const minAngle = globeOriginFace - 180
-  const maxAngle = globeOriginFace + 180
-  const clamped = Math.max(minAngle, Math.min(maxAngle, globeStartAngle + totalDx * .42))
-  queueGlobeAngle(clamped)
-  const instantVel = (stepDeg / dt) * 16
-  globeVelocity = globeVelocity * .6 + Math.max(-5, Math.min(5, instantVel)) * .4
-}
-
-function onDiscPointerUp(e) {
-  if (globePointerId !== e.pointerId) return
-  globePointerId = null
-  detachDiscWindowListeners()
-  if (!isGlobeDragging.value) {
-    return
-  }
-  isGlobeDragging.value = false
-  finishGlobeRelease()
-  suppressClick = true
-  setTimeout(() => { suppressClick = false }, 50)
-}
-
-function onDiscWheel(e) {
-  if (viewMode.value !== 'disc' || e.ctrlKey) return
-  const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0)
-  if (Math.abs(horiz) < 3) return
-  e.preventDefault()
-
-  if (wheelSettleTimer) clearTimeout(wheelSettleTimer)
-  else {
-    stopGlobeMotion()
-    wheelOriginFace = Math.round(globeAngle.value / 180) * 180
-  }
-
-  const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 320 : 1
-  const minAngle = wheelOriginFace - 180
-  const maxAngle = wheelOriginFace + 180
-  const next = Math.max(minAngle, Math.min(maxAngle, (pendingAngle ?? globeAngle.value) - horiz * units * .24))
-  queueGlobeAngle(next)
-  wheelSettleTimer = setTimeout(() => {
-    wheelSettleTimer = null
-    flushGlobeInput()
-    const turned = globeAngle.value - wheelOriginFace
-    const origin = wheelOriginFace
-    wheelOriginFace = null
-    if (Math.abs(turned) >= 24) settleGlobeAt(origin + Math.sign(turned) * 180)
-    else settleGlobeAt(origin)
-  }, 75)
-}
-const mapPanel = ref(null)
 const locatingId = ref('')
 const visitResults = ref({})
+let spreadTick = 0
+let spreadTimer = null
 let requestId = 0
 let noticeTimer = null
 
 const visible = computed(() => {
-  const list = landmarks.filter(item => !selectedRegion.value || item.region === selectedRegion.value)
+  const list = landmarks.filter(item => {
+    if (selectedRegion.value) return item.region === selectedRegion.value
+    if (selectedGroup.value !== '전체') return item.group === selectedGroup.value
+    return true
+  })
   return [...list].sort((a, b) => {
     const rank = item => (displayed.value.has(item.id) ? 0 : owned.value.has(item.id) ? 1 : 2)
     return rank(a) - rank(b)
   })
 })
 
-/* ==========================================================================
-   Vertical Elliptical Orbital Drag Carousel State
-   ========================================================================== */
-const orbitPos = ref(0)
-const isDragging = ref(false)
-let pointerDown = false
-let dragStartX = 0
-let dragStartY = 0
-let dragStartPos = 0
-let lastPointerY = 0
-let lastPointerTime = 0
-let dragVelocity = 0
-let suppressClick = false
-let wheelAccum = 0
-
-function normalizeIndex(val, len) {
-  if (!len) return 0
-  if (len >= 5) return ((val % len) + len) % len
-  return Math.max(0, Math.min(len - 1, val))
-}
-
-const activeIndex = computed(() => {
-  const len = visible.value.length
-  if (!len) return 0
-  return Math.round(normalizeIndex(orbitPos.value, len)) % len
+const activeItem = computed(() => {
+  if (!visible.value.length) return null
+  return visible.value.find(item => item.id === activeId.value) ?? visible.value[0]
 })
 
-const activeItem = computed(() => visible.value[activeIndex.value] || null)
-
-watch(selectedRegion, () => {
-  orbitPos.value = 0
+watch(() => route.query.tab, () => {
+  selectedRegion.value = ''
+  selectedGroup.value = '전체'
 })
-
-watch(() => visible.value.length, len => {
-  if (!len) orbitPos.value = 0
-  else if (len < 5 && orbitPos.value > len - 1) orbitPos.value = len - 1
-})
-
-function shortestDelta(index) {
-  const len = visible.value.length
-  if (!len) return 0
-  let d = index - orbitPos.value
-  if (len >= 5) {
-    d = ((d % len) + len) % len
-    if (d > len / 2) d -= len
-  }
-  return d
-}
-
-function stepOrbit(delta) {
-  const len = visible.value.length
-  if (len <= 1) return
-  const target = Math.round(orbitPos.value) + delta
-  orbitPos.value = len >= 5 ? target : Math.max(0, Math.min(len - 1, target))
-}
-
-function focusIndex(index) {
-  const len = visible.value.length
-  if (!len) return
-  const d = shortestDelta(index)
-  orbitPos.value = orbitPos.value + d
-}
-
-function onOrbitPointerDown(e) {
-  if (e.button !== 0 || e.target.closest('.orbit-demo-trigger, a')) return
-  if (visible.value.length <= 1) return
-  pointerDown = true
-  isDragging.value = false
-  suppressClick = false
-  dragStartX = e.clientX
-  dragStartY = e.clientY
-  lastPointerY = e.clientY
-  lastPointerTime = performance.now()
-  dragStartPos = orbitPos.value
-  dragVelocity = 0
-}
-
-function onOrbitPointerMove(e) {
-  if (!pointerDown || isGlobeDragging.value) return
-  const dx = e.clientX - dragStartX
-  const dy = e.clientY - dragStartY
-  if (!isDragging.value) {
-    if (viewMode.value === 'disc' && Math.abs(dx) >= 6 && Math.abs(dx) >= Math.abs(dy) * 0.85) {
-      pointerDown = false
-      return
-    }
-    if (Math.abs(dy) <= 10 || (viewMode.value === 'disc' && Math.abs(dy) < Math.abs(dx) * 1.25)) return
-    isDragging.value = true
-    suppressClick = true
-    e.currentTarget?.setPointerCapture?.(e.pointerId)
-  }
-  const now = performance.now()
-  const dt = Math.max(8, now - lastPointerTime)
-  dragVelocity = (lastPointerY - e.clientY) / dt
-  lastPointerY = e.clientY
-  lastPointerTime = now
-
-  const len = visible.value.length
-  const next = dragStartPos - dy / 82
-  orbitPos.value = len >= 5 ? next : Math.max(-0.35, Math.min(len - 0.65, next))
-}
-
-function onOrbitPointerUp(e) {
-  if (!pointerDown) return
-  pointerDown = false
-  if (!isDragging.value) return
-  isDragging.value = false
-  e.currentTarget?.releasePointerCapture?.(e.pointerId)
-  const len = visible.value.length
-  const momentum = Math.max(-2, Math.min(2, dragVelocity * 1.5))
-  const snapped = Math.round(orbitPos.value + momentum)
-  orbitPos.value = len >= 5 ? snapped : Math.max(0, Math.min(len - 1, snapped))
-  if (suppressClick) {
-    setTimeout(() => { suppressClick = false }, 40)
-  }
-}
-
-function onOrbitWheel(e) {
-  if (visible.value.length <= 1 || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
-  e.preventDefault()
-  wheelAccum += e.deltaY
-  if (Math.abs(wheelAccum) >= 34) {
-    stepOrbit(wheelAccum > 0 ? 1 : -1)
-    wheelAccum = 0
-  }
-}
-
-function onOrbitKeydown(e) {
-  if (e.key === 'ArrowDown') { e.preventDefault(); stepOrbit(1) }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); stepOrbit(-1) }
-}
-
-// Clean vertical stack with subtle elliptical depth scaling matching reference
-function cardOrbitStyle(index) {
-  const d = shortestDelta(index)
-  const abs = Math.abs(d)
-  const theta = d * 0.42
-  const y = Math.sin(theta)
-  const x = (1 - Math.cos(theta)) * -10
-  const scale = abs < 0.45 ? 1.09 : Math.max(0.91, 0.96 - (abs - 1) * 0.025)
-  const opacity = abs > 2.35 ? 0 : abs < 0.45 ? 1 : Math.max(0.72, 0.94 - (abs - 1) * 0.14)
-  const zIndex = 24 - Math.round(abs * 6)
-  return {
-    transform: `translate3d(${x.toFixed(1)}px, calc(var(--orbit-radius, 212px) * ${y.toFixed(4)}), 0) scale(${scale.toFixed(3)})`,
-    opacity: opacity.toFixed(3),
-    zIndex,
-    pointerEvents: abs > 2.15 ? 'none' : 'auto',
-  }
-}
 
 function showNotice(text) {
   notice.value = text
   if (noticeTimer) clearTimeout(noticeTimer)
-  noticeTimer = setTimeout(() => { notice.value = '' }, 3000)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 3200)
 }
 
-watch(() => route.query.tab, () => { selectedRegion.value = '' })
+function selectGroup(group) {
+  selectedGroup.value = group
+  selectedRegion.value = ''
+  activeId.value = visible.value[0]?.id ?? ''
+}
 
 function handleRegionClick(region) {
-  if (suppressClick) return
   selectedRegion.value = region
-  if (viewMode.value === 'disc') {
-    rotateToFace('back')
-  } else if (window.matchMedia?.('(max-width: 700px)').matches) {
-    nextTick(() => landmarkList.value?.scrollIntoView({ block: 'nearest' }))
+  const item = landmarks.find(entry => entry.region === region)
+  if (item) activeId.value = item.id
+  if (window.matchMedia?.('(max-width: 820px)').matches) {
+    nextTick(() => landmarkList.value?.scrollIntoView?.({ block: 'nearest' }))
   }
 }
 
 async function showAllLandmarks() {
   selectedRegion.value = ''
+  selectedGroup.value = '전체'
   await nextTick()
   landmarkList.value?.focus({ preventScroll: true })
 }
@@ -487,8 +128,8 @@ function persistPlacement(item, placing) {
   if (demo.value) demoCells.value = next
   else realCells.value = next
   if (placing) {
-    if (window.matchMedia?.('(max-width: 700px)').matches) {
-      mapPanel.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    if (window.matchMedia?.('(max-width: 820px)').matches) {
+      mapPanel.value?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
     }
     placementEffect.value = { id: item.id, tick: ++spreadTick }
   }
@@ -498,25 +139,19 @@ function persistPlacement(item, placing) {
 function triggerCollectSpread(item) {
   if (spreadTimer) clearTimeout(spreadTimer)
   placementEffect.value = { id: item.id, tick: ++spreadTick }
-  if (viewMode.value === 'disc' && isBackFace.value) {
-    rotateToFace('front')
-    spreadTimer = setTimeout(() => {
-      placementEffect.value = { id: item.id, tick: ++spreadTick }
-    }, 230)
-  }
 }
 
-function toggleDisplay(item, index) {
-  if (suppressClick) return
+function toggleDisplay(item) {
+  activeId.value = item.id
   if (!owned.value.has(item.id)) return
   const placing = !displayed.value.has(item.id)
   if (persistPlacement(item, placing)) {
     showNotice(placing ? item.label + ' 지도에 표시됨' : item.label + ' 지도에서 숨김')
-    if (typeof index === 'number') {
-      const nextIdx = visible.value.findIndex(entry => entry.id === item.id)
-      if (nextIdx >= 0) focusIndex(nextIdx)
-    }
   }
+}
+
+function selectLocked(item) {
+  activeId.value = item.id
 }
 
 function unlockDemo(item) {
@@ -527,11 +162,10 @@ function unlockDemo(item) {
     return
   }
   demoOwned.value = updated
+  activeId.value = item.id
   if (persistPlacement(item, true)) {
     triggerCollectSpread(item)
     showNotice(item.label + ' 탐험 기록 완료')
-    const nextIdx = visible.value.findIndex(entry => entry.id === item.id)
-    if (nextIdx >= 0) orbitPos.value = nextIdx
   }
 }
 
@@ -556,10 +190,9 @@ function locate(item) {
       return
     }
     priorRewards.value.add(item.id)
+    activeId.value = item.id
     if (persistPlacement(item, true)) triggerCollectSpread(item)
-    const unlockedIndex = visible.value.findIndex(entry => entry.id === item.id)
-    if (unlockedIndex >= 0) focusIndex(unlockedIndex)
-    showNotice(item.name + ' 수집 완료 · 지도에 색칠됐어요.')
+    showNotice(item.name + ' 수집 완료 · 지도에 배치됐어요.')
   }, error => {
     if (token !== requestId) return
     locatingId.value = ''
@@ -567,19 +200,13 @@ function locate(item) {
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
 }
 
-function openVisit(index) {
-  if (suppressClick) return
-  focusIndex(index)
-}
-
 function switchVisitMode() {
-  const selectedId = activeItem.value?.id
+  const currentId = activeItem.value?.id
   requestId++
   locatingId.value = ''
   visitResults.value = {}
   demo.value = !demo.value
-  const index = visible.value.findIndex(item => item.id === selectedId)
-  if (index >= 0) focusIndex(index)
+  if (currentId) activeId.value = currentId
   showNotice(demo.value ? '체험 모드 · 실제 방문 기록과 별도로 저장돼요.' : '실제 방문 수집으로 돌아왔어요.')
 }
 
@@ -588,6 +215,7 @@ onMounted(() => {
     const pendingId = sessionStorage.getItem('tripbit.pendingSpread')
     if (pendingId && displayed.value.has(pendingId)) {
       sessionStorage.removeItem('tripbit.pendingSpread')
+      activeId.value = pendingId
       spreadTimer = setTimeout(() => {
         placementEffect.value = { id: pendingId, tick: ++spreadTick }
       }, 160)
@@ -597,109 +225,67 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   requestId++
-  stopGlobeMotion()
-  detachDiscWindowListeners()
   if (noticeTimer) clearTimeout(noticeTimer)
   if (spreadTimer) clearTimeout(spreadTimer)
 })
 </script>
 
 <template>
-  <div class="landmark-hub" :class="viewMode === 'disc' ? 'is-disc-mode' : 'is-split-mode'">
-    <svg class="hub-nebula" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <defs>
-        <filter id="hub-paper-grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency=".58" numOctaves="3" seed="12" result="grain"/>
-          <feColorMatrix in="grain" type="saturate" values="0" result="fibers"/>
-          <feComponentTransfer in="fibers" result="soft-fibers">
-            <feFuncA type="linear" slope=".24"/>
-          </feComponentTransfer>
-          <feComposite in="soft-fibers" in2="SourceAlpha" operator="in" result="surface"/>
-          <feBlend in="SourceGraphic" in2="surface" mode="soft-light" result="textured"/>
-          <feComposite in="textured" in2="SourceAlpha" operator="in"/>
-        </filter>
-        <path id="hub-nebula-path" d="M-140 745C130 675 253 595 421 473S743 393 887 270 1100 120 1335 79"/>
-        <linearGradient id="hub-nebula-color" gradientUnits="userSpaceOnUse" x1="0" y1="680" x2="1200" y2="100">
-          <stop stop-color="#d4e7ff"/>
-          <stop offset=".42" stop-color="#e8f2ff"/>
-          <stop offset=".75" stop-color="#dcebff"/>
-          <stop offset="1" stop-color="#eef6ff"/>
-        </linearGradient>
-        <filter id="hub-nebula-soft" filterUnits="userSpaceOnUse" x="-200" y="-220" width="1600" height="1200">
-          <feGaussianBlur stdDeviation="45"/>
-        </filter>
-      </defs>
-      <use href="#hub-nebula-path" fill="none" stroke="url(#hub-nebula-color)" stroke-width="190" opacity=".55" filter="url(#hub-nebula-soft)"/>
-    </svg>
+  <div class="os-app landmark-hub">
+    <!-- Top App Toolbar -->
+    <div class="os-toolbar" role="toolbar" aria-label="여행 지도 도구">
+      <RouterLink
+        v-if="fromCollection"
+        class="os-btn os-btn--sm hub-collection-return"
+        to="/collection"
+      >
+        <OsIcon name="back" :size="14" />
+        보관함
+      </RouterLink>
 
-    <!-- View Mode Controls: 3D Hemisphere Rotation Shortcuts + Simultaneously Split View Toggle -->
-    <div class="hub-view-controls" role="toolbar" aria-label="랜드마크 보기 모드">
-      <RouterLink v-if="fromCollection" class="hub-view-btn hub-collection-return" to="/collection">← 진열장</RouterLink>
-      <div v-if="viewMode === 'disc'" class="hub-face-pills" role="group" aria-label="반구 앞뒷면 회전">
+      <div class="group-filters" role="group" aria-label="권역 필터">
         <button
+          v-for="group in regionGroups"
+          :key="group"
           type="button"
-          class="hub-view-btn"
-          :aria-pressed="!isBackFace"
-          @click="rotateToFace('front')"
-        >앞면 · 지도</button>
-        <button
-          type="button"
-          class="hub-view-btn"
-          :aria-pressed="isBackFace"
-          @click="rotateToFace('back')"
-        >뒷면 · 목록</button>
+          class="os-chip group-chip"
+          :aria-pressed="!selectedRegion && selectedGroup === group"
+          @click="selectGroup(group)"
+        >{{ group }}</button>
       </div>
+
+      <button
+        v-if="selectedRegion"
+        type="button"
+        class="os-btn os-btn--sm"
+        @click="showAllLandmarks"
+      >
+        <OsIcon name="close" :size="12" />
+        {{ selectedRegion }} 필터 해제
+      </button>
+
+      <span class="os-toolbar__spacer"></span>
+
       <button
         type="button"
-        class="hub-view-btn is-split-toggle"
-        :aria-pressed="viewMode === 'split'"
-        @click="toggleSplitView"
+        class="os-btn os-btn--sm hub-region-badge"
+        :class="{ 'is-demo-active': demo }"
+        :aria-pressed="demo"
+        @click="switchVisitMode"
       >
-        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="3" width="14" height="12" rx="2.5"/>
-          <path d="M9 3v12"/>
-        </svg>
-        {{ viewMode === 'split' ? '3D 반구로 보기' : '동시에 보기' }}
+        <OsIcon name="sparkle" :size="14" />
+        {{ demo ? '체험 모드 종료' : '체험 모드' }}
       </button>
     </div>
 
-    <p v-if="notice" class="hub-toast" role="status">
-      <span class="hub-toast-dot" aria-hidden="true"></span>
-      {{ notice }}
-    </p>
-
-    <!-- 3D Rotating Twin-Hemisphere Globe Stage (or Full-Height 2-Column Split when viewMode === 'split') -->
-    <div
-      class="hub-stage-shell"
-      :class="{ 'is-flipping': isGlobeDragging }"
-      @pointerdown="onDiscPointerDown"
-      @wheel="onDiscWheel"
-    >
-      <div v-if="viewMode === 'disc'" class="hub-sphere-orb" aria-hidden="true"></div>
-
-      <div
-        class="hub-main-grid"
-        :class="{
-          'is-disc-rotor': viewMode === 'disc',
-          'is-flipping': isGlobeDragging,
-          'is-back-face': isBackFace,
-        }"
-        :style="discRotorStyle"
-      >
-        <!-- 3D Rotating Spherical Latitude/Longitude Meridian Rings (Visible in 3D Hemisphere Mode) -->
-        <span class="hub-meridian is-m-0" aria-hidden="true"></span>
-        <span class="hub-meridian is-m-45" aria-hidden="true"></span>
-        <span class="hub-meridian is-m-90" aria-hidden="true"></span>
-        <span class="hub-meridian is-m-135" aria-hidden="true"></span>
-        <span class="hub-meridian is-equator" aria-hidden="true"></span>
-
-        <!-- Front Hemisphere (or Left Column in Split Mode): 2.5D Korea Map -->
-        <section
-          ref="mapPanel"
-          class="hub-map-card"
-          :class="{ 'is-inactive-face': viewMode === 'disc' && isBackFace }"
-          aria-label="내 랜드마크 지도"
-        >
+    <!-- Main 2-Pane Split: Schematic Map Viewer + Landmark Inventory -->
+    <div class="hub-main-grid is-disc-rotor">
+      <section ref="mapPanel" class="atlas-pane" aria-label="내 랜드마크 지도">
+        <div class="atlas-pane__head">
+          <span class="os-kicker">KR-ATLAS · SCHEMATIC VIEW</span>
+          <span class="os-mono atlas-pane__meta">배치 {{ displayed.size }} / {{ landmarks.length }}</span>
+        </div>
+        <div class="atlas-pane__well os-well">
           <LandmarkPlanet
             :owned="owned"
             :displayed="displayed"
@@ -708,131 +294,318 @@ onBeforeUnmount(() => {
             :focused-region="activeItem?.region"
             @region="handleRegionClick"
           />
-        </section>
+        </div>
+      </section>
 
-        <!-- Back Hemisphere (or Right Column in Split Mode): 나의 탐험 기록 Vertical Orbital Collection Panel -->
-        <aside
-          class="hub-side-card"
-          :class="{ 'is-inactive-face': viewMode === 'disc' && !isBackFace }"
-          aria-label="나의 탐험 기록"
+      <aside class="inventory-pane" aria-label="나의 탐험 기록">
+        <div class="inventory-pane__head">
+          <div>
+            <h2 class="inventory-title">랜드마크 인벤토리</h2>
+            <p class="os-meta">보유한 항목을 클릭해 지도 표시를 전환하세요.</p>
+          </div>
+          <span class="os-badge os-badge--blue os-mono">{{ owned.size }} / {{ landmarks.length }}</span>
+        </div>
+
+        <div
+          ref="landmarkList"
+          class="inventory-list os-well"
+          tabindex="0"
+          role="region"
+          aria-label="랜드마크 목록"
         >
-          <!-- Draggable Vertical Elliptical Stack -->
-          <div
-            ref="landmarkList"
-            class="orbit-carousel-stage"
-            :class="{ 'is-dragging': isDragging }"
-            tabindex="0"
-            role="region"
-            aria-label="나의 탐험 기록 타원형 컬렉션"
-            @pointerdown="onOrbitPointerDown"
-            @pointermove="onOrbitPointerMove"
-            @pointerup="onOrbitPointerUp"
-            @pointercancel="onOrbitPointerUp"
-            @wheel="onOrbitWheel"
-            @keydown="onOrbitKeydown"
-          >
-
-          <div v-if="visible.length" class="orbit-track">
-            <template v-for="(item, index) in visible" :key="item.id">
-              <!-- Verified / Collected Region Card -->
+          <ul v-if="visible.length" class="os-list">
+            <li v-for="item in visible" :key="item.id">
+              <!-- Owned Landmark Row -->
               <button
                 v-if="owned.has(item.id)"
                 type="button"
-                class="orbit-card hub-vitrine-card"
+                class="os-row hub-vitrine-card"
                 :class="{
-                  'is-center': index === activeIndex,
+                  'is-selected': activeItem?.id === item.id,
                   'is-placed': displayed.has(item.id),
                 }"
-                :style="cardOrbitStyle(index)"
                 :aria-pressed="displayed.has(item.id)"
                 :aria-label="`${item.label} (${item.name})`"
-                @click="toggleDisplay(item, index)"
+                @click="toggleDisplay(item)"
               >
-                <span class="orbit-card-fig">
-                  <CollectionFigurine :id="item.id" class="orbit-fig-media"/>
+                <span class="row-thumb">
+                  <CollectionFigurine :id="item.id" />
                 </span>
-                <span class="orbit-card-body">
-                  <strong class="orbit-card-region">{{ item.label }}</strong>
-                  <span class="site-sr-only">{{ item.name }}</span>
+                <span class="row-text">
+                  <strong class="row-name">{{ item.name }}</strong>
+                  <small class="row-region">{{ item.label }}</small>
                 </span>
                 <span
-                  class="orbit-status-icon is-verified"
-                  :class="{ 'is-displayed': displayed.has(item.id) }"
-                  aria-hidden="true"
+                  class="os-badge"
+                  :class="displayed.has(item.id) ? 'os-badge--blue' : 'os-badge--green'"
                 >
-                  <svg viewBox="0 0 16 16">
-                    <path d="M3.6 8.3 6.7 11.4 12.6 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
+                  {{ displayed.has(item.id) ? '지도 표시' : '보유 중' }}
                 </span>
               </button>
 
-              <!-- Unvisited / Locked Region Card -->
+              <!-- Locked Landmark Row -->
               <button
                 v-else
                 type="button"
-                class="orbit-card hub-locked-card"
-                :class="{ 'is-center': index === activeIndex }"
-                :style="cardOrbitStyle(index)"
-                @click="openVisit(index)"
+                class="os-row hub-locked-card"
+                :class="{ 'is-selected': activeItem?.id === item.id }"
+                @click="selectLocked(item)"
               >
-                <span class="orbit-card-fig is-locked">
-                  <CollectionFigurine :id="item.id" class="orbit-fig-media is-dim"/>
+                <span class="row-thumb is-locked">
+                  <CollectionFigurine :id="item.id" />
                 </span>
-                <span class="orbit-card-body">
-                  <strong class="orbit-card-region">{{ item.label }}</strong>
-                  <small>{{ item.name }}</small>
+                <span class="row-text">
+                  <strong class="row-name">{{ item.name }}</strong>
+                  <small class="row-region">{{ item.label }}</small>
                 </span>
-                <span class="orbit-card-status">
-                  <span class="orbit-status-icon is-locked" aria-hidden="true">
-                    <svg viewBox="0 0 16 16">
-                      <rect x="3.2" y="7" width="9.6" height="6.8" rx="1.8" fill="currentColor" opacity="0.88"/>
-                      <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
-                    </svg>
-                  </span>
+                <span class="os-badge">
+                  <OsIcon name="lock" :size="11" />
+                  미수집
                 </span>
               </button>
-            </template>
-          </div>
-          <p v-else class="hub-side-empty">선택한 구역의 기록이 없어요.</p>
+            </li>
+          </ul>
+          <p v-else class="os-empty">선택한 구역의 기록이 없어요.</p>
         </div>
 
-        <div v-if="activeItem && (demo || !owned.has(activeItem.id))" class="hub-collection-actions">
-          <small v-if="visitResults[activeItem.id]" role="status">{{ visitResultMessage(visitResults[activeItem.id]) }}</small>
-          <small v-else-if="demo">체험 수집은 실제 방문 기록과 별도로 저장돼요.</small>
-          <small v-else-if="activeItem.visit">기준 지점 반경 {{ visitRadius }}m에서 인증할 수 있어요.</small>
-          <small v-else>이 랜드마크의 방문 인증 지점을 준비 중이에요.</small>
-          <div class="hub-collection-buttons">
-            <button type="button" class="hub-region-badge" :aria-pressed="demo" @click="switchVisitMode">{{ demo ? '체험 모드 종료' : '체험 모드' }}</button>
-            <button v-if="demo && !owned.has(activeItem.id)" class="hub-btn-primary is-demo" type="button" @click="unlockDemo(activeItem)">체험 수집</button>
-            <button v-else-if="!demo && activeItem.visit" class="hub-btn-primary" type="button"
-              :aria-label="activeItem.name + ' 위치 인증'" :disabled="Boolean(locatingId)" @click="locate(activeItem)">
+        <!-- Bottom Action Inspector for Active Item -->
+        <fieldset v-if="activeItem" class="os-group inventory-inspector">
+          <legend>{{ activeItem.label }} · {{ activeItem.name }}</legend>
+
+          <template v-if="owned.has(activeItem.id)">
+            <p class="os-meta inspector-copy">
+              {{ displayed.has(activeItem.id)
+                ? '현재 지도 위에 배치되어 있어요. 버튼을 눌러 숨길 수 있어요.'
+                : '보유 중인 랜드마크예요. 지도에 배치해 색칠해 보세요.' }}
+            </p>
+            <button
+              type="button"
+              class="os-btn os-btn--block"
+              :class="{ 'os-btn--primary': !displayed.has(activeItem.id) }"
+              @click="toggleDisplay(activeItem)"
+            >
+              <OsIcon name="map" :size="14" />
+              {{ displayed.has(activeItem.id) ? '지도에서 숨기기' : '지도에 배치하기' }}
+            </button>
+          </template>
+
+          <template v-else>
+            <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
+              {{ visitResultMessage(visitResults[activeItem.id]) }}
+            </p>
+            <p v-else-if="demo" class="os-meta inspector-copy">
+              체험 수집은 실제 방문 기록과 별도로 저장돼요.
+            </p>
+            <p v-else-if="activeItem.visit" class="os-meta inspector-copy">
+              {{ activeItem.visit.name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 인증할 수 있어요.
+            </p>
+            <p v-else class="os-meta inspector-copy">
+              이 랜드마크의 방문 인증 지점을 준비 중이에요.
+            </p>
+
+            <button
+              v-if="demo"
+              class="os-btn os-btn--primary os-btn--block is-demo"
+              type="button"
+              @click="unlockDemo(activeItem)"
+            >체험 수집</button>
+            <button
+              v-else-if="activeItem.visit"
+              class="os-btn os-btn--primary os-btn--block"
+              type="button"
+              :aria-label="activeItem.name + ' 위치 인증'"
+              :disabled="Boolean(locatingId)"
+              @click="locate(activeItem)"
+            >
+              <OsIcon name="location" :size="14" />
               {{ locatingId === activeItem.id ? '확인 중…' : '현재 위치로 인증' }}
             </button>
-          </div>
-        </div>
-        <button v-if="selectedRegion" type="button" class="hub-show-all" @click="showAllLandmarks">
-          <span aria-hidden="true">•••</span> 전체 목록 보기
-        </button>
+          </template>
+        </fieldset>
       </aside>
-      </div>
-
-      <div v-if="viewMode === 'disc'" class="hub-sphere-glass-cap" aria-hidden="true"></div>
     </div>
 
-    <div v-if="viewMode === 'disc'" class="hub-globe-scrubber">
-      <span class="hub-scrub-label">지도</span>
-      <input
-        type="range"
-        min="0"
-        max="360"
-        step="1"
-        :value="displayAngle"
-        aria-label="3D 반구 360도 회전 각도"
-        @input="onScrubAngle"
-        @change="onScrubRelease"
-      >
-      <span class="hub-scrub-label">360°</span>
-      <span class="hub-scrub-deg">{{ displayAngle }}°</span>
-    </div>
+    <!-- Bottom Status Bar -->
+    <footer class="os-statusbar">
+      <span v-if="notice" class="statusbar-notice" role="status">{{ notice }}</span>
+      <span v-else>지도에서 지역을 클릭하거나 오른쪽 목록에서 배치를 전환하세요.</span>
+      <span class="statusbar-right os-mono">
+        배치 {{ displayed.size }} · 보유 {{ owned.size }} / {{ landmarks.length }}
+      </span>
+    </footer>
   </div>
 </template>
+
+<style scoped>
+.landmark-hub {
+  background: var(--os-paper);
+}
+
+.group-filters {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.group-chip {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: var(--os-text-xs);
+}
+
+.hub-region-badge.is-demo-active {
+  background: var(--os-sun-soft);
+  border-color: var(--os-sun);
+  color: #784c00;
+}
+
+.hub-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 370px);
+  flex: 1;
+  min-height: 0;
+}
+
+.atlas-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 12px 14px;
+  background: var(--os-paper);
+}
+
+.atlas-pane__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.atlas-pane__meta {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+.atlas-pane__well {
+  flex: 1;
+  min-height: 0;
+  background:
+    linear-gradient(var(--os-line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--os-line-soft) 1px, transparent 1px),
+    var(--os-sky-25);
+  background-size: 24px 24px;
+  overflow: hidden;
+}
+
+.inventory-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px;
+  border-left: 1px solid var(--os-line);
+  background: var(--os-sky-50);
+}
+
+.inventory-pane__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inventory-title {
+  font-size: var(--os-text-md);
+  font-weight: 700;
+}
+
+.inventory-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.row-thumb {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+  display: grid;
+  place-items: center;
+}
+
+.row-thumb.is-locked {
+  background: var(--os-sky-50);
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.row-name {
+  font-size: var(--os-text-sm);
+  font-weight: 600;
+  color: var(--os-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-region {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+}
+
+.inventory-inspector {
+  flex: none;
+  display: grid;
+  gap: 8px;
+}
+
+.inspector-copy {
+  font-size: var(--os-text-xs);
+  line-height: 1.5;
+}
+
+.inspector-status {
+  font-size: var(--os-text-xs);
+  padding: 7px 9px;
+}
+
+.statusbar-notice {
+  color: var(--os-blue-700);
+  font-weight: 600;
+}
+
+.statusbar-right {
+  margin-left: auto;
+  color: var(--os-ink-2);
+}
+
+@media (max-width: 820px) {
+  .hub-main-grid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .atlas-pane {
+    min-height: 380px;
+  }
+
+  .inventory-pane {
+    border-left: 0;
+    border-top: 1px solid var(--os-line);
+    min-height: 360px;
+  }
+}
+</style>
