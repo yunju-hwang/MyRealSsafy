@@ -11,8 +11,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public class TourImportCommand {
     public static void main(String[] args) {
-        if (args.length != 4 || !args[0].matches("[0-9]{2}|ALL")) {
-            throw new IllegalArgumentException("시도 코드 두 자리 또는 ALL과 페이지·건수를 확인해 주세요.");
+        if (args.length != 4 || !args[0].matches("[0-9]{2}|36110|ALL")) {
+            throw new IllegalArgumentException("시도 코드, 세종 코드 36110 또는 ALL과 페이지·건수를 확인해 주세요.");
         }
         boolean all = args[0].equals("ALL");
         Integer type = args[1].isBlank() ? null : Integer.valueOf(args[1]);

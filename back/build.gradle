@@ -87,10 +87,13 @@ tasks.register('importTourAttractions', JavaExec) {
 
 tasks.register('importTourHubRankings', JavaExec) {
 	group = 'application'
-	description = 'Imports Busan monthly hub attractions into MySQL.'
+	description = 'Imports monthly hub attractions for one province or all provinces into MySQL.'
 	classpath = sourceSets.main.runtimeClasspath
 	mainClass = 'com.ssafy.myrealssafy.attraction.tour.TourHubImportCommand'
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 	systemProperty 'spring.devtools.restart.enabled', 'false'
-	setArgs([providers.gradleProperty('hubMonth').getOrElse('')])
+	setArgs([
+		providers.gradleProperty('hubMonth').getOrElse(''),
+		providers.gradleProperty('hubProvince').getOrElse('26')
+	])
 }
