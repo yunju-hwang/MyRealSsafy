@@ -18,6 +18,7 @@ export async function api(path, { method = 'GET', body, token } = {}) {
   }
 
   if (response.status === 204) return null
+  if (response.status === 202 && !response.headers.get('content-type')?.includes('json')) return null
   const payload = await response.json().catch(() => null)
   if (!response.ok || payload?.success !== true) {
     throw Object.assign(new Error(payload?.message || '요청을 처리하지 못했습니다.'), {

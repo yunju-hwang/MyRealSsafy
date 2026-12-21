@@ -83,7 +83,7 @@ function decideSuggestion(approve) {
 }
 
 watch(() => route.query.planId, () => { page.value = 0 }, { flush: 'sync' })
-watch([() => route.query.planId, page], async ([planId, currentPage], _, onCleanup) => {
+watch([() => route.query.planId, () => route.query.suggestionId, page], async ([planId, suggestionId, currentPage], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   plan.value = null
@@ -101,8 +101,7 @@ watch([() => route.query.planId, page], async ([planId, currentPage], _, onClean
       const result = await auth.request('/plans/' + planId)
       if (active) {
         plan.value = result
-        const id = route.query.suggestionId
-        if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) await openSuggestion(id)
+        if (typeof suggestionId === 'string' && /^[1-9]\d*$/.test(suggestionId)) await openSuggestion(suggestionId)
       }
     }
   } catch (cause) {

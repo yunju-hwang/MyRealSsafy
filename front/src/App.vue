@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import { useNotifications } from './stores/notifications'
 import { appForRoute, authPaths } from './os/apps'
 import { useWindows } from './os/windows'
 import { useOsTheme } from './os/theme'
@@ -34,6 +35,7 @@ import PlannerView from './planner/PlannerView.vue'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const notifications = useNotifications()
 const win = useWindows()
 const theme = useOsTheme()
 
@@ -59,6 +61,11 @@ const loginLink = computed(() => ({
 watch(() => route.fullPath, () => {
   win.syncRoute(route)
 }, { immediate: true })
+
+watch(() => auth.member?.memberId, memberId => {
+  if (memberId != null) notifications.refresh()
+  else notifications.clear()
+})
 
 watch(() => route.path, () => nextTick(() => {
   windowRef.value?.scrollTop()

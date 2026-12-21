@@ -21,8 +21,8 @@ export const adminResources = {
   ], fields: [
     { ...integer('contentId', '콘텐츠 번호', true), createOnly: true },
     integer('regionId', '지역 번호', true), integer('typeId', '관광지 유형 번호', true), text('title', '관광지 이름', 255, true),
-    text('address', '주소', 500), field('latitude', '위도', 'number', { min: -90, max: 90, step: 'any' }),
-    field('longitude', '경도', 'number', { min: -180, max: 180, step: 'any' }), body('description', '설명', 10000),
+    text('address', '주소', 500), field('latitude', '위도', 'number', { min: -90, max: 90, step: 'any', required: true }),
+    field('longitude', '경도', 'number', { min: -180, max: 180, step: 'any', required: true }), body('description', '설명', 10000),
     select('indoorType', '실내외 분류', ['UNKNOWN', 'INDOOR', 'OUTDOOR', 'MIXED']), boolean('isActive', '활성', true),
   ] },
   objects: { label: '오브젝트', id: 'objectId', title: 'name', columns: ['objectCode', 'category', 'rarity', 'isActive'], fields: [

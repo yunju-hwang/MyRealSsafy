@@ -208,7 +208,7 @@ async function showIsland(id) {
   const post = selectedId.value
   actionError.value = ''
   try {
-    const island = await api('/islands/' + id)
+    const island = await (auth.member ? auth.request('/islands/' + id) : api('/islands/' + id))
     if (selectedId.value === post) sharedIsland.value = island
   } catch (error) {
     if (selectedId.value === post) actionError.value = error.message
