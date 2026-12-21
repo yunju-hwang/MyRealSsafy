@@ -1650,6 +1650,15 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void defaultsPublicAttractionSearchToPopularityAndAllowsExplicitNameOrder() throws Exception {
+        mvc.perform(get("/api/v1/attractions")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, true, 20, 0L));
+
+        mvc.perform(get("/api/v1/attractions").param("sort", "name,asc")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(catalogMapper).count(new AttractionSearch(null, null, null, null, false, false, 20, 0L));
+    }
+
+    @Test
     void searchesPublicAttractionsWithV11EnvironmentFilter() throws Exception {
         var query = new AttractionSearch(26L, 14, "미술관", EnvironmentType.INDOOR, true, false, 2, 2L);
         when(catalogMapper.count(query)).thenReturn(5L);

@@ -137,7 +137,7 @@ public class AiPlanSuggestionService {
             for (long id : missingIds) {
                 var item = catalog.findDetail(id, null);
                 if (item != null && regions.contains(item.regionId())) {
-                    candidates.put(id, new Candidate(id, item.name(), item.typeId(), item.latitude(), item.longitude(), null));
+                    candidates.put(id, new Candidate(id, item.name(), item.typeId(), item.latitude(), item.longitude(), null, null));
                 }
             }
         }
@@ -206,7 +206,8 @@ public class AiPlanSuggestionService {
     }
 
     private static Candidate candidate(Recommendation item) {
-        return new Candidate(item.attractionId(), item.name(), item.typeId(), item.latitude(), item.longitude(), item.hubRank());
+        return new Candidate(item.attractionId(), item.name(), item.typeId(), item.latitude(), item.longitude(),
+                item.hubRank(), item.landmarkPriority());
     }
 
     @Transactional(readOnly = true)
@@ -279,6 +280,9 @@ public class AiPlanSuggestionService {
             raw = model.call(new SystemMessage("""
                     자바 서버가 제공한 후보 ID만 사용해 여행 동선을 구성한다.
                     후보의 hubRank는 구·군 내 연계 방문 순위다. 취향과 날짜별 동선에 맞는 후보 중 낮은 hubRank의 중심 관광지를 우선 고려한다.
+                    landmarkPriority가 있는 후보는 선택한 지역의 대표 명소다. 첫 방문이나 일반 여행에서는 조건과 동선에 맞는 대표 명소를 우선 포함한다.
+                    하루에 서로 먼 권역의 대표 명소를 억지로 묶지 않는다. 우선순위가 낮은 대표 명소나 가까운 관광지로 대체할 수 있다.
+                    별도 요청이 없으면 방문 장소는 명소, 전시, 체험, 전통시장 위주로 구성한다. 편의점, 백화점, 숙소는 방문 장소로 선택하지 않는다.
                     JSON 배열의 각 원소는 날짜별 방문 순서대로 정렬된 ID 배열이다. 예: [[10,20],[30]]
                     정확히 days개의 날짜를 반환하고 하루에 1~3개를 선택하며 전체에서 ID 중복을 금지한다.
                     originalOrder가 있으면 그 순서를 기준으로 요청한 관광지나 동선만 수정한다.
@@ -332,7 +336,8 @@ public class AiPlanSuggestionService {
                           LocalDate startDate, LocalDate endDate,
                           Integer travelerCount, BigDecimal budget, String transportType, List<String> preferences,
                           @Size(max = 10000) String message) {}
-    private record Candidate(long id, String name, int typeId, BigDecimal latitude, BigDecimal longitude, Integer hubRank) {}
+    private record Candidate(long id, String name, int typeId, BigDecimal latitude, BigDecimal longitude,
+                             Integer hubRank, Integer landmarkPriority) {}
     private record ModelInput(int days, int travelers, BigDecimal budget, String transportType, List<String> preferences,
                               String message, List<List<Long>> originalOrder, List<Candidate> candidates) {}
     public record Revision(long conversationId, Type conversationType, long messageId, String role, String content,

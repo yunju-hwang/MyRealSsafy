@@ -87,6 +87,26 @@
         ) hub ON hub.attraction_id = a.attraction_id
     </sql>
 
+    <!-- General recommendations favor places people visit for sightseeing. -->
+    <sql id="tourismPriority">
+        CASE
+            WHEN REGEXP_LIKE(a.title,
+                '백화점|편의점|씨유|세븐일레븐|이마트|홈플러스|롯데마트|하나로마트|주차장|(^|[^A-Za-z0-9])(CU|GS25)([^A-Za-z]|$)',
+                'i') THEN 2
+            WHEN a.type_id IN (12, 38)
+                AND REGEXP_LIKE(TRIM(a.title), '시장$|전통시장|재래시장|오일장|5일장') THEN 1
+            WHEN a.type_id IN (12, 14, 15, 25, 28) THEN 0
+            ELSE 2
+        END
+    </sql>
+
+    <sql id="regionalHighlightJoin">
+        LEFT JOIN regions AS province ON province.region_id = r.parent_region_id
+        LEFT JOIN attraction_regional_highlights AS highlight
+            ON highlight.region_code = COALESCE(province.region_code, r.region_code)
+            AND highlight.content_id = a.content_id AND highlight.is_active = TRUE
+    </sql>
+
     <sql id="searchConditions">
         WHERE a.is_active = TRUE
         <if test="search.regionId != null">
@@ -127,9 +147,19 @@
             <include refid="bookmarkColumn"/>
         <include refid="searchFrom"/>
         <if test="search.popular"><include refid="latestHubRankJoin"/></if>
+        <if test="search.popular and search.typeId == null and search.keyword == null">
+            <include refid="regionalHighlightJoin"/>
+        </if>
         <include refid="searchConditions"/>
         ORDER BY
+        <if test="search.keyword != null">
+            (a.title = #{search.keyword}) DESC,
+        </if>
         <if test="search.popular">
+            <if test="search.typeId == null and search.keyword == null">
+                (highlight.display_order IS NULL) ASC, highlight.display_order ASC,
+                <include refid="tourismPriority"/> ASC,
+            </if>
             COALESCE(hub.hub_rank, 101) ASC,
             ((SELECT COUNT(*) FROM bookmarks AS b WHERE b.attraction_id = a.attraction_id)
              + (SELECT COUNT(DISTINCT v.member_id) FROM visit_records AS v WHERE v.attraction_id = a.attraction_id)) DESC,
@@ -219,6 +249,7 @@
             <arg column="score" javaType="_int"/>
             <arg column="popularity" javaType="_long"/>
             <arg column="hub_rank" javaType="java.lang.Integer"/>
+            <arg column="landmark_priority" javaType="java.lang.Integer"/>
         </constructor>
     </resultMap>
 
@@ -234,10 +265,15 @@
                 </when>
                 <otherwise>0</otherwise>
             </choose> AS score,
-            COALESCE(b.bookmark_count, 0) + COALESCE(v.visitor_count, 0) AS popularity, hub.hub_rank
+            COALESCE(b.bookmark_count, 0) + COALESCE(v.visitor_count, 0) AS popularity, hub.hub_rank,
+            <choose>
+                <when test="regionId != null and typeId == null">highlight.display_order</when>
+                <otherwise>NULL</otherwise>
+            </choose> AS landmark_priority
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
         <include refid="latestHubRankJoin"/>
+        <if test="regionId != null and typeId == null"><include refid="regionalHighlightJoin"/></if>
         LEFT JOIN (
             SELECT attraction_id, COUNT(*) AS bookmark_count FROM bookmarks GROUP BY attraction_id
         ) AS b ON b.attraction_id = a.attraction_id
@@ -252,7 +288,11 @@
         <if test="typeId != null">
             AND a.type_id = #{typeId}
         </if>
-        ORDER BY score DESC, COALESCE(hub.hub_rank, 101) ASC, popularity DESC, a.attraction_id ASC
+        ORDER BY (landmark_priority IS NULL) ASC, landmark_priority ASC,
+        <if test="typeId == null">
+            <include refid="tourismPriority"/> ASC,
+        </if>
+        score DESC, COALESCE(hub.hub_rank, 101) ASC, popularity DESC, a.attraction_id ASC
         LIMIT #{size}
     </select>
 </mapper>
