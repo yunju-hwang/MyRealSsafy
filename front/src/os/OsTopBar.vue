@@ -127,6 +127,7 @@ onBeforeUnmount(() => {
         </summary>
         <div class="site-account-links os-topbar__dropdown">
           <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
+          <RouterLink to="/notifications" @click="closeAccount">알림</RouterLink>
           <button type="button" @click="closeAccount(); emit('logout')">로그아웃</button>
         </div>
       </details>
