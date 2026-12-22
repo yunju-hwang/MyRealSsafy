@@ -47,14 +47,17 @@ class TagoApi {
     TagoApi(@Value("${TAGO_TRAIN_API_KEY:}") String trainKey,
             @Value("${TAGO_EXPRESS_BUS_API_KEY:}") String expressKey,
             @Value("${TAGO_INTERCITY_BUS_API_KEY:}") String intercityKey,
-            @Value("${TAGO_CITY_BUS_API_KEY:}") String cityKey, JsonMapper json) {
+            @Value("${TAGO_CITY_BUS_API_KEY:}") String cityKey,
+            @Value("${TAGO_FLIGHT_API_KEY:}") String flightKey, @Value("${TAGO_FERRY_API_KEY:}") String ferryKey, JsonMapper json) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build());
         factory.setReadTimeout(Duration.ofSeconds(5));
         this.http = RestClient.builder().requestFactory(factory).build();
         this.json = json;
         // 공공데이터포털 인증키는 계정 단위라서 버스 키를 비워 두면 열차 키를 함께 사용한다.
         this.keys = Map.of(Service.TRAIN, trainKey.strip(), Service.EXPRESS_BUS, keyOr(expressKey, trainKey),
-                Service.INTERCITY_BUS, keyOr(intercityKey, trainKey), Service.CITY_BUS, keyOr(cityKey, trainKey));
+                Service.INTERCITY_BUS, keyOr(intercityKey, trainKey), Service.CITY_BUS, keyOr(cityKey, trainKey),
+                Service.FLIGHT, keyOr(flightKey, trainKey),
+                Service.FERRY, keyOr(ferryKey, trainKey));
     }
 
     static String keyOr(String key, String fallback) {
@@ -159,7 +162,8 @@ class TagoApi {
 
     enum Service {
         TRAIN("KTX", "열차정보"), EXPRESS_BUS("BUS", "고속버스정보"), INTERCITY_BUS("BUS", "시외버스정보"),
-        CITY_BUS("CITY_BUS", "시내버스정보");
+        CITY_BUS("CITY_BUS", "시내버스정보"), FLIGHT("FLIGHT", "국내항공정보"),
+        FERRY("FERRY", "국내선박정보");
         private final String prefix;
         private final String label;
 

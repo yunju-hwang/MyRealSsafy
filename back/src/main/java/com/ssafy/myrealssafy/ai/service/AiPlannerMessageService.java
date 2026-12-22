@@ -70,8 +70,9 @@ public class AiPlannerMessageService {
             missing.put("budget", "전체 예산은 얼마인가요? 정하지 않았다면 '예산 미정'이라고 알려주세요.");
         }
         if (conditions.transportType() == null) missing.put("transportType", "무엇을 타고 가시나요? (대중교통, 자가용, 렌터카)");
-        // 자가용 여행은 열차를 고르지 않으므로 출발지가 없어도 된다.
-        if (conditions.origin() == null && (conditions.transportType() == null || PlannerTransport.transit(conditions.transportType()))) {
+        // 자가용 여행은 출발지가 없어도 되지만, 제주는 항공편을 골라야 해서 항상 묻는다.
+        boolean jeju = regions.stream().anyMatch(region -> Objects.equals(region.regionId(), conditions.regionId()) && region.regionCode().startsWith("50"));
+        if (conditions.origin() == null && (jeju || conditions.transportType() == null || PlannerTransport.transit(conditions.transportType()))) {
             missing.put("origin", "어디에서 출발하시나요? 사는 지역이나 가까운 역을 알려주세요.");
         }
         var questions = List.copyOf(missing.values());

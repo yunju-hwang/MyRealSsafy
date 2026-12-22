@@ -38,7 +38,7 @@ class TransportRecommenderTest {
     private final BusTimetable buses = mock(BusTimetable.class);
     private final CityBusRoutes cityBuses = mock(CityBusRoutes.class);
     private final MemberPreferenceService preferences = mock(MemberPreferenceService.class);
-    private final TransportRecommender recommender = new TransportRecommender(trains, buses, cityBuses, preferences);
+    private final TransportRecommender recommender = new TransportRecommender(trains, buses, cityBuses, mock(FlightTimetable.class), preferences);
 
     @BeforeEach
     void timetable() {

@@ -39,6 +39,8 @@ public class TransportRecommender {
     private static final int INTERCITY_MINIMUM = 25_000;
     private static final int HUB_LIMIT = 45_000;
     private static final int BOARDING_MINUTES = 10;
+    private static final int AIRPORT_LIMIT = 90_000;
+    private static final int FLIGHT_MINIMUM = 200_000;
     private static final int TRANSIT_FARE = 1_600;
     private static final int PAIRS_WITH_SERVICE = 2;
     private static final int MAX_OPTIONS = 8;
@@ -46,12 +48,15 @@ public class TransportRecommender {
     private final KtxTimetable trains;
     private final BusTimetable buses;
     private final CityBusRoutes cityBuses;
+    private final FlightTimetable flights;
     private final MemberPreferenceService preferences;
 
-    TransportRecommender(KtxTimetable trains, BusTimetable buses, CityBusRoutes cityBuses, MemberPreferenceService preferences) {
+    TransportRecommender(KtxTimetable trains, BusTimetable buses, CityBusRoutes cityBuses, FlightTimetable flights,
+                         MemberPreferenceService preferences) {
         this.trains = trains;
         this.buses = buses;
         this.cityBuses = cityBuses;
+        this.flights = flights;
         this.preferences = preferences;
     }
 
@@ -68,7 +73,7 @@ public class TransportRecommender {
         if (distance <= WALK_LIMIT) candidates.add(local(Mode.WALK, request, "도보", walkMinutes(distance * 1.3), 0, null));
         if (distance <= CITY_BUS_LIMIT) sources.add(addCityBus(request, candidates));
         if (distance >= INTERCITY_MINIMUM) {
-            for (Mode mode : List.of(Mode.TRAIN, Mode.EXPRESS_BUS, Mode.INTERCITY_BUS)) {
+            for (Mode mode : List.of(Mode.TRAIN, Mode.EXPRESS_BUS, Mode.INTERCITY_BUS, Mode.FLIGHT)) {
                 sources.add(addTimetable(mode, request, now, candidates));
             }
         }
@@ -139,11 +144,12 @@ public class TransportRecommender {
                                           LocalDate date, LocalTime time, List<String> themes) {
         var request = oneWay(fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes);
         if (request == null) return List.of();
-        return rank(timetable(request, List.of(Mode.TRAIN, Mode.EXPRESS_BUS, Mode.INTERCITY_BUS)), resolveStyle(memberId, request).style(), request).stream()
+        return rank(timetable(request, List.of(Mode.TRAIN, Mode.EXPRESS_BUS, Mode.INTERCITY_BUS, Mode.FLIGHT)), resolveStyle(memberId, request).style(), request).stream()
                 .limit(6).map(item -> new Alternative(item.mode().name(), item.title(), item.originName(), item.destinationName(), item.departureAt(),
                         item.arrivalAt(), item.leaveAt(), item.reachAt(), item.totalMinutes(), item.ticketFare(), item.reference(),
                         item.tags().stream().map(Enum::name).toList(), item.planSelection() == null ? null : item.planSelection().ktx(),
-                        item.planSelection() == null ? null : item.planSelection().bus())).toList();
+                        item.planSelection() == null ? null : item.planSelection().bus(),
+                        item.planSelection() == null ? null : item.planSelection().flight())).toList();
     }
 
     /** 절약 취향이면 요금이 싼 버스가 열차보다 앞설 수 있다. */
@@ -171,10 +177,32 @@ public class TransportRecommender {
 
     public record BusPick(BusTimetable.Ride ride, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
 
-    /** ktx나 bus는 이 편으로 일정을 다시 만들 때 요청에 넣는 값이다. reference가 true면 예상 배차라 둘 다 null이다. */
+    /** ktx, bus, flight는 이 편으로 일정을 다시 만들 때 요청에 넣는 값이다. reference가 true면 예상 배차라 모두 null이다. */
     public record Alternative(String mode, String title, String originName, String destinationName, LocalDateTime departureAt, LocalDateTime arrivalAt,
                               LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes, Long adultFare, boolean reference, List<String> tags,
-                              Map<String, Object> ktx, Map<String, Object> bus) {}
+                              Map<String, Object> ktx, Map<String, Object> bus, Map<String, Object> flight) {}
+
+    /** 취향과 요금 상한에 맞는 항공편 한 편을 고른다. 공항에는 출발 1시간 30분 전에 도착하는 것으로 계산한다. */
+    public java.util.Optional<FlightPick> pickFlight(long memberId, double fromLatitude, double fromLongitude, double toLatitude, double toLongitude,
+                                                     LocalDate date, LocalTime time, List<String> themes, Long maxFare) {
+        var request = oneWay(fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes);
+        if (request == null) return java.util.Optional.empty();
+        var found = new ArrayList<Departure>();
+        // 여러 공항 조합을 비교하되 호출 수를 줄이려고 운항하는 조합 두 개까지만 조회한다.
+        found.addAll(load(Mode.FLIGHT, pairs(Mode.FLIGHT, request), date));
+        var options = found.stream().filter(row -> row.fare() != null && (maxFare == null || row.fare() <= maxFare))
+                .map(row -> option(row, request, LocalDateTime.now(KOREA))).filter(Objects::nonNull).toList();
+        var ranked = rank(options, resolveStyle(memberId, request).style(), request);
+        if (ranked.isEmpty()) return java.util.Optional.empty();
+        var best = ranked.get(0);
+        var selection = best.planSelection().flight();
+        return flights.flights(FlightTimetable.Airport.valueOf((String) selection.get("origin")),
+                        FlightTimetable.Airport.valueOf((String) selection.get("destination")), date).stream()
+                .filter(row -> row.flightNumber().equals(best.number()) && row.departureAt().equals(best.departureAt())).findFirst()
+                .map(row -> new FlightPick(row, best.leaveAt(), best.reachAt(), best.totalMinutes()));
+    }
+
+    public record FlightPick(FlightTimetable.Flight flight, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
 
     /** leaveAt과 reachAt은 역까지의 추정 이동 시간을 포함한다. */
     public record KtxPick(KtxTimetable.Train train, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
@@ -202,7 +230,7 @@ public class TransportRecommender {
     }
 
     private Source addTimetable(Mode mode, Request request, LocalDateTime now, List<Option> candidates) {
-        var pairs = pairs(hubs(mode), request.origin(), request.destination());
+        var pairs = pairs(mode, request);
         if (pairs.isEmpty()) return new Source(mode, Status.OUT_OF_RANGE, "출발지나 여행지 근처에 지원하는 역·터미널이 없습니다.");
         var departures = new ArrayList<Departure>();
         ApiException failure = null;
@@ -210,7 +238,7 @@ public class TransportRecommender {
         try {
             departures.addAll(load(mode, pairs, request.date()));
             var published = now.toLocalDate().plusDays(1);
-            if (departures.isEmpty() && mode != Mode.TRAIN && request.date().isAfter(published)) {
+            if (departures.isEmpty() && (mode == Mode.EXPRESS_BUS || mode == Mode.INTERCITY_BUS) && request.date().isAfter(published)) {
                 // 버스는 며칠 뒤 배차까지만 공개되므로 먼 날짜는 내일 배차를 참고용으로 보여준다.
                 long shift = ChronoUnit.DAYS.between(published, request.date());
                 load(mode, pairs, published).forEach(row -> departures.add(row.asReference(shift)));
@@ -253,6 +281,10 @@ public class TransportRecommender {
             return trains.trains(origin, destination, date).stream().map(train -> new Departure(mode, pair, train.grade(),
                     train.trainNumber(), train.departureAt(), train.arrivalAt(), train.adultFare(), false)).toList();
         }
+        if (mode == Mode.FLIGHT) {
+            return flights.flights(FlightTimetable.Airport.valueOf(pair.from().code()), FlightTimetable.Airport.valueOf(pair.to().code()), date).stream()
+                    .map(row -> new Departure(mode, pair, row.airline(), row.flightNumber(), row.departureAt(), row.arrivalAt(), row.adultFare(), false)).toList();
+        }
         var type = mode == Mode.EXPRESS_BUS ? BusTimetable.Type.EXPRESS : BusTimetable.Type.INTERCITY;
         return buses.schedule(type, pair.from().code(), pair.to().code(), date).stream().filter(trip -> trip.arrivalAt() != null)
                 .map(trip -> new Departure(mode, pair, trip.grade(), null, trip.departureAt(), trip.arrivalAt(), trip.adultFare(), false))
@@ -264,38 +296,52 @@ public class TransportRecommender {
             return Arrays.stream(KtxTimetable.Station.values()).map(station -> new Hub(station.name(), station.label + "역",
                     station.regionCode, station.latitude, station.longitude)).toList();
         }
+        if (mode == Mode.FLIGHT) {
+            return Arrays.stream(FlightTimetable.Airport.values()).map(airport -> new Hub(airport.name(), airport.label, airport.regionCode,
+                    airport.latitude, airport.longitude)).toList();
+        }
         var type = mode == Mode.EXPRESS_BUS ? BusTimetable.Type.EXPRESS : BusTimetable.Type.INTERCITY;
         return Arrays.stream(BusTerminal.values()).filter(terminal -> terminal.type == type).map(terminal ->
                 new Hub(terminal.id, terminal.label + " 터미널", terminal.regionCode, terminal.latitude, terminal.longitude)).toList();
     }
 
     /** 접근 거리가 짧은 조합부터 조회한다. 본 이동보다 접근 거리가 긴 조합은 제외한다. */
-    static List<Pair> pairs(List<Hub> hubs, Place origin, Place destination) {
-        var starts = nearest(hubs, origin, 3);
-        var ends = nearest(hubs, destination, 2);
+    static List<Pair> pairs(List<Hub> hubs, Place origin, Place destination) { return pairs(hubs, origin, destination, HUB_LIMIT); }
+
+    /** 공항은 역이나 터미널보다 드물어 더 멀리서도 이용하고, 가까운 거리에는 항공편을 권하지 않는다. */
+    private static List<Pair> pairs(Mode mode, Request request) {
+        if (mode != Mode.FLIGHT) return pairs(hubs(mode), request.origin(), request.destination());
+        return meters(request.origin(), request.destination()) < FLIGHT_MINIMUM ? List.of()
+                : pairs(hubs(mode), request.origin(), request.destination(), AIRPORT_LIMIT);
+    }
+
+    private static List<Pair> pairs(List<Hub> hubs, Place origin, Place destination, double limit) {
+        var starts = nearest(hubs, origin, 3, limit);
+        var ends = nearest(hubs, destination, 2, limit);
         return starts.stream().flatMap(from -> ends.stream().map(to -> new Pair(from, to, distance(origin, from), distance(destination, to))))
                 .filter(pair -> pair.accessMeters() + pair.egressMeters() < GeoDistance.meters(pair.from().latitude(),
                         pair.from().longitude(), pair.to().latitude(), pair.to().longitude()))
                 .sorted(Comparator.comparingDouble(pair -> pair.accessMeters() + pair.egressMeters())).toList();
     }
 
-    private static List<Hub> nearest(List<Hub> hubs, Place place, int limit) {
-        return hubs.stream().filter(hub -> distance(place, hub) <= HUB_LIMIT)
+    private static List<Hub> nearest(List<Hub> hubs, Place place, int limit, double maxDistance) {
+        return hubs.stream().filter(hub -> distance(place, hub) <= maxDistance)
                 .sorted(Comparator.comparingDouble(hub -> distance(place, hub))).limit(limit).toList();
     }
 
     static Option option(Departure row, Request request, LocalDateTime now) {
         var access = transfer(row.pair().accessMeters());
         var egress = transfer(row.pair().egressMeters());
-        var leaveAt = row.departureAt().minusMinutes(access.minutes() + BOARDING_MINUTES);
-        var reachAt = row.arrivalAt().plusMinutes(egress.minutes());
+        var leaveAt = row.departureAt().minusMinutes(access.minutes() + (row.mode() == Mode.FLIGHT ? 90 : BOARDING_MINUTES));
+        // 비행기는 내려서 짐을 찾는 시간을 더한다.
+        var reachAt = row.arrivalAt().plusMinutes(egress.minutes() + (row.mode() == Mode.FLIGHT ? 20 : 0));
         var target = request.date().atTime(request.time());
         if (leaveAt.isBefore(now.truncatedTo(ChronoUnit.MINUTES))) return null;
         if (request.mode() == TimeMode.ARRIVE_BY ? reachAt.isAfter(target) : leaveAt.isBefore(target)) return null;
         var from = row.pair().from();
         var to = row.pair().to();
         Long total = row.fare() == null ? null : row.fare() + access.fare() + egress.fare();
-        String title = (row.mode() == Mode.TRAIN ? row.grade() + " " + row.number() : row.mode().label + " " + row.grade()).strip();
+        String title = (row.mode() == Mode.TRAIN || row.mode() == Mode.FLIGHT ? row.grade() + " " + row.number() : row.mode().label + " " + row.grade()).strip();
         return new Option(row.mode(), title, row.grade(), row.number(), from.name(), to.name(), row.departureAt(), row.arrivalAt(),
                 leaveAt, reachAt, minutes(leaveAt, reachAt), row.fare(), access.fare() + egress.fare(), total,
                 total == null ? null : total * travelers(request), row.reference(), List.of(), access, egress, null,
@@ -308,11 +354,15 @@ public class TransportRecommender {
         if (row.mode() == Mode.TRAIN) {
             return new Selection(to.regionCode(), row.arrivalAt().toLocalDate(), Map.of("origin", from.code(), "destination", to.code(),
                     "date", row.departureAt().toLocalDate(), "time", row.departureAt().toLocalTime(), "mode", TimeMode.DEPART_AFTER,
-                    "trainNumber", row.number(), "departureAt", row.departureAt()), null);
+                    "trainNumber", row.number(), "departureAt", row.departureAt()), null, null);
+        }
+        if (row.mode() == Mode.FLIGHT) {
+            return new Selection(to.regionCode(), row.arrivalAt().toLocalDate(), null, null, Map.of("origin", from.code(), "destination", to.code(),
+                    "flightNumber", row.number(), "departureAt", row.departureAt()));
         }
         var type = row.mode() == Mode.EXPRESS_BUS ? BusTimetable.Type.EXPRESS : BusTimetable.Type.INTERCITY;
         return new Selection(to.regionCode(), row.arrivalAt().toLocalDate(), null,
-                Map.of("type", type, "originId", from.code(), "destinationId", to.code(), "departureAt", row.departureAt()));
+                Map.of("type", type, "originId", from.code(), "destinationId", to.code(), "departureAt", row.departureAt()), null);
     }
 
     private static Option local(Mode mode, Request request, String title, int minutes, long fare, CityBusRoutes.Direct bus) {
@@ -435,7 +485,7 @@ public class TransportRecommender {
             "역·터미널까지의 이동과 시내버스 소요 시간·요금은 거리 기반 추정치입니다.");
 
     enum Mode {
-        TRAIN("열차"), EXPRESS_BUS("고속버스"), INTERCITY_BUS("시외버스"), CITY_BUS("시내버스"), WALK("도보");
+        TRAIN("열차"), EXPRESS_BUS("고속버스"), INTERCITY_BUS("시외버스"), FLIGHT("항공"), CITY_BUS("시내버스"), WALK("도보");
         final String label;
         Mode(String label) { this.label = label; }
     }
@@ -467,7 +517,8 @@ public class TransportRecommender {
     }
 
     /** AI 일정 제안 요청에 그대로 넣는 값. 열차는 ktx, 버스는 bus에 담긴다. */
-    record Selection(String regionCode, LocalDate startDate, Map<String, Object> ktx, Map<String, Object> bus) {}
+    record Selection(String regionCode, LocalDate startDate, Map<String, Object> ktx, Map<String, Object> bus,
+                     Map<String, Object> flight) {}
 
     record Option(Mode mode, String title, String grade, String number, String originName, String destinationName,
                   LocalDateTime departureAt, LocalDateTime arrivalAt, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes,

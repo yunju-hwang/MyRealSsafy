@@ -69,6 +69,9 @@ public class AiSuggestionDecisionService {
             description += "\n돌아오는 편: %s 버스 · %s %s 출발 → %s %s 도착".formatted(back.grade(),
                     back.originName(), back.departureAt(), back.destinationName(), back.arrivalAt());
         }
+        if (proposal.flight() != null) {
+            description = flight("가는 편", proposal.flight()) + (proposal.returnFlight() == null ? "" : "\n" + flight("돌아오는 편", proposal.returnFlight()));
+        }
         var input = new PlanCreateRequest(proposal.title(), proposal.regionId(), proposal.startDate(), proposal.endDate(),
                 proposal.travelerCount(), proposal.budget(), description, proposal.transportType(), false);
         var created = plans.create(memberId, input);
@@ -235,8 +238,9 @@ public class AiSuggestionDecisionService {
         for (int i = 0; i < proposal.days().size(); i++) {
             var day = proposal.days().get(i);
             if (day == null || !proposal.startDate().plusDays(i).equals(day.travelDate())
-                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null)
-                        && (i != proposal.days().size() - 1 || proposal.returnTrain() == null && proposal.returnBus() == null))
+                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null && proposal.flight() == null)
+                        && (i != proposal.days().size() - 1 || proposal.returnTrain() == null && proposal.returnBus() == null
+                            && proposal.returnFlight() == null))
                     || day.items().size() > PlannerPlaces.MAX_ITEMS) {
                 throw invalidProposal();
             }
@@ -249,6 +253,11 @@ public class AiSuggestionDecisionService {
             }
         }
         return proposal;
+    }
+
+    private static String flight(String label, com.ssafy.myrealssafy.transport.FlightTimetable.Flight flight) {
+        return "%s: %s %s · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(label, flight.airline(), flight.flightNumber(),
+                flight.origin().label, flight.departureAt(), flight.destination().label, flight.arrivalAt());
     }
 
     private static ApiException invalidProposal() {
