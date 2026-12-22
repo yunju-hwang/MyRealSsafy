@@ -279,6 +279,12 @@
         </constructor>
     </resultMap>
 
+    <select id="findIdsByContentIds" resultType="com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper$ContentLink">
+        SELECT attraction_id AS attractionId, content_id AS contentId FROM attractions
+        WHERE is_active = TRUE AND content_id IN
+        <foreach collection="contentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
     <select id="findBookmarkedRecommendations" resultMap="recommendation">
         SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, 0 AS score, 0 AS popularity,
             hub.hub_rank, highlight.display_order AS landmark_priority, a.indoor_type

@@ -80,6 +80,12 @@ public class TransportRecommender {
     /** 출발지에서 여행지까지 취향과 요금 상한에 맞는 KTX 한 편을 고른다. 여행 시작일에 도착하는 편만 사용한다. */
     public java.util.Optional<KtxPick> pickKtx(long memberId, double fromLatitude, double fromLongitude, double toLatitude,
             double toLongitude, LocalDate date, LocalTime time, List<String> themes, Long maxFare) {
+        return pickTrain(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes, maxFare, true);
+    }
+
+    /** ktxOnly가 false면 예산이 부족할 때 고를 수 있는 ITX와 무궁화호까지 비교한다. */
+    public java.util.Optional<KtxPick> pickTrain(long memberId, double fromLatitude, double fromLongitude, double toLatitude,
+            double toLongitude, LocalDate date, LocalTime time, List<String> themes, Long maxFare, boolean ktxOnly) {
         var now = LocalDateTime.now(KOREA);
         // 당일 여행이면 지금부터 준비할 시간을 남긴다.
         var earliest = now.plusMinutes(30).truncatedTo(ChronoUnit.MINUTES);
@@ -92,7 +98,7 @@ public class TransportRecommender {
         int served = 0;
         for (var pair : pairs(hubs(Mode.TRAIN), request.origin(), request.destination())) {
             var rows = departures(Mode.TRAIN, pair, date).stream()
-                    .filter(row -> row.grade().toUpperCase(java.util.Locale.ROOT).startsWith("KTX")).toList();
+                    .filter(row -> !ktxOnly || row.grade().toUpperCase(java.util.Locale.ROOT).startsWith("KTX")).toList();
             found.addAll(rows);
             if (!rows.isEmpty() && ++served == PAIRS_WITH_SERVICE) break;
         }

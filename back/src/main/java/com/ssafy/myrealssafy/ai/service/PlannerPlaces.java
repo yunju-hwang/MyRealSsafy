@@ -5,10 +5,10 @@ import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Day;
 import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Item;
 import com.ssafy.myrealssafy.ai.service.PlannerCost.Tier;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
-import com.ssafy.myrealssafy.attraction.service.AttractionCatalogService;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService.Recommendation;
 import com.ssafy.myrealssafy.attraction.tour.TourLodgingPrice;
+import com.ssafy.myrealssafy.attraction.tour.TourMenus;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
 import com.ssafy.myrealssafy.member.dto.TravelPreference;
 import com.ssafy.myrealssafy.member.service.MemberPreferenceService;
@@ -32,31 +32,26 @@ import org.springframework.stereotype.Component;
 /** 동선 근처의 식당·카페와 예산에 맞는 숙소를 고른다. 음식점은 가격 자료가 없어 이름으로 금액대를 추정한다. */
 @Component
 public class PlannerPlaces {
-    static final int MAX_ITEMS = 6;
-    private static final Pattern CAFE = Pattern.compile(
-            "카페|커피|베이커리|로스터|디저트|베이글|마카롱|쿠키|빵|도넛|찻집|다방|제과|제빵|아이스크림|CAFE|COFFEE|스타벅스|투썸|이디야", Pattern.CASE_INSENSITIVE);
-    private static final Pattern NOT_MEAL = Pattern.compile("주점|호프|포차|술집|칵테일|와인바|PUB|브루어리|편의점|마트", Pattern.CASE_INSENSITIVE);
-    private static final Pattern CHEAP_MEAL = Pattern.compile("국밥|분식|김밥|국수|밀면|냉면|떡볶이|만두|백반|돈까스|순대|우동|라면|토스트|버거|해장국|칼국수|짜장|반점|기사식당|완당|두부|비빔밥|죽|밥집|떡");
-    private static final Pattern EXPENSIVE_MEAL = Pattern.compile("한우|암소|오마카세|스시|호텔|파인|다이닝|대게|킹크랩|랍스터|장어|복어|복국|참치|스테이크|횟집|한정식|전복");
-    private static final Pattern KNOWN_MEAL = Pattern.compile("식당|밥|국|탕|찌개|찜|갈비|고기|구이|족발|보쌈|불고기|닭|삼겹|곱창|순두부|두부|면|만두|초밥|스시|돈까스|덮밥|파스타|피자|버거|횟|회집|해물|생선|장어|한정식|정식|한우|암소|반점|맛집|가든|회관|밀면|분식|쌈");
+    static final int MAX_ITEMS = 7;
     private static final Pattern CHEAP_ROOM = Pattern.compile("게스트하우스|호스텔|모텔|민박|여관|여인숙|게하|토요코인");
     private static final Pattern EXPENSIVE_ROOM = Pattern.compile("그랜드|파라다이스|시그니엘|롯데호텔|신라호텔|조선|아난티|하얏트|힐튼|메리어트|쉐라톤|윈덤|인터컨티넨탈|풀빌라|리조트|워커힐|포시즌스|엘시티");
     private static final Pattern FRUGAL = Pattern.compile("짠돌|짠순|절약|가성비|알뜰|실속|저렴|BUDGET|FRUGAL|SAVINGS", Pattern.CASE_INSENSITIVE);
     private static final Pattern LUXURY = Pattern.compile("럭셔리|플렉스|고급|호캉스|SPLURGE|LUXURY", Pattern.CASE_INSENSITIVE);
-    private static final Pattern FOOD = Pattern.compile("맛집|미식|먹방|먹거리|음식|FOOD", Pattern.CASE_INSENSITIVE);
-    private final AttractionCatalogService attractions;
+    private final PlannerFood food;
     private final AttractionRecommendationService recommendations;
     private final AttractionCatalogMapper catalog;
     private final MemberPreferenceService preferences;
     private final TourLodgingPrice prices;
+    private final TourMenus tourMenus;
 
-    PlannerPlaces(AttractionCatalogService attractions, AttractionRecommendationService recommendations, AttractionCatalogMapper catalog,
-                  MemberPreferenceService preferences, TourLodgingPrice prices) {
-        this.attractions = attractions;
+    PlannerPlaces(PlannerFood food, AttractionRecommendationService recommendations, AttractionCatalogMapper catalog,
+                  MemberPreferenceService preferences, TourLodgingPrice prices, TourMenus tourMenus) {
+        this.food = food;
         this.recommendations = recommendations;
         this.catalog = catalog;
         this.preferences = preferences;
         this.prices = prices;
+        this.tourMenus = tourMenus;
     }
 
     /** 이번 여행에서 고른 취향을 저장한 소비 성향보다 우선한다. */
@@ -68,89 +63,111 @@ public class PlannerPlaces {
         return saved.contains(new TravelPreference("SPENDING_STYLE", "SPLURGE")) ? Tier.HIGH : Tier.MID;
     }
 
-    /** 첫 장소 근처에서 식사하고 마지막 장소 근처에서 카페에 들른다. 맛집 취향이면 저녁 식사도 넣는다. */
-    List<Day> addMeals(List<Day> days, List<Candidate> candidates, Context context, Map<Long, PlannerWeather.Point> points) {
-        var byId = candidates.stream().collect(Collectors.toMap(Candidate::id, Function.identity()));
+    /**
+     * 첫 장소 근처에서 점심, 마지막 장소 근처에서 카페와 저녁을 고른다. 시간이 맞지 않는 항목은 시간표를 만들 때 빠진다.
+     * 여행 전체에서 메뉴가 겹치지 않게 하고, 고른 곳과 비교할 순위를 slots에 담는다.
+     */
+    List<Day> addMeals(List<Day> days, List<Candidate> candidates, Context context, Map<Long, PlannerWeather.Point> points,
+                       Map<LocalDate, List<FoodSlot>> slots) {
+        candidates.stream().filter(item -> point(item) != null).forEach(item -> points.put(item.id(), point(item)));
         var used = days.stream().flatMap(day -> day.items().stream()).map(Item::attractionId).collect(Collectors.toCollection(HashSet::new));
         used.addAll(context.excluded());
-        boolean food = context.themes().stream().anyMatch(theme -> FOOD.matcher(theme).find());
-        candidates.stream().filter(item -> point(item) != null).forEach(item -> points.put(item.id(), point(item)));
+        var menus = new java.util.HashMap<String, Integer>();
+        var events = candidates.stream().filter(item -> item.typeId() == 15).map(Candidate::id).collect(Collectors.toSet());
         var result = new ArrayList<Day>();
         for (var day : days) {
-            var stops = day.items().stream().filter(item -> point(byId.get(item.attractionId())) != null).toList();
+            var stops = day.items().stream().filter(item -> points.containsKey(item.attractionId())).toList();
             if (stops.isEmpty()) {
                 result.add(day);
                 continue;
             }
-            var first = point(byId.get(stops.get(0).attractionId()));
-            var last = point(byId.get(stops.get(stops.size() - 1).attractionId()));
+            var first = stops.get(0);
+            var last = stops.get(stops.size() - 1);
+            var found = new ArrayList<FoodSlot>();
             var items = new ArrayList<Item>();
-            var lunch = place(first, false, used, context, points);
+            var lunch = place("LUNCH", first, used, menus, context, points, found);
+            Item night = null;
             for (var item : day.items()) {
-                items.add(new Item(item.attractionId(), item.name(), 0, item.estimatedCost(), item.startTime(), item.endTime(),
-                        item.kind() == null ? "ATTRACTION" : item.kind()));
-                if (items.size() == 1 && lunch != null) items.add(lunch);
+                boolean event = events.contains(item.attractionId());
+                var stop = new Item(item.attractionId(), item.name(), 0, item.estimatedCost(), item.startTime(), item.endTime(),
+                        event ? "EVENT" : item.kind() == null ? "ATTRACTION" : item.kind());
+                if (event && context.opens().containsKey(item.attractionId())) night = stop;
+                else items.add(stop);
+                if (items.size() == 1 && lunch != null && !items.contains(lunch)) items.add(lunch);
             }
-            var cafe = place(last, true, used, context, points);
-            if (cafe != null) items.add(cafe);
-            var dinner = food ? place(last, false, used, context, points) : null;
-            if (dinner != null) items.add(dinner);
+            for (String slot : List.of("CAFE", "DINNER")) {
+                var item = place(slot, last, used, menus, context, points, found);
+                if (item != null) items.add(item);
+            }
+            // 야간 행사는 저녁을 먹은 뒤에 들른다.
+            if (night != null) items.add(night);
+            slots.put(day.travelDate(), found);
             result.add(new Day(day.travelDate(), numbered(items)));
         }
         return result;
     }
 
-    private Item place(PlannerWeather.Point near, boolean cafe, Set<Long> used, Context context,
-                       Map<Long, PlannerWeather.Point> points) {
-        double latitude = near.latitude().doubleValue(), longitude = near.longitude().doubleValue();
-        var options = new ArrayList<Food>();
-        for (var saved : context.bookmarks()) {
-            if (saved.typeId() != 39 || saved.latitude() == null || saved.longitude() == null) continue;
-            double distance = GeoDistance.meters(latitude, longitude, saved.latitude().doubleValue(), saved.longitude().doubleValue());
-            if (distance <= 5_000) options.add(new Food(saved.attractionId(), saved.name(), distance, true, new PlannerWeather.Point(saved.latitude(), saved.longitude())));
+    private Item place(String slot, Item near, Set<Long> used, Map<String, Integer> menus, Context context,
+                       Map<Long, PlannerWeather.Point> points, List<FoodSlot> slots) {
+        boolean cafe = "CAFE".equals(slot);
+        var ranked = food.rank(points.get(near.attractionId()), cafe, used, menus, context);
+        if (ranked.isEmpty()) return null;
+        var chosen = ranked.get(0);
+        if (!chosen.selected()) {
+            slots.add(new FoodSlot(slot, near.name(), null, ranked));
+            return null;
         }
-        for (int radius : new int[] {1_500, 4_000}) {
-            attractions.nearby(latitude, longitude, radius, 39L, 0, 100).content()
-                    .forEach(item -> options.add(new Food(item.attractionId(), item.name(), item.distanceMeters(), false,
-                            new PlannerWeather.Point(item.latitude(), item.longitude()))));
-            if (options.stream().anyMatch(item -> suitable(item, cafe, used))) break;
-        }
-        return options.stream().filter(item -> suitable(item, cafe, used))
-                .min(Comparator.comparing((Food item) -> !mentioned(context.message(), item.name())).thenComparing(item -> !item.bookmarked())
-                        .thenComparingInt(item -> cafe ? 0 : gap(mealTier(item.name()), context.tier()))
-                        // 상호만으로 식당인지 알 수 있는 곳을 먼저 고른다.
-                        .thenComparing(item -> !cafe && !KNOWN_MEAL.matcher(item.name()).find())
-                        .thenComparingDouble(Food::distance))
-                .map(item -> {
-                    used.add(item.id());
-                    points.put(item.id(), item.point());
-                    // 식사는 기본 식비에 이미 들어 있어 일정 비용에 다시 더하지 않는다.
-                    return new Item(item.id(), item.name(), 0, cafe ? 5_000L * context.travelers() : 0L, null, null, cafe ? "CAFE" : "MEAL",
-                            null, item.bookmarked() ? "찜한 곳이에요." : "동선에서 가까운 " + (cafe ? "카페예요." : "식당이에요."));
-                }).orElse(null);
+        used.add(chosen.attractionId());
+        points.put(chosen.attractionId(), new PlannerWeather.Point(chosen.latitude(), chosen.longitude()));
+        if (!cafe) menus.merge(chosen.menu(), 1, Integer::sum);
+        slots.add(new FoodSlot(slot, near.name(), chosen.attractionId(), ranked));
+        // 금액은 시간표가 정해진 뒤 describe에서 붙인다.
+        return new Item(chosen.attractionId(), chosen.name(), 0, 0L, null, null, cafe ? "CAFE" : "MEAL",
+                chosen.price(), chosen.reason());
     }
 
-    private static boolean suitable(Food item, boolean cafe, Set<Long> used) {
-        return !used.contains(item.id()) && CAFE.matcher(item.name()).find() == cafe && !NOT_MEAL.matcher(item.name()).find();
-    }
-
-    /** 방문 이유와 음식점의 추정 금액을 붙인다. */
-    static List<Day> describe(List<Day> days, List<Candidate> candidates) {
+    /** 방문 이유, 음식점의 대표 메뉴와 금액을 붙인다. */
+    List<Day> describe(List<Day> days, List<Candidate> candidates, Map<LocalDate, List<FoodSlot>> slots, int travelers) {
         var byId = candidates.stream().collect(Collectors.toMap(Candidate::id, Function.identity()));
-        return days.stream().map(day -> new Day(day.travelDate(), day.items().stream().map(item -> new Item(item.attractionId(), item.name(),
-                item.visitOrder(), item.estimatedCost(), item.startTime(), item.endTime(), item.kind(), price(item),
-                item.reason() != null ? item.reason() : PlannerRoute.reason(byId.get(item.attractionId())))).toList(), day.weather())).toList();
+        // 메뉴 조회가 느려도 일정 생성이 늦어지지 않게 동시에 조회하고 3초까지만 기다린다.
+        var signatures = days.stream().flatMap(day -> day.items().stream()).filter(item -> "MEAL".equals(item.kind())).map(Item::attractionId).distinct()
+                .collect(Collectors.toMap(Function.identity(), id -> CompletableFuture.supplyAsync(() -> signature(id))
+                        .completeOnTimeout("", 3, TimeUnit.SECONDS).exceptionally(ex -> "")));
+        var result = new ArrayList<Day>();
+        for (var day : days) {
+            // 시간이 맞지 않아 일정에서 빠진 식사는 순위도 보여주지 않는다.
+            var shown = new ArrayList<>(slots.getOrDefault(day.travelDate(), List.of()).stream().filter(slot -> visible(slot, day)).toList());
+            var items = new ArrayList<Item>();
+            for (var item : day.items()) {
+                boolean cafe = "CAFE".equals(item.kind());
+                if (!cafe && !"MEAL".equals(item.kind())) {
+                    items.add(new Item(item.attractionId(), item.name(), item.visitOrder(), item.estimatedCost(), item.startTime(), item.endTime(), item.kind(),
+                            null, item.reason() != null ? item.reason() : PlannerRoute.reason(byId.get(item.attractionId()))));
+                    continue;
+                }
+                var lookup = signatures.get(item.attractionId());
+                String menu = lookup == null || lookup.join().isBlank() ? null : lookup.join();
+                var ranked = shown.stream().flatMap(slot -> slot.places().stream()).filter(place -> Objects.equals(place.attractionId(), item.attractionId())).findFirst();
+                var price = food.price(item.name(), ranked.map(PlannerFood.Ranked::category).orElse(null), ranked.map(PlannerFood.Ranked::address).orElse(null), menu, cafe);
+                shown.replaceAll(slot -> new FoodSlot(slot.slot(), slot.near(), slot.selectedAttractionId(), slot.places().stream()
+                        .map(place -> Objects.equals(place.attractionId(), item.attractionId()) ? place.withPrice(price) : place).toList()));
+                items.add(new Item(item.attractionId(), item.name(), item.visitOrder(), price.perPerson() * travelers, item.startTime(), item.endTime(),
+                        item.kind(), price, item.reason()).withSignature(menu));
+            }
+            result.add(new Day(day.travelDate(), items, day.weather(), List.copyOf(shown)));
+        }
+        return result;
     }
 
-    private static Price price(Item item) {
-        if ("CAFE".equals(item.kind())) return new Price(5_000, "LOW", "ESTIMATED");
-        if (!"MEAL".equals(item.kind())) return null;
-        var tier = mealTier(item.name());
-        return new Price(switch (tier) { case LOW -> 10_000; case MID -> 18_000; case HIGH -> 45_000; }, tier.name(), "ESTIMATED");
+    private String signature(long attractionId) {
+        var detail = catalog.findDetail(attractionId, null);
+        return detail == null ? "" : tourMenus.signature(detail.contentId()).orElse("");
     }
 
-    static Tier mealTier(String name) {
-        return EXPENSIVE_MEAL.matcher(name).find() ? Tier.HIGH : CHEAP_MEAL.matcher(name).find() ? Tier.LOW : Tier.MID;
+    private static boolean visible(FoodSlot slot, Day day) {
+        if (slot.selectedAttractionId() != null) return day.items().stream().anyMatch(item -> slot.selectedAttractionId().equals(item.attractionId()));
+        var ends = day.items().stream().map(Item::endTime).filter(Objects::nonNull).max(Comparator.naturalOrder());
+        return !"DINNER".equals(slot.slot()) || ends.isEmpty() || ends.get().isAfter(java.time.LocalTime.of(17, 0));
     }
 
     static Tier roomTier(String name) {
@@ -158,7 +175,7 @@ public class PlannerPlaces {
     }
 
     /** 예산 등급보다 비싼 곳은 저렴한 곳보다 뒤로 보낸다. */
-    private static int gap(Tier actual, Tier wanted) {
+    static int gap(Tier actual, Tier wanted) {
         int difference = actual.ordinal() - wanted.ordinal();
         return difference > 0 ? difference * 3 : -difference;
     }
@@ -254,19 +271,28 @@ public class PlannerPlaces {
         return result;
     }
 
-    private static boolean mentioned(String message, String name) {
+    static boolean mentioned(String message, String name) {
         String value = name.replaceAll("\\s+", "");
         return value.length() >= 2 && Objects.toString(message, "").replaceAll("\\s+", "").contains(value);
     }
 
     /** excluded에는 사용자가 바꿔 달라고 한 기존 식당이나 숙소가 들어간다. */
-    record Context(List<Recommendation> bookmarks, List<String> themes, Tier tier, int travelers, String message, Set<Long> excluded) {}
-    private record Food(long id, String name, double distance, boolean bookmarked, PlannerWeather.Point point) {}
+    record Context(List<Recommendation> bookmarks, List<String> themes, Tier tier, int travelers, String message, Set<Long> excluded,
+                   Map<Long, java.time.LocalTime> opens) {
+        Context(List<Recommendation> bookmarks, List<String> themes, Tier tier, int travelers, String message, Set<Long> excluded) {
+            this(bookmarks, themes, tier, travelers, message, excluded, Map.of());
+        }
+    }
     record Stay(LocalDate checkIn, int nights, PlannerWeather.Point center) {}
     private record Room(Recommendation place, double distance, boolean bookmarked) {}
 
-    /** 1인 기준 금액. source가 ESTIMATED면 상호로 추정한 값이다. */
-    public record Price(long perPerson, String level, String source) {}
+    /** slot은 LUNCH, CAFE, DINNER이고 near는 기준이 된 관광지다. 일정에 넣을 가까운 곳이 없으면 selectedAttractionId가 null이다. */
+    public record FoodSlot(String slot, String near, Long selectedAttractionId, List<PlannerFood.Ranked> places) {}
+
+    /** 1인 기준 금액. source는 GOOD_PRICE(등록된 실제 가격), AVERAGE(메뉴의 전국 평균), ESTIMATED(상호로 추정)이고 menus는 실제 가격이 있을 때만 있다. */
+    public record Price(long perPerson, String level, String source, List<com.ssafy.myrealssafy.place.MealPrices.Menu> menus) {
+        public Price(long perPerson, String level, String source) { this(perPerson, level, source, List.of()); }
+    }
 
     /** pricePerNight는 전체 인원의 1박 요금이다. TOUR_API는 비수기 주중 최저가, ESTIMATED는 추정치다. */
     public record Lodging(long attractionId, String name, String address, BigDecimal latitude, BigDecimal longitude, long distanceMeters,

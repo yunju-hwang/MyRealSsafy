@@ -44,6 +44,8 @@ public interface AttractionCatalogMapper {
     List<RecommendationRow> findRecommendations(@Param("regionId") Long regionId, @Param("typeId") Integer typeId,
             @Param("scores") Map<Integer, Integer> scores, @Param("size") int size);
 
+    List<ContentLink> findIdsByContentIds(@Param("contentIds") List<Long> contentIds);
+
     List<RecommendationRow> findBookmarkedRecommendations(@Param("memberId") long memberId, @Param("regionId") long regionId);
 
     record RecommendationRow(long attractionId, String name, int typeId, String address,
@@ -59,6 +61,8 @@ public interface AttractionCatalogMapper {
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
                      String description, String telephone, String homepageUrl, String environmentType,
                      boolean bookmarked, long contentId) {}
+
+    record ContentLink(long attractionId, long contentId) {}
 
     record Region(long regionId, Long parentRegionId, String regionCode, String regionName, int regionLevel) {}
 

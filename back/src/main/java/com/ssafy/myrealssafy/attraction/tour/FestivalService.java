@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 @Service
-class FestivalService {
+public class FestivalService {
     private static final int UPSTREAM_PAGE_SIZE = 100;
     private final AttractionCatalogMapper catalog;
     private final TourApiClient client;
@@ -37,6 +37,9 @@ class FestivalService {
         this.catalog = catalog;
         this.client = client;
     }
+
+    /** 기간과 하루라도 겹치는 지역 행사를 시작일 순으로 돌려준다. */
+    public List<Festival> during(long regionId, LocalDate from, LocalDate to) { return list(regionId, from, to, 0, 200).content(); }
 
     FestivalPage list(Long regionId, LocalDate from, LocalDate to, int page, int size) {
         if (from.getYear() < 1900 || to.getYear() > 9999 || to.isBefore(from) || to.isAfter(from.plusDays(89))) {
@@ -102,15 +105,22 @@ class FestivalService {
             String address = item.path("addr1").asText("").strip();
             String imageUrl = item.path("firstimage").asText("").strip();
             return new Festival(id, title, start, end, address.isEmpty() ? null : address,
-                    imageUrl.startsWith("https://") || imageUrl.startsWith("http://") ? imageUrl : null);
+                    imageUrl.startsWith("https://") || imageUrl.startsWith("http://") ? imageUrl : null,
+                    coordinate(item, "mapy"), coordinate(item, "mapx"));
         } catch (DateTimeParseException ex) {
             return null;
         }
     }
 
+    private static Double coordinate(JsonNode item, String field) {
+        double value = item.path(field).asDouble(0);
+        return value == 0 ? null : value;
+    }
+
     private record RegionCodes(String province, String district) {}
     private record Period(RegionCodes codes, LocalDate from, LocalDate to) {}
     private record Snapshot(List<Festival> festivals, Instant expiresAt) {}
-    record Festival(long contentId, String title, LocalDate startDate, LocalDate endDate, String address, String imageUrl) {}
+    public record Festival(long contentId, String title, LocalDate startDate, LocalDate endDate, String address, String imageUrl,
+                           Double latitude, Double longitude) {}
     record FestivalPage(List<Festival> content, int page, int size, int totalElements, boolean hasNext) {}
 }

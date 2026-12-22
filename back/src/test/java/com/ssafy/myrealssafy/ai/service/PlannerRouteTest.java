@@ -61,11 +61,50 @@ class PlannerRouteTest {
         var point = new PlannerWeather.Point(beach.latitude(), beach.longitude());
         var items = List.of(item(1, "ATTRACTION"), item(8, "MEAL"), item(3, "ATTRACTION"));
         var points = Map.of(1L, point, 8L, point, 3L, point);
-        var planned = PlannerRoute.timeline(new Day(date, items), date.atTime(15, 0), point, points);
-        assertEquals(List.of(1L, 3L, 8L), planned.items().stream().map(Item::attractionId).toList());
-        assertTrue(!planned.items().get(2).startTime().isBefore(LocalTime.of(17, 0)));
+        var planned = PlannerRoute.timeline(new Day(date, items), window(point, 15, 30, 21, null), points, Map.of());
+        var meal = planned.items().stream().filter(item -> "MEAL".equals(item.kind())).findFirst().orElseThrow();
+        assertTrue(!meal.startTime().isBefore(LocalTime.of(17, 30)));
+        assertEquals(1L, planned.items().get(0).attractionId());
         assertEquals(List.of(1, 2, 3), planned.items().stream().map(Item::visitOrder).toList());
-        assertNull(PlannerRoute.timeline(new Day(date, items), date.atTime(20, 30), point, points));
+        assertNull(PlannerRoute.timeline(new Day(date, items), window(point, 20, 30, 21, null), points, Map.of()));
+    }
+
+    @Test
+    void fullDayHasLunchCafeAndDinnerAtSensibleTimes() {
+        var point = new PlannerWeather.Point(beach.latitude(), beach.longitude());
+        var items = List.of(item(1, "ATTRACTION"), item(8, "MEAL"), item(3, "ATTRACTION"), item(4, "ATTRACTION"), item(9, "CAFE"), item(10, "MEAL"));
+        var points = Map.of(1L, point, 8L, point, 3L, point, 4L, point, 9L, point, 10L, point);
+        var planned = PlannerRoute.timeline(new Day(date, items), window(null, 10, 0, 21, null), points, Map.of()).items();
+        assertEquals(6, planned.size());
+        assertEquals(LocalTime.of(10, 0), planned.get(0).startTime());
+        assertTrue(!planned.get(1).startTime().isBefore(LocalTime.of(11, 0)) && !planned.get(1).startTime().isAfter(LocalTime.of(15, 0)));
+        assertTrue(!planned.get(5).startTime().isBefore(LocalTime.of(17, 30)) && !planned.get(5).startTime().isAfter(LocalTime.of(19, 0)));
+        for (int index = 1; index < planned.size(); index++) assertTrue(!planned.get(index).startTime().isBefore(planned.get(index - 1).endTime()));
+    }
+
+    @Test
+    void lateArrivalUsesDinnerPlaceInsteadOfMissedLunchPlace() {
+        var point = new PlannerWeather.Point(beach.latitude(), beach.longitude());
+        var items = List.of(item(1, "ATTRACTION"), item(8, "MEAL"), item(3, "ATTRACTION"), item(10, "MEAL"));
+        var points = Map.of(1L, point, 8L, point, 3L, point, 10L, point);
+        var planned = PlannerRoute.timeline(new Day(date, items), window(point, 15, 30, 21, null), points, Map.of()).items();
+        assertEquals(List.of(10L), planned.stream().filter(item -> "MEAL".equals(item.kind())).map(Item::attractionId).toList());
+    }
+
+    @Test
+    void lastDayLeavesTimeToReachStation() {
+        var stop = new PlannerWeather.Point(beach.latitude(), beach.longitude());
+        var station = new PlannerWeather.Point(new BigDecimal("35.1151"), new BigDecimal("129.0414"));
+        var points = Map.of(1L, stop, 3L, stop, 4L, stop);
+        var items = List.of(item(1, "ATTRACTION"), item(3, "ATTRACTION"), item(4, "ATTRACTION"));
+        var planned = PlannerRoute.timeline(new Day(date, items), window(null, 10, 0, 14, station), points, Map.of()).items();
+        assertEquals(2, planned.size());
+        // 해운대에서 부산역까지 1시간 가까이 걸리므로 13시 10분 전에는 관광을 마쳐야 한다.
+        assertTrue(planned.get(1).endTime().isBefore(LocalTime.of(13, 10)));
+    }
+
+    private PlannerRoute.Window window(PlannerWeather.Point from, int hour, int minute, int endHour, PlannerWeather.Point to) {
+        return new PlannerRoute.Window(date.atTime(hour, minute), from, date.atTime(endHour, 0), to);
     }
 
     private ModelInput input(String message, Candidate... candidates) {

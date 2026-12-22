@@ -53,6 +53,20 @@ class PlannerTransportTest {
     }
 
     @Test
+    void roundTripSplitsBudgetAndFallsBackToCheaperTrain() {
+        var slow = Optional.of(new TransportRecommender.KtxPick(new Train("01201", "무궁화호", Station.SEOUL, Station.BUSAN, date.atTime(9, 0),
+                date.atTime(14, 30), 28_600L, "TAGO"), date.atTime(8, 40), date.atTime(15, 0), 380));
+        when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), isNull())).thenReturn(pick);
+        when(recommender.pickTrain(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), eq(35_000L), eq(false)))
+                .thenReturn(slow);
+        var chosen = transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of(), 1, new BigDecimal("100000"), 0, true);
+        assertEquals("무궁화호", chosen.train().grade());
+        var back = transport.chooseReturn(1, BUSAN, SEOUL, date, java.time.LocalTime.of(17, 0), List.of(), 1_000L);
+        assertNull(back.train());
+        assertEquals(Status.NO_MATCH, back.info().status());
+    }
+
+    @Test
     void timetableFailureNeverBlocksPlanning() {
         when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any()))
                 .thenThrow(new ApiException(HttpStatus.BAD_GATEWAY, "KTX_TIMETABLE_UNAVAILABLE", ""));
