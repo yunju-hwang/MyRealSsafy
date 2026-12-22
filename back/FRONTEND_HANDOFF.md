@@ -16,7 +16,9 @@
 - `POST /auth/signup/email-verification`에 `{ "email": "user@example.com" }`를 보내면 `202` 이후 코드 입력칸을 열어 주세요. 코드는 32자리 소문자 16진수이며 10분 동안 유효하고 한 번만 사용할 수 있습니다. 같은 이메일로 60초 안에 재발송하면 `429`입니다.
 - `POST /auth/signup`에 기존 필드와 `emailVerificationCode`를 함께 보내 주세요. 인증 코드가 틀리거나 만료되면 `INVALID_EMAIL_VERIFICATION_CODE`가 반환됩니다. 이메일 인증은 새 일반 계정 가입에 적용됩니다.
 
-백엔드의 메일 발송은 `AUTH_RESET_MAIL_API_KEY`, `AUTH_RESET_MAIL_FROM`과 Redis를 사용합니다.
+- 메일 발송에 실패하면 `503 MAIL_DELIVERY_FAILED`가 반환됩니다. `message`를 보여주고 바로 다시 보낼 수 있게 해 주세요. 발송 완료까지 최대 10초 정도 걸릴 수 있으니 버튼을 로딩 상태로 두세요.
+
+백엔드의 메일 발송은 Gmail(`MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`)을 우선 사용하고, 비어 있으면 Resend(`AUTH_RESET_MAIL_API_KEY`, `AUTH_RESET_MAIL_FROM`)를 사용합니다. 인증 코드는 Redis에 저장합니다.
 
 ## 여행 일정 공유
 
