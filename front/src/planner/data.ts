@@ -27,7 +27,7 @@ export type Conditions={region:string,days:number,start:string,end:string,startT
 export type Stop={id:string,name:string,description:string,kind:string,minutes:number,cost:number,x:number,y:number,realIndex?:number}
 export type Day={stops:Stop[],rain:boolean}
 export type PlannerTrip={title:string,stops:string[],days:number,itinerary:Day[],conditions:Conditions}
-export const initConditions=(answers:Answers):Conditions=>({region:'',days:2,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'미정',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:''})
+export const initConditions=(answers:Answers):Conditions=>({region:'',days:1,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'직접 선택',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:''})
 export function analyze(answers:Answers){
  const a=normalizeAnswers(answers)
  const have=(q:number,...values:string[])=>values.filter(v=>a[q]?.includes(v)).length

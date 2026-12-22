@@ -201,16 +201,50 @@ function closeTrip() {
 
 function mapStops(trip) {
   const candidates = candidatesFor(trip.region)
+  const knownCoords = {
+    성산일출봉: [33.4584, 126.9425],
+    경복궁: [37.5796, 126.977],
+    해운대: [35.1587, 129.1604],
+    '전주 한옥마을': [35.8147, 127.1526],
+  }
+  const regionCenters = {
+    서울: [37.5665, 126.978],
+    부산: [35.1796, 129.0756],
+    제주: [33.4996, 126.5312],
+    전북: [35.8242, 127.148],
+    전주: [35.8242, 127.148],
+    강원: [37.7519, 128.876],
+    경기: [37.2636, 127.0286],
+    인천: [37.4563, 126.7052],
+    대구: [35.8714, 128.6014],
+    대전: [36.3504, 127.3845],
+    광주: [35.1595, 126.8526],
+    울산: [35.5384, 129.3114],
+    세종: [36.4801, 127.289],
+    경북: [35.8562, 129.2247],
+    경남: [35.2279, 128.6811],
+    충북: [36.6424, 127.489],
+    충남: [36.6588, 126.6728],
+    전남: [34.7604, 127.6622],
+  }
+  const base = regionCenters[trip.region] || [37.5665, 126.978]
   return (trip.days[previewDay.value] || []).map((name, index) => {
     const place = places.find(item => item.name === name)
     const candidate = candidates.find(item => item.name === name)
+    const x = candidate?.x ?? place?.x ?? 25 + (index * 19) % 53
+    const y = candidate?.y ?? place?.y ?? 25 + (index * 13) % 53
+    const preset = knownCoords[name]
+    const latitude = preset ? preset[0] : Number((base[0] + (50 - y) * 0.0014).toFixed(6))
+    const longitude = preset ? preset[1] : Number((base[1] + (x - 50) * 0.0018).toFixed(6))
     return {
       id: String(index),
       name,
       photoId: place?.id,
       description: place?.description || candidate?.description || '여행 일정에 추가한 장소예요.',
-      x: candidate?.x ?? place?.x ?? 25 + (index * 19) % 53,
-      y: candidate?.y ?? place?.y ?? 25 + (index * 13) % 53,
+      latitude,
+      longitude,
+      x,
+      y,
     }
   })
 }

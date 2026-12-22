@@ -56,30 +56,45 @@ const placementEffect = ref(null)
 const locatingId = ref('')
 const visitResults = ref({})
 
-/* Virtual 3D Sphere Swipe vs Simultaneous Split View */
+/* 3D Dimensional Sphere Swipe vs Simultaneous Split View */
 const splitView = ref(false)
 const sphereFace = ref('map') // 'map' (0deg front) | 'list' (180deg back)
-const sphereAngle = ref(0) // cumulative snapped multiples of 180deg (0, 180, -180, ...)
+const sphereAngle = ref(0) // snaps cleanly to multiples of 180deg (front/back locked straight)
 const dragDeg = ref(0)
 const isSwiping = ref(false)
+const isRotating = ref(false)
+let rotateEndTimer = null
 let swipeStartX = 0
 let swipeStartY = 0
 let swipeStartTime = 0
 let swipeAxis = ''
 let activePointerId = null
+let suppressNextClick = false
+let wheelLockUntil = 0
+let wheelAccum = 0
+let wheelResetTimer = null
+
+const currentAngle = computed(() => sphereAngle.value + dragDeg.value)
 
 const rotorStyle = computed(() => {
   if (splitView.value) return undefined
   return {
-    transform: `rotateY(${sphereAngle.value + dragDeg.value}deg)`,
+    transform: `rotateY(${currentAngle.value}deg)`,
   }
 })
+
+function triggerRotateWindow() {
+  isRotating.value = true
+  clearTimeout(rotateEndTimer)
+  rotateEndTimer = setTimeout(() => { isRotating.value = false }, 700)
+}
 
 function setSphereFace(face) {
   if (splitView.value) return
   if (sphereFace.value === face) return
+  triggerRotateWindow()
   sphereFace.value = face
-  // Always rotate smoothly to nearest 0 (mod 360) for 'map' or 180 (mod 360) for 'list'
+  // Snap smoothly to nearest front (0 mod 360) or back (180 mod 360)
   sphereAngle.value = face === 'map'
     ? Math.round(sphereAngle.value / 360) * 360
     : Math.round((sphereAngle.value - 180) / 360) * 360 + 180
@@ -87,6 +102,7 @@ function setSphereFace(face) {
 
 function flipSphere(direction = 1) {
   if (splitView.value) return
+  triggerRotateWindow()
   sphereAngle.value += direction * 180
   sphereFace.value = Math.abs(Math.round(sphereAngle.value / 180)) % 2 === 0 ? 'map' : 'list'
 }
@@ -100,13 +116,14 @@ function toggleSplitView() {
 function onSpherePointerDown(event) {
   if (splitView.value) return
   if (event.pointerType === 'mouse' && event.button !== 0) return
-  if (event.target.closest('button, a, input, select')) return
+  if (event.target.closest('input, select, textarea')) return
   activePointerId = event.pointerId
   swipeStartX = event.clientX
   swipeStartY = event.clientY
   swipeStartTime = Date.now()
   swipeAxis = ''
   dragDeg.value = 0
+  suppressNextClick = false
   window.addEventListener('pointermove', onSpherePointerMove)
   window.addEventListener('pointerup', onSpherePointerUp)
   window.addEventListener('pointercancel', onSpherePointerUp)
@@ -121,16 +138,17 @@ function onSpherePointerMove(event) {
     if (Math.abs(dx) > Math.abs(dy) * 1.15) {
       swipeAxis = 'x'
       isSwiping.value = true
+      suppressNextClick = true
     } else {
-      // Allow normal vertical scroll inside landmark list
+      // Preserve vertical scrolling inside the back-face landmark list
       swipeAxis = 'y'
       cleanupSwipeListeners()
       return
     }
   }
   if (swipeAxis === 'x') {
-    const width = sphereStage.value?.clientWidth || 640
-    const rawDeg = (dx / Math.max(260, width * 0.72)) * 180
+    const diameter = Math.min(sphereStage.value?.clientWidth || 540, 560)
+    const rawDeg = (dx / Math.max(240, diameter * 0.78)) * 180
     dragDeg.value = Math.max(-180, Math.min(180, rawDeg))
   }
 }
@@ -142,16 +160,62 @@ function onSpherePointerUp(event) {
   const velocity = Math.abs(dx) / elapsed
 
   if (swipeAxis === 'x') {
-    if (Math.abs(dragDeg.value) >= 34 || (Math.abs(dx) >= 28 && velocity >= 0.32)) {
+    if (Math.abs(dragDeg.value) >= 30 || (Math.abs(dx) >= 26 && velocity >= 0.28)) {
       const dir = dragDeg.value >= 0 ? 1 : -1
       flipSphere(dir)
     }
+    setTimeout(() => { suppressNextClick = false }, 40)
   }
   dragDeg.value = 0
   isSwiping.value = false
   swipeAxis = ''
   activePointerId = null
   cleanupSwipeListeners()
+}
+
+function onSphereClickCapture(event) {
+  if (suppressNextClick) {
+    event.stopPropagation()
+    event.preventDefault()
+    suppressNextClick = false
+  }
+}
+
+function onSphereWheel(event) {
+  if (splitView.value) return
+  const absX = Math.abs(event.deltaX)
+  const absY = Math.abs(event.deltaY)
+  if (absX < 2 && absY < 2) return
+
+  // On the back face (landmark list), allow vertical scrolling inside the list when it can still scroll
+  if (sphereFace.value === 'list' && absY >= absX) {
+    const listEl = landmarkList.value
+    if (listEl && listEl.contains(event.target)) {
+      const canScrollUp = listEl.scrollTop > 1
+      const canScrollDown = listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 1
+      if ((event.deltaY < 0 && canScrollUp) || (event.deltaY > 0 && canScrollDown)) {
+        wheelAccum = 0
+        return
+      }
+    }
+  }
+
+  event.preventDefault()
+  const now = Date.now()
+  if (now < wheelLockUntil) return
+
+  const dominantDelta = absX > absY ? event.deltaX : event.deltaY
+  wheelAccum += dominantDelta
+  clearTimeout(wheelResetTimer)
+  wheelResetTimer = setTimeout(() => { wheelAccum = 0 }, 220)
+
+  const threshold = sphereFace.value === 'list' && absY >= absX ? 90 : 35
+  if (Math.abs(wheelAccum) >= threshold) {
+    const dir = wheelAccum > 0 ? 1 : -1
+    wheelAccum = 0
+    wheelLockUntil = now + 560
+    flipSphere(dir)
+  }
 }
 
 function cleanupSwipeListeners() {
@@ -417,6 +481,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   requestId++
   cleanupSwipeListeners()
+  clearTimeout(wheelResetTimer)
+  clearTimeout(rotateEndTimer)
   if (noticeTimer) clearTimeout(noticeTimer)
   if (spreadTimer) clearTimeout(spreadTimer)
 })
@@ -458,7 +524,7 @@ onBeforeUnmount(() => {
 
       <span class="os-toolbar__spacer"></span>
 
-      <!-- Virtual Sphere Front / Back Quick Controls -->
+      <!-- 3D Sphere Front / Back Quick Controls -->
       <div v-if="!splitView" class="sphere-face-switch" role="group" aria-label="구체 앞뒤 전환">
         <button
           type="button"
@@ -468,7 +534,7 @@ onBeforeUnmount(() => {
           @click="setSphereFace('map')"
         >
           <OsIcon name="map" :size="13" />
-          <span>지도 (앞면)</span>
+          <span>앞면 · 지도</span>
         </button>
         <button
           type="button"
@@ -478,7 +544,7 @@ onBeforeUnmount(() => {
           @click="setSphereFace('list')"
         >
           <OsIcon name="list" :size="13" />
-          <span>랜드마크 (뒷면)</span>
+          <span>뒷면 · 랜드마크</span>
         </button>
       </div>
 
@@ -506,7 +572,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- Main Stage: 3D Virtual Sphere Rotor OR Simultaneous Split View -->
+    <!-- Main Stage: 3D Dimensional Sphere Rotor OR Simultaneous Split View -->
     <div
       ref="sphereStage"
       class="hub-main-grid is-disc-rotor"
@@ -516,183 +582,194 @@ onBeforeUnmount(() => {
         'is-swiping': isSwiping,
       }"
       @pointerdown="onSpherePointerDown"
+      @wheel="onSphereWheel"
+      @click.capture="onSphereClickCapture"
     >
-      <!-- Swipe Hint Banner & Side Flip Chevrons (Sphere Mode) -->
+      <!-- Top Swipe Hint & Direction Controls (Sphere Mode) -->
       <div v-if="!splitView" class="sphere-hint-bar">
-        <button type="button" class="os-btn os-btn--sm os-btn--ghost" aria-label="왼쪽으로 회전" @click.stop="flipSphere(-1)">
+        <button type="button" class="os-btn os-btn--sm os-btn--ghost" aria-label="왼쪽으로 구 회전" @click.stop="flipSphere(-1)">
           <OsIcon name="back" :size="13" />
-          <span>회전</span>
+          <span>왼쪽 회전</span>
         </button>
         <span class="os-meta sphere-hint-text">
-          {{ sphereFace === 'map' ? '앞면 · 대한민국 랜드마크 지도 (좌우로 스와이프해 뒷면 목록 보기)' : '뒷면 · 랜드마크 목록 (상하 스크롤 · 좌우 스와이프로 지도 보기)' }}
+          {{ sphereFace === 'map' ? '구의 앞면 · 지도 (좌우 스와이프 · 마우스 휠로 구 회전)' : '구의 뒷면 · 랜드마크 목록 (목록 스크롤 · 좌우 스와이프/휠로 지도)' }}
         </span>
-        <button type="button" class="os-btn os-btn--sm os-btn--ghost" aria-label="오른쪽으로 회전" @click.stop="flipSphere(1)">
-          <span>회전</span>
+        <button type="button" class="os-btn os-btn--sm os-btn--ghost" aria-label="오른쪽으로 구 회전" @click.stop="flipSphere(1)">
+          <span>오른쪽 회전</span>
           <OsIcon name="forward" :size="13" />
         </button>
       </div>
 
       <div class="sphere-viewport">
-        <div
-          class="sphere-rotor"
-          :class="{ 'is-dragging': isSwiping }"
-          :style="rotorStyle"
-        >
-          <!-- FRONT FACE (0deg) / LEFT PANE (Split): Curved Animated Korea Map -->
-          <section ref="mapPanel" class="atlas-pane sphere-face sphere-face--front" aria-label="내 랜드마크 지도">
-            <div class="atlas-pane__head">
-              <span class="os-kicker">KR-ATLAS · CURVED GLOBE</span>
-              <div class="atlas-pane__head-right">
-                <span class="os-mono atlas-pane__meta">배치 {{ displayed.size }} / {{ landmarks.length }}</span>
-                <button
-                  v-if="!splitView && selectedRegion && activeItem"
-                  type="button"
-                  class="os-btn os-btn--sm os-btn--lime"
-                  @click.stop="setSphereFace('list')"
-                >
-                  {{ activeItem.label }} 목록에서 보기 →
-                </button>
-              </div>
-            </div>
-            <div class="atlas-pane__well os-well">
-              <LandmarkPlanet
-                :owned="owned"
-                :displayed="displayed"
-                :placement-effect="placementEffect"
-                :selected-region="selectedRegion"
-                :focused-region="activeItem?.region"
-                @region="handleRegionClick"
-              />
-            </div>
-          </section>
-
-          <!-- BACK FACE (180deg) / RIGHT PANE (Split): Scrollable Landmark List + Inspector -->
-          <aside class="inventory-pane sphere-face sphere-face--back" aria-label="나의 탐험 기록">
-            <div class="inventory-pane__head">
-              <div>
-                <h2 class="inventory-title">랜드마크 목록</h2>
-                <p class="os-meta">보유한 항목을 클릭해 지도 표시를 전환하세요.</p>
-              </div>
-              <span class="os-badge os-badge--blue os-mono">{{ owned.size }} / {{ landmarks.length }}</span>
-            </div>
-
-            <div
-              ref="landmarkList"
-              class="inventory-list os-well"
-              tabindex="0"
-              role="region"
-              aria-label="랜드마크 목록"
-            >
-              <ul v-if="visible.length" class="os-list">
-                <li v-for="item in visible" :key="item.id">
-                  <!-- Owned Landmark Row -->
+        <!-- 3D Sphere Wrapper -->
+        <div class="sphere-orb-wrap">
+          <div
+            class="sphere-rotor"
+            :class="{
+              'is-dragging': isSwiping,
+              'is-rotating': isRotating || isSwiping,
+              'is-face-map': !splitView && sphereFace === 'map',
+              'is-face-list': !splitView && sphereFace === 'list',
+            }"
+            :style="rotorStyle"
+          >
+            <!-- FRONT HEMISPHERE (0deg) / LEFT PANE (Split): Korea Map -->
+            <section ref="mapPanel" class="atlas-pane sphere-face sphere-face--front" aria-label="내 랜드마크 지도">
+              <div class="atlas-pane__head">
+                <span class="os-kicker">KR-ATLAS · FRONT</span>
+                <div class="atlas-pane__head-right">
+                  <span class="os-mono atlas-pane__meta">배치 {{ displayed.size }} / {{ landmarks.length }}</span>
                   <button
-                    v-if="owned.has(item.id)"
+                    v-if="!splitView && selectedRegion && activeItem"
                     type="button"
-                    class="os-row hub-vitrine-card"
-                    :class="{
-                      'is-selected': activeItem?.id === item.id,
-                      'is-placed': displayed.has(item.id),
-                    }"
-                    :aria-pressed="displayed.has(item.id)"
-                    :aria-label="`${item.label} (${item.name})`"
-                    @click="toggleDisplay(item)"
+                    class="os-btn os-btn--sm os-btn--lime"
+                    @click.stop="setSphereFace('list')"
                   >
-                    <span class="row-thumb">
-                      <CollectionFigurine :id="item.id" />
-                    </span>
-                    <span class="row-text">
-                      <strong class="row-name">{{ item.name }}</strong>
-                      <small class="row-region">{{ item.label }}</small>
-                    </span>
-                    <span
-                      class="os-badge"
-                      :class="displayed.has(item.id) ? 'os-badge--blue' : 'os-badge--green'"
+                    {{ activeItem.label }} 목록 →
+                  </button>
+                </div>
+              </div>
+              <div class="atlas-pane__well" :class="{ 'os-well': splitView }">
+                <LandmarkPlanet
+                  :owned="owned"
+                  :displayed="displayed"
+                  :placement-effect="placementEffect"
+                  :selected-region="selectedRegion"
+                  :focused-region="activeItem?.region"
+                  :in-sphere="!splitView"
+                  @region="handleRegionClick"
+                />
+              </div>
+            </section>
+
+            <!-- BACK HEMISPHERE (180deg) / RIGHT PANE (Split): Scrollable Landmark List -->
+            <aside class="inventory-pane sphere-face sphere-face--back" aria-label="나의 탐험 기록">
+              <div class="inventory-pane__head">
+                <div>
+                  <h2 class="inventory-title">랜드마크 목록</h2>
+                  <p class="os-meta">항목을 클릭해 지도 표시나 인증을 진행하세요.</p>
+                </div>
+                <span class="os-badge os-badge--blue os-mono">{{ owned.size }} / {{ landmarks.length }}</span>
+              </div>
+
+              <div
+                ref="landmarkList"
+                class="inventory-list os-well"
+                tabindex="0"
+                role="region"
+                aria-label="랜드마크 목록"
+              >
+                <ul v-if="visible.length" class="os-list">
+                  <li v-for="item in visible" :key="item.id">
+                    <!-- Owned Landmark Row -->
+                    <button
+                      v-if="owned.has(item.id)"
+                      type="button"
+                      class="os-row hub-vitrine-card"
+                      :class="{
+                        'is-selected': activeItem?.id === item.id,
+                        'is-placed': displayed.has(item.id),
+                      }"
+                      :aria-pressed="displayed.has(item.id)"
+                      :aria-label="`${item.label} (${item.name})`"
+                      @click="toggleDisplay(item)"
                     >
-                      {{ displayed.has(item.id) ? '지도 표시' : '보유 중' }}
-                    </span>
-                  </button>
+                      <span class="row-thumb">
+                        <CollectionFigurine :id="item.id" />
+                      </span>
+                      <span class="row-text">
+                        <strong class="row-name">{{ item.name }}</strong>
+                        <small class="row-region">{{ item.label }}</small>
+                      </span>
+                      <span
+                        class="os-badge"
+                        :class="displayed.has(item.id) ? 'os-badge--blue' : 'os-badge--green'"
+                      >
+                        {{ displayed.has(item.id) ? '지도 표시' : '보유 중' }}
+                      </span>
+                    </button>
 
-                  <!-- Locked Landmark Row -->
+                    <!-- Locked Landmark Row -->
+                    <button
+                      v-else
+                      type="button"
+                      class="os-row hub-locked-card"
+                      :class="{ 'is-selected': activeItem?.id === item.id }"
+                      @click="selectLocked(item)"
+                    >
+                      <span class="row-thumb is-locked">
+                        <CollectionFigurine :id="item.id" />
+                      </span>
+                      <span class="row-text">
+                        <strong class="row-name">{{ item.name }}</strong>
+                        <small class="row-region">{{ item.label }}</small>
+                      </span>
+                      <span class="os-badge">
+                        <OsIcon name="lock" :size="11" />
+                        미수집
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+                <p v-else class="os-empty">선택한 구역의 기록이 없어요.</p>
+              </div>
+
+              <!-- Bottom Action Inspector for Active Item -->
+              <fieldset v-if="activeItem" class="os-group inventory-inspector">
+                <legend>{{ activeItem.label }} · {{ activeItem.name }}</legend>
+
+                <template v-if="owned.has(activeItem.id)">
+                  <p class="os-meta inspector-copy">
+                    {{ displayed.has(activeItem.id)
+                      ? '현재 지도 위에 배치되어 있어요. 버튼을 눌러 숨길 수 있어요.'
+                      : '보유 중인 랜드마크예요. 지도에 배치해 색칠해 보세요.' }}
+                  </p>
                   <button
-                    v-else
                     type="button"
-                    class="os-row hub-locked-card"
-                    :class="{ 'is-selected': activeItem?.id === item.id }"
-                    @click="selectLocked(item)"
+                    class="os-btn os-btn--block"
+                    :class="{ 'os-btn--primary': !displayed.has(activeItem.id) }"
+                    @click="toggleDisplay(activeItem)"
                   >
-                    <span class="row-thumb is-locked">
-                      <CollectionFigurine :id="item.id" />
-                    </span>
-                    <span class="row-text">
-                      <strong class="row-name">{{ item.name }}</strong>
-                      <small class="row-region">{{ item.label }}</small>
-                    </span>
-                    <span class="os-badge">
-                      <OsIcon name="lock" :size="11" />
-                      미수집
-                    </span>
+                    <OsIcon name="map" :size="14" />
+                    {{ displayed.has(activeItem.id) ? '지도에서 숨기기' : '지도에 배치하기' }}
                   </button>
-                </li>
-              </ul>
-              <p v-else class="os-empty">선택한 구역의 기록이 없어요.</p>
-            </div>
+                </template>
 
-            <!-- Bottom Action Inspector for Active Item -->
-            <fieldset v-if="activeItem" class="os-group inventory-inspector">
-              <legend>{{ activeItem.label }} · {{ activeItem.name }}</legend>
+                <template v-else>
+                  <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
+                    {{ visitFeedback(visitResults[activeItem.id]) }}
+                  </p>
+                  <p v-else-if="demo" class="os-meta inspector-copy">
+                    체험 수집은 실제 방문 기록과 별도로 저장돼요.
+                  </p>
+                  <p v-else-if="activeItem.visit" class="os-meta inspector-copy">
+                    {{ activeItem.visit.name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 인증할 수 있어요.
+                  </p>
+                  <p v-else class="os-meta inspector-copy">
+                    이 랜드마크의 방문 인증 지점을 준비 중이에요.
+                  </p>
 
-              <template v-if="owned.has(activeItem.id)">
-                <p class="os-meta inspector-copy">
-                  {{ displayed.has(activeItem.id)
-                    ? '현재 지도 위에 배치되어 있어요. 버튼을 눌러 숨길 수 있어요.'
-                    : '보유 중인 랜드마크예요. 지도에 배치해 색칠해 보세요.' }}
-                </p>
-                <button
-                  type="button"
-                  class="os-btn os-btn--block"
-                  :class="{ 'os-btn--primary': !displayed.has(activeItem.id) }"
-                  @click="toggleDisplay(activeItem)"
-                >
-                  <OsIcon name="map" :size="14" />
-                  {{ displayed.has(activeItem.id) ? '지도에서 숨기기' : '지도에 배치하기' }}
-                </button>
-              </template>
-
-              <template v-else>
-                <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
-                  {{ visitFeedback(visitResults[activeItem.id]) }}
-                </p>
-                <p v-else-if="demo" class="os-meta inspector-copy">
-                  체험 수집은 실제 방문 기록과 별도로 저장돼요.
-                </p>
-                <p v-else-if="activeItem.visit" class="os-meta inspector-copy">
-                  {{ activeItem.visit.name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 인증할 수 있어요.
-                </p>
-                <p v-else class="os-meta inspector-copy">
-                  이 랜드마크의 방문 인증 지점을 준비 중이에요.
-                </p>
-
-                <button
-                  v-if="demo"
-                  class="os-btn os-btn--primary os-btn--block is-demo"
-                  type="button"
-                  @click="unlockDemo(activeItem)"
-                >체험 수집</button>
-                <button
-                  v-else-if="activeItem.visit"
-                  class="os-btn os-btn--primary os-btn--block"
-                  type="button"
-                  :aria-label="activeItem.name + ' 위치 인증'"
-                  :disabled="Boolean(locatingId)"
-                  @click="locate(activeItem)"
-                >
-                  <OsIcon name="location" :size="14" />
-                  {{ locatingId === activeItem.id ? '확인 중…' : '현재 위치로 인증' }}
-                </button>
-              </template>
-            </fieldset>
-          </aside>
+                  <button
+                    v-if="demo"
+                    class="os-btn os-btn--primary os-btn--block is-demo"
+                    type="button"
+                    @click="unlockDemo(activeItem)"
+                  >체험 수집</button>
+                  <button
+                    v-else-if="activeItem.visit"
+                    class="os-btn os-btn--primary os-btn--block"
+                    type="button"
+                    :aria-label="activeItem.name + ' 위치 인증'"
+                    :disabled="Boolean(locatingId)"
+                    @click="locate(activeItem)"
+                  >
+                    <OsIcon name="location" :size="14" />
+                    {{ locatingId === activeItem.id ? '확인 중…' : '현재 위치로 인증' }}
+                  </button>
+                </template>
+              </fieldset>
+            </aside>
+          </div>
         </div>
       </div>
     </div>
@@ -700,7 +777,7 @@ onBeforeUnmount(() => {
     <!-- Bottom Status Bar -->
     <footer class="os-statusbar">
       <span v-if="notice" class="statusbar-notice" role="status">{{ notice }}</span>
-      <span v-else>{{ splitView ? '왼쪽 지도와 오른쪽 랜드마크 목록을 동시에 보고 있어요.' : '화면을 좌우로 스와이프해 앞면(지도)과 뒷면(랜드마크 목록)을 전환하세요.' }}</span>
+      <span v-else>{{ splitView ? '왼쪽 지도와 오른쪽 랜드마크 목록을 동시에 보고 있어요.' : '입체 구체를 좌우로 스와이프해 앞면(지도)과 뒷면(랜드마크 목록)을 회전하세요.' }}</span>
       <span class="statusbar-right os-mono">
         배치 {{ displayed.size }} · 보유 {{ owned.size }} / {{ landmarks.length }}
       </span>
@@ -710,7 +787,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .landmark-hub {
-  background: var(--os-paper);
+  background: #ffffff;
 }
 
 .group-filters {
@@ -738,7 +815,7 @@ onBeforeUnmount(() => {
   color: #784c00;
 }
 
-/* ══════════ VIRTUAL 3D SPHERE MODE ══════════ */
+/* ══════════ VIRTUAL 3D SPHERE STAGE (CRISP WHITE BACKGROUND) ══════════ */
 .hub-main-grid {
   flex: 1;
   min-height: 0;
@@ -746,7 +823,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 0%, rgba(226, 242, 255, 0.9) 55%, rgba(206, 229, 255, 0.84) 100%);
+  background: #ffffff;
 }
 
 .hub-main-grid.is-sphere-mode {
@@ -767,21 +844,32 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--os-line-soft);
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(8px);
+  background: #ffffff;
+  z-index: 5;
 }
 
 .sphere-hint-text {
   font-size: var(--os-text-xs);
   text-align: center;
-  color: var(--os-blue-700);
-  font-weight: 600;
+  color: var(--os-blue-600);
+  font-weight: 700;
 }
 
 .is-sphere-mode .sphere-viewport {
   flex: 1;
   min-height: 0;
-  padding: 14px 18px 18px;
+  padding: 12px 16px 16px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.is-sphere-mode .sphere-orb-wrap {
+  position: relative;
+  width: min(100%, 640px);
+  height: 100%;
+  min-height: 420px;
   display: grid;
   place-items: center;
   perspective: 1400px;
@@ -789,11 +877,13 @@ onBeforeUnmount(() => {
 
 .is-sphere-mode .sphere-rotor {
   position: relative;
-  width: min(100%, 640px);
+  width: 100%;
   height: 100%;
-  min-height: 440px;
   transform-style: preserve-3d;
-  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-sphere-mode .sphere-rotor.is-rotating {
   will-change: transform;
 }
 
@@ -801,44 +891,93 @@ onBeforeUnmount(() => {
   transition: none;
 }
 
+/* Front & Back Virtual Sphere Faces (translateZ(0) keeps 1:1 native sharpness with zero perspective blur!) */
 .is-sphere-mode .sphere-face {
   position: absolute;
   inset: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  border: 1.5px solid var(--os-line-strong);
-  border-radius: 22px;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.92),
-    0 24px 48px -18px rgba(24, 58, 138, 0.34);
   overflow: hidden;
 }
 
 .is-sphere-mode .sphere-face--front {
-  transform: rotateY(0deg) translateZ(1px);
+  transform: rotateY(0deg);
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+  box-shadow: none;
+  padding: 8px 12px;
 }
 
 .is-sphere-mode .sphere-face--back {
-  transform: rotateY(180deg) translateZ(1px);
-  border-left: 1.5px solid var(--os-line-strong);
+  transform: rotateY(180deg);
+  width: min(100%, 440px);
+  margin: 0 auto;
+  border: 1.5px solid #93c5fd;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 12px 28px -12px rgba(33, 81, 196, 0.16);
+  padding: 16px 16px;
+}
+
+.is-sphere-mode .sphere-rotor.is-face-map:not(.is-rotating) .sphere-face--back {
+  pointer-events: none;
+}
+
+.is-sphere-mode .sphere-rotor.is-face-list:not(.is-rotating) .sphere-face--front {
+  pointer-events: none;
+}
+
+.is-sphere-mode .atlas-pane__head {
+  justify-content: space-between;
+  position: relative;
+  z-index: 2;
+}
+
+.is-sphere-mode .atlas-pane__well {
+  background: #ffffff;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.is-sphere-mode .inventory-pane__head {
+  align-items: center;
+}
+
+.is-sphere-mode .inventory-list {
+  border-radius: 10px;
+  border-color: #bfdbfe;
+  background: #ffffff;
+}
+
+.is-sphere-mode .inventory-inspector {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border-color: #93c5fd;
+  background: #f5faff;
 }
 
 /* ══════════ SIMULTANEOUS SPLIT MODE (LEFT: MAP, RIGHT: LANDMARKS) ══════════ */
 .hub-main-grid.is-split-mode {
-  background: var(--os-paper);
+  background: #ffffff;
 }
 
-.is-split-mode .sphere-viewport {
+.is-split-mode .sphere-viewport,
+.is-split-mode .sphere-orb-wrap {
   flex: 1;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   display: flex;
+  background: #ffffff;
 }
 
 .is-split-mode .sphere-rotor {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 390px);
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 324px);
   transform: none !important;
 }
 
@@ -848,16 +987,17 @@ onBeforeUnmount(() => {
   backface-visibility: visible;
   border-radius: 0;
   box-shadow: none;
+  border: 0;
 }
 
 /* ══════════ SHARED PANES ══════════ */
 .atlas-pane {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   padding: 12px 14px;
-  background: linear-gradient(180deg, rgba(252, 254, 255, 0.96) 0%, rgba(236, 247, 255, 0.94) 100%);
+  background: #ffffff;
 }
 
 .atlas-pane__head {
@@ -866,6 +1006,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  flex: none;
 }
 
 .atlas-pane__head-right {
@@ -876,26 +1017,26 @@ onBeforeUnmount(() => {
 
 .atlas-pane__meta {
   font-size: var(--os-text-xs);
-  color: var(--os-ink-2);
+  color: var(--os-blue-700);
+  font-weight: 700;
 }
 
 .atlas-pane__well {
   flex: 1;
   min-height: 0;
-  background:
-    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.92), rgba(225, 242, 255, 0.72));
+  background: #ffffff;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .inventory-pane {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
   padding: 12px 14px;
-  border-left: 1px solid var(--os-line);
-  background: var(--os-sky-50);
+  border-left: 1px solid #cfe3fc;
+  background: #f8fbff;
 }
 
 .inventory-pane__head {
@@ -908,7 +1049,8 @@ onBeforeUnmount(() => {
 
 .inventory-title {
   font-size: var(--os-text-md);
-  font-weight: 700;
+  font-weight: 800;
+  color: var(--os-ink);
 }
 
 .inventory-list {
@@ -917,6 +1059,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  background: #ffffff;
 }
 
 .row-thumb {
@@ -924,17 +1067,17 @@ onBeforeUnmount(() => {
   height: 34px;
   flex: none;
   padding: 2px;
-  border: 1px solid var(--os-line);
+  border: 1px solid #bfdbfe;
   border-radius: var(--os-radius-sm);
-  background: var(--os-white);
+  background: #ffffff;
   display: grid;
   place-items: center;
 }
 
 .row-thumb.is-locked {
-  background: var(--os-sky-50);
-  filter: grayscale(1);
-  opacity: 0.45;
+  background: #f1f7ff;
+  filter: grayscale(0.85);
+  opacity: 0.65;
 }
 
 .row-text {
@@ -946,7 +1089,7 @@ onBeforeUnmount(() => {
 
 .row-name {
   font-size: var(--os-text-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--os-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -955,23 +1098,24 @@ onBeforeUnmount(() => {
 
 .row-region {
   font-size: var(--os-text-xs);
-  color: var(--os-ink-3);
+  color: var(--os-blue-600);
+  font-weight: 600;
 }
 
 .inventory-inspector {
   flex: none;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .inspector-copy {
   font-size: var(--os-text-xs);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .inspector-status {
   font-size: var(--os-text-xs);
-  padding: 7px 9px;
+  padding: 6px 8px;
 }
 
 .statusbar-notice {
@@ -1004,8 +1148,17 @@ onBeforeUnmount(() => {
     padding: 8px 10px 12px;
   }
 
-  .is-sphere-mode .sphere-rotor {
-    min-height: 380px;
+  .is-sphere-mode .sphere-orb-wrap {
+    width: 100%;
+    min-height: 360px;
+  }
+
+  .is-sphere-mode .sphere-face--front {
+    padding: 6px;
+  }
+
+  .is-sphere-mode .sphere-face--back {
+    padding: 12px;
   }
 
   .sphere-hint-text {

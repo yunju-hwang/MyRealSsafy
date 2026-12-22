@@ -8,6 +8,7 @@ import TravelMap from './TravelMap.vue'
 import AttractionDiscovery from './AttractionDiscovery.vue'
 import AttractionDetailModal from './AttractionDetailModal.vue'
 import { useAuth } from './stores/auth'
+import { parseAttractionDescription } from './utils/formatAttractionText'
 
 const route = useRoute()
 const router = useRouter()
@@ -145,6 +146,8 @@ const inspectorSchedule = computed(() => {
     || (isFestival ? '프로그램별 상이' : '')
   return { dateRange, timeRange }
 })
+
+const inspectorSummary = computed(() => parseAttractionDescription(detail.value?.description || ''))
 
 const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
 
@@ -949,9 +952,17 @@ function reset() {
               </dl>
             </fieldset>
 
-            <div v-if="detail?.description" class="explore__desc os-well">
-              <span class="os-kicker">DESCRIPTION</span>
-              <p>{{ detail.description }}</p>
+            <div v-if="inspectorSummary.lead || inspectorSummary.facts.length" class="explore__desc os-well">
+              <span class="os-kicker">SUMMARY</span>
+              <p v-if="inspectorSummary.lead" class="explore__desc-lead">{{ inspectorSummary.lead }}</p>
+              <div v-if="inspectorSummary.facts.length" class="explore__desc-facts">
+                <span v-for="fact in inspectorSummary.facts.slice(0, 3)" :key="fact.label" class="os-badge">
+                  {{ fact.label }}: {{ fact.value }}
+                </span>
+              </div>
+              <p v-if="inspectorSummary.paragraphs.length" class="explore__desc-more os-meta">
+                {{ inspectorSummary.paragraphs[0] }}
+              </p>
             </div>
 
             <div class="explore__prop-actions">
@@ -981,7 +992,7 @@ function reset() {
                   :aria-pressed="Boolean(detail.bookmarked)"
                   @click="toggleBookmark"
                 >
-                  <OsIcon name="heart" :size="13" />
+                  <OsIcon name="star" :size="13" />
                   <span>{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</span>
                 </button>
                 <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
@@ -1965,6 +1976,36 @@ button.explore__crumb:hover {
 
 .explore__status-credit {
   margin-left: auto;
+}
+
+.explore__desc {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.explore__desc-lead {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.explore__desc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.explore__desc-more {
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: keep-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* Responsive: tablet & mobile */

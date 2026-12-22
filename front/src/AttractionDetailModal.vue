@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
+import { parseAttractionDescription } from './utils/formatAttractionText'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -27,6 +28,17 @@ const rewardPreview = ref(null)
 const festivalMatch = ref(null)
 const bookmarkBusy = ref(false)
 const bookmarkError = ref('')
+const showFullStory = ref(false)
+
+const formattedDesc = computed(() =>
+  parseAttractionDescription(displayPlace.value?.description || ''),
+)
+
+const visibleParagraphs = computed(() => {
+  const list = formattedDesc.value.paragraphs
+  if (showFullStory.value || list.length <= 3) return list
+  return list.slice(0, 3)
+})
 
 const normalizedId = computed(() => {
   const value = String(props.attractionId || '').trim()
@@ -140,6 +152,7 @@ watch(
     festivalMatch.value = null
     bookmarkError.value = ''
     activePhotoIndex.value = 0
+    showFullStory.value = false
 
     if (!isOpen || !id) {
       loading.value = false
@@ -290,48 +303,83 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               </div>
               <h2 class="adm-name">{{ displayPlace.name }}</h2>
 
-              <fieldset class="os-group adm-group">
-                <legend>상세 정보</legend>
-                <dl class="adm-dl">
+              <div class="adm-info-grid" aria-label="핵심 이용 정보">
+                <div class="adm-info-card adm-info-card--wide">
+                  <span class="adm-info-label"><OsIcon name="pin" :size="12" /> 주소</span>
+                  <strong class="adm-info-val">{{ [displayPlace.address, displayPlace.detailAddress].filter(Boolean).join(' ') || '정보 없음' }}</strong>
+                </div>
+                <div v-if="displayPlace.telephone" class="adm-info-card">
+                  <span class="adm-info-label">연락처</span>
+                  <strong class="adm-info-val os-mono">{{ displayPlace.telephone }}</strong>
+                </div>
+                <div v-if="eventDateDisplay" class="adm-info-card">
+                  <span class="adm-info-label"><OsIcon name="calendar" :size="12" /> 행사 기간</span>
+                  <strong class="adm-info-val os-mono">{{ eventDateDisplay }}</strong>
+                </div>
+                <div v-if="eventTimeDisplay" class="adm-info-card">
+                  <span class="adm-info-label">운영 시간</span>
+                  <strong class="adm-info-val">{{ eventTimeDisplay }}</strong>
+                </div>
+                <div v-if="safeHomepageUrl" class="adm-info-card adm-info-card--wide">
+                  <span class="adm-info-label">공식 홈페이지</span>
+                  <a class="adm-info-link" :href="safeHomepageUrl" target="_blank" rel="noopener noreferrer">
+                    {{ safeHomepageUrl }}
+                  </a>
+                </div>
+                <div v-if="rewardPreview?.reward" class="adm-info-card adm-info-card--wide">
+                  <span class="adm-info-label"><OsIcon name="star" :size="12" /> 방문 보상</span>
                   <div>
-                    <dt>주소</dt>
-                    <dd>{{ [displayPlace.address, displayPlace.detailAddress].filter(Boolean).join(' ') || '정보 없음' }}</dd>
+                    <span class="os-badge" :class="rewardPreview.rewardAvailable ? 'os-badge--lime' : 'os-badge--green'">
+                      {{ rewardPreview.reward.name }}{{ rewardPreview.rewardAvailable ? ' (첫 방문 지급)' : ' (획득 완료)' }}
+                    </span>
                   </div>
-                  <div v-if="displayPlace.telephone">
-                    <dt>연락처</dt>
-                    <dd class="os-mono">{{ displayPlace.telephone }}</dd>
-                  </div>
-                  <div v-if="eventDateDisplay">
-                    <dt>행사 기간</dt>
-                    <dd class="os-mono">{{ eventDateDisplay }}</dd>
-                  </div>
-                  <div v-if="eventTimeDisplay">
-                    <dt>운영 시간</dt>
-                    <dd>{{ eventTimeDisplay }}</dd>
-                  </div>
-                  <div v-if="safeHomepageUrl">
-                    <dt>홈페이지</dt>
-                    <dd>
-                      <a :href="safeHomepageUrl" target="_blank" rel="noopener noreferrer">{{ safeHomepageUrl }}</a>
-                    </dd>
-                  </div>
-                  <div v-if="rewardPreview?.reward">
-                    <dt>방문 보상</dt>
-                    <dd>
-                      <span class="os-badge" :class="rewardPreview.rewardAvailable ? 'os-badge--lime' : 'os-badge--green'">
-                        {{ rewardPreview.reward.name }}{{ rewardPreview.rewardAvailable ? ' (첫 방문 지급)' : ' (획득 완료)' }}
-                      </span>
-                    </dd>
-                  </div>
-                </dl>
-              </fieldset>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div v-if="displayPlace.description" class="adm-desc os-well">
-            <span class="os-kicker">DESCRIPTION</span>
-            <p>{{ displayPlace.description }}</p>
-          </div>
+          <section
+            v-if="formattedDesc.lead || formattedDesc.facts.length || formattedDesc.highlights.length || formattedDesc.paragraphs.length"
+            class="adm-guide"
+            aria-label="관광지 소개"
+          >
+            <div v-if="formattedDesc.lead" class="adm-spotlight">
+              <span class="os-kicker adm-spotlight__kicker">HIGHLIGHT SUMMARY</span>
+              <p class="adm-spotlight__text">{{ formattedDesc.lead }}</p>
+            </div>
+
+            <div v-if="formattedDesc.facts.length" class="adm-facts-grid">
+              <div v-for="fact in formattedDesc.facts" :key="fact.label" class="adm-fact-chip">
+                <span class="adm-fact-chip__label">{{ fact.label }}</span>
+                <span class="adm-fact-chip__val">{{ fact.value }}</span>
+              </div>
+            </div>
+
+            <ul v-if="formattedDesc.highlights.length" class="adm-highlights">
+              <li v-for="(point, idx) in formattedDesc.highlights" :key="idx" class="adm-highlight-item">
+                <span class="adm-highlight-dot" aria-hidden="true" />
+                <span>{{ point }}</span>
+              </li>
+            </ul>
+
+            <div v-if="formattedDesc.paragraphs.length" class="adm-story os-well">
+              <div class="adm-story__head">
+                <span class="os-kicker">PLACE GUIDE</span>
+                <span class="os-meta">{{ formattedDesc.paragraphs.length }}개 문단으로 정리됨</span>
+              </div>
+              <div class="adm-story__paras">
+                <p v-for="(para, idx) in visibleParagraphs" :key="idx">{{ para }}</p>
+              </div>
+              <button
+                v-if="formattedDesc.paragraphs.length > 3"
+                type="button"
+                class="os-btn os-btn--sm adm-story__toggle"
+                @click="showFullStory = !showFullStory"
+              >
+                {{ showFullStory ? '소개 접기' : `나머지 ${formattedDesc.paragraphs.length - 3}개 문단 더 보기` }}
+              </button>
+            </div>
+          </section>
 
           <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
 
@@ -345,7 +393,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               :aria-pressed="Boolean(detail.bookmarked)"
               @click="toggleBookmark"
             >
-              <OsIcon name="heart" :size="14" />
+              <OsIcon name="star" :size="14" />
               <span>{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</span>
             </button>
             <button
@@ -502,46 +550,165 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   line-height: 1.3;
 }
 
-.adm-group {
-  padding: 10px 12px;
-}
-
-.adm-dl {
-  margin: 0;
+.adm-info-grid {
   display: grid;
-  gap: 7px;
-  font-size: var(--os-text-xs);
-}
-
-.adm-dl > div {
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  align-items: baseline;
 }
 
-.adm-dl dt {
-  color: var(--os-ink-3);
+.adm-info-card {
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-25);
+  min-width: 0;
+}
+
+.adm-info-card--wide {
+  grid-column: 1 / -1;
+}
+
+.adm-info-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--os-blue-600);
+}
+
+.adm-info-val {
+  font-size: 12.5px;
   font-weight: 600;
-}
-
-.adm-dl dd {
-  margin: 0;
+  line-height: 1.48;
   color: var(--os-ink);
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-.adm-desc {
-  padding: 12px;
+.adm-info-link {
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.adm-guide {
+  display: grid;
+  gap: 12px;
+}
+
+.adm-spotlight {
   display: grid;
   gap: 6px;
+  padding: 13px 15px;
+  border: 1px solid var(--os-sky-300);
+  border-left: 4px solid var(--os-blue-500);
+  border-radius: var(--os-radius);
+  background: linear-gradient(180deg, #f3f9ff 0%, #eaf4ff 100%);
 }
 
-.adm-desc p {
-  font-size: var(--os-text-sm);
-  line-height: 1.65;
+.adm-spotlight__kicker {
+  color: var(--os-blue-600);
+}
+
+.adm-spotlight__text {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.68;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.adm-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.adm-fact-chip {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+}
+
+.adm-fact-chip__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--os-blue-600);
+}
+
+.adm-fact-chip__val {
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--os-ink-2);
-  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.adm-highlights {
+  list-style: none;
+  display: grid;
+  gap: 7px;
+  padding: 11px 13px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: var(--os-radius);
+  background: rgba(246, 255, 214, 0.45);
+}
+
+.adm-highlight-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.adm-highlight-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: var(--os-blue-500);
+  flex: none;
+}
+
+.adm-story {
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.adm-story__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--os-line);
+}
+
+.adm-story__paras {
+  display: grid;
+  gap: 11px;
+}
+
+.adm-story__paras p {
+  font-size: 13.5px;
+  line-height: 1.78;
+  letter-spacing: -0.005em;
+  color: var(--os-ink-2);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.adm-story__toggle {
+  justify-self: start;
 }
 
 .adm-actions {
@@ -559,9 +726,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 @media (max-width: 680px) {
   .adm-backdrop {
-    padding: 10px;
+    padding: 8px;
+  }
+  .adm-modal {
+    max-height: 92dvh;
   }
   .adm-top {
+    grid-template-columns: 1fr;
+  }
+  .adm-info-grid {
     grid-template-columns: 1fr;
   }
 }

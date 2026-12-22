@@ -6,6 +6,7 @@ import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import TravelMap from './TravelMap.vue'
+import NotionBlogEditor from './NotionBlogEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,8 +19,8 @@ const boardBadge = {
   COURSE: 'os-badge--lime',
   QNA: 'os-badge--coral',
 }
-const van = import.meta.env.BASE_URL + 'collage/community-travel-van.png'
 const board = ref('')
+const contentRef = ref(null)
 const keyword = ref('')
 const search = ref('')
 const page = ref(0)
@@ -64,7 +65,10 @@ function login(query = {}, course = null) {
   return router.push({ path: '/login', query: { next }, state: { courseDraft: course } })
 }
 
-watch([board, search, moderation], () => { page.value = 0 }, { flush: 'sync' })
+watch([board, search, moderation], () => {
+  page.value = 0
+  if (contentRef.value) contentRef.value.scrollTop = 0
+}, { flush: 'sync' })
 watch([board, search, page, moderation, refreshList], async ([type, term, index, manage], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
@@ -410,6 +414,69 @@ function webUrl(value) {
   try { return ['http:', 'https:'].includes(new URL(value).protocol) } catch { return false }
 }
 
+function parseBlogBlocks(rawContent) {
+  const lines = String(rawContent || '').split('\n')
+  const blocks = []
+  let bullets = []
+
+  const flushBullets = () => {
+    if (bullets.length) {
+      blocks.push({ type: 'bullets', items: bullets })
+      bullets = []
+    }
+  }
+
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    if (!line.trim()) {
+      flushBullets()
+      continue
+    }
+    const imgMatch = line.match(/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)\s*$/)
+    if (imgMatch && webUrl(imgMatch[2])) {
+      flushBullets()
+      blocks.push({ type: 'image', caption: imgMatch[1], url: imgMatch[2] })
+      continue
+    }
+    if (/^---+$/.test(line.trim())) {
+      flushBullets()
+      blocks.push({ type: 'divider' })
+      continue
+    }
+    if (line.startsWith('## ')) {
+      flushBullets()
+      blocks.push({ type: 'heading', text: line.slice(3) })
+      continue
+    }
+    if (line.startsWith('> 💡 ')) {
+      flushBullets()
+      blocks.push({ type: 'callout', text: line.slice(4) })
+      continue
+    }
+    if (line.startsWith('> ')) {
+      flushBullets()
+      blocks.push({ type: 'quote', text: line.slice(2) })
+      continue
+    }
+    if (line.startsWith('- ')) {
+      bullets.push(line.slice(2))
+      continue
+    }
+    flushBullets()
+    blocks.push({ type: 'paragraph', text: line })
+  }
+  flushBullets()
+  return blocks
+}
+
+const renderedPostBlocks = computed(() => parseBlogBlocks(detail.value?.post?.content || ''))
+
+const extraGalleryImages = computed(() => {
+  const all = (detail.value?.imageUrls || []).filter(webUrl)
+  const inlineUrls = new Set(renderedPostBlocks.value.filter(b => b.type === 'image').map(b => b.url))
+  return all.filter(url => !inlineUrls.has(url))
+})
+
 function formatDate(value) {
   return value ? new Date(value).toLocaleDateString('ko-KR') : ''
 }
@@ -418,7 +485,11 @@ function formatDate(value) {
 <template>
   <div class="os-app cm-app">
     <div class="os-toolbar cm-toolbar">
-      <RouterLink v-if="selectedId || selectedNoticeId" class="os-btn os-btn--sm" to="/community">
+      <button v-if="draft" type="button" class="os-btn os-btn--sm" :disabled="busy" @click="draft = null">
+        <OsIcon name="back" :size="14"/>
+        <span>게시글 목록</span>
+      </button>
+      <RouterLink v-else-if="selectedId || selectedNoticeId" class="os-btn os-btn--sm" to="/community">
         <OsIcon name="back" :size="14"/>
         <span>게시글 목록</span>
       </RouterLink>
@@ -430,7 +501,7 @@ function formatDate(value) {
       <span class="os-toolbar__spacer"/>
 
       <button
-        v-if="admin && !selectedId && !selectedNoticeId"
+        v-if="admin && !draft && !selectedId && !selectedNoticeId"
         type="button"
         class="os-btn os-btn--sm"
         :aria-pressed="moderation"
@@ -450,7 +521,7 @@ function formatDate(value) {
       </button>
     </div>
 
-    <nav v-if="!selectedId && !selectedNoticeId && !moderation" class="os-tabs cm-tabs" aria-label="게시글 분류">
+    <nav v-if="!draft && !selectedId && !selectedNoticeId && !moderation" class="os-tabs cm-tabs" aria-label="게시글 분류">
       <button
         type="button"
         class="os-tab"
@@ -473,42 +544,38 @@ function formatDate(value) {
       </button>
     </nav>
 
-    <section class="os-content cm-content" aria-label="여행 게시판">
+    <section ref="contentRef" class="os-content cm-content" aria-label="여행 게시판">
       <p v-if="actionError" class="os-alert" role="alert">
         <OsIcon name="info" :size="15"/>
         <span>{{ actionError }}</span>
       </p>
 
-      <!-- Compose / Edit Form -->
+      <!-- Notion-Style Blog Compose / Edit Form -->
       <form v-if="draft" class="os-panel cm-compose" @submit.prevent="savePost">
         <div class="cm-compose__head">
           <OsIcon name="edit" :size="16"/>
-          <h2>{{ draft.postId ? '게시글 수정' : '게시글 작성' }}</h2>
+          <h2>{{ draft.postId ? '게시글 수정' : '새 블로그 게시글 작성' }}</h2>
+          <span class="os-badge os-badge--lime">NOTION STYLE</span>
+          <label class="cm-compose__board-pick">
+            <span class="sr-only">게시판 선택</span>
+            <select v-model="draft.boardType" class="os-select cm-compose__board-select" :disabled="busy" aria-label="게시판">
+              <option v-for="(label, key) in boards" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </label>
         </div>
 
         <div class="cm-compose__body">
-          <fieldset class="os-group cm-group">
-            <legend>게시글 내용</legend>
-            <label class="os-field">
-              <span>게시판</span>
-              <select v-model="draft.boardType" class="os-select" :disabled="busy">
-                <option v-for="(label, key) in boards" :key="key" :value="key">{{ label }}</option>
-              </select>
-            </label>
-            <label class="os-field">
-              <span>제목</span>
-              <input v-model="draft.title" class="os-input" maxlength="200" required :readonly="busy">
-            </label>
-            <label class="os-field">
-              <span>내용</span>
-              <textarea v-model="draft.content" class="os-textarea" maxlength="10000" rows="6" required :readonly="busy"></textarea>
-            </label>
-          </fieldset>
+          <NotionBlogEditor
+            v-model="draft.content"
+            v-model:title="draft.title"
+            v-model:images-value="draft.images"
+            :disabled="busy"
+          />
 
           <details class="os-well cm-details" :open="Boolean(draft.planId)">
             <summary class="cm-details__summary">
-              <OsIcon name="plus" :size="14"/>
-              <span>이미지 및 여행 일정 지도 첨부</span>
+              <OsIcon name="map" :size="14"/>
+              <span>여행 일정 지도 첨부</span>
             </summary>
             <div class="cm-details__body">
               <div v-if="draft.planId" class="os-alert os-alert--ok cm-plan-attached-pill">
@@ -516,10 +583,6 @@ function formatDate(value) {
                 <span>{{ draft.planTitle || `여행 일정 #${draft.planId}` }} (일정과 카카오 지도가 게시글에 함께 첨부됩니다)</span>
                 <button type="button" class="os-btn os-btn--ghost os-btn--sm" @click="draft.planId = ''; draft.planTitle = ''">첨부 해제</button>
               </div>
-              <label class="os-field">
-                <span>이미지 주소 (한 줄에 하나)</span>
-                <textarea v-model="draft.images" class="os-textarea" rows="3" :readonly="busy" placeholder="https://..."></textarea>
-              </label>
               <div>
                 <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="loadPlans">
                   <OsIcon name="calendar" :size="13"/>
@@ -540,7 +603,7 @@ function formatDate(value) {
           <div class="cm-actions">
             <button class="os-btn os-btn--primary" :disabled="busy">
               <OsIcon name="check" :size="14"/>
-              <span>저장</span>
+              <span>게시글 발행</span>
             </button>
             <button type="button" class="os-btn" :disabled="busy" @click="draft = null">취소</button>
           </div>
@@ -548,7 +611,7 @@ function formatDate(value) {
       </form>
 
       <!-- Notice Detail View -->
-      <template v-if="selectedNoticeId">
+      <template v-else-if="selectedNoticeId">
         <p v-if="noticeDetailError" class="os-alert" role="alert">
           <OsIcon name="info" :size="15"/>
           <span>{{ noticeDetailError }}</span>
@@ -599,10 +662,26 @@ function formatDate(value) {
               <h2 class="cm-article__title">{{ detail.post.title }}</h2>
             </header>
 
-            <div class="cm-article__body">
-              <p class="community-content">{{ detail.post.content }}</p>
-              <div v-if="detail.imageUrls.filter(webUrl).length" class="cm-gallery">
-                <figure v-for="(url, index) in detail.imageUrls.filter(webUrl)" :key="index" class="os-well cm-gallery__item">
+            <div class="cm-article__body cm-blog-body">
+              <template v-for="(blk, idx) in renderedPostBlocks" :key="'b-' + idx">
+                <h3 v-if="blk.type === 'heading'" class="cm-blog-h3">{{ blk.text }}</h3>
+                <div v-else-if="blk.type === 'callout'" class="cm-blog-callout">
+                  <span aria-hidden="true">💡</span>
+                  <p>{{ blk.text }}</p>
+                </div>
+                <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote">{{ blk.text }}</blockquote>
+                <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list">
+                  <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
+                </ul>
+                <hr v-else-if="blk.type === 'divider'" class="cm-blog-divider">
+                <figure v-else-if="blk.type === 'image'" class="cm-blog-figure">
+                  <img class="community-attachment" :src="blk.url" :alt="blk.caption || ''" loading="lazy">
+                  <figcaption v-if="blk.caption">{{ blk.caption }}</figcaption>
+                </figure>
+                <p v-else class="community-content">{{ blk.text }}</p>
+              </template>
+              <div v-if="extraGalleryImages.length" class="cm-gallery">
+                <figure v-for="(url, index) in extraGalleryImages" :key="index" class="os-well cm-gallery__item">
                   <img class="community-attachment" :src="url" alt="" loading="lazy">
                 </figure>
               </div>
@@ -850,7 +929,6 @@ function formatDate(value) {
             <h1>커뮤니티</h1>
             <p class="os-meta">여행 후기와 코스를 나누고 궁금한 점을 물어보세요.</p>
           </div>
-          <img class="cm-banner__van" :src="van" width="160" height="106" alt="">
         </div>
 
         <form v-if="!moderation" class="cm-search-bar" role="search" @submit.prevent="search = keyword.trim()">
@@ -948,9 +1026,114 @@ function formatDate(value) {
 </template>
 
 <style scoped>
+.cm-app {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cm-toolbar {
+  flex: none;
+}
+
 .cm-tabs {
+  flex: none;
+  padding: 6px 12px 0;
+  min-height: 38px;
   overflow-x: auto;
   flex-wrap: nowrap;
+  z-index: 4;
+}
+
+.cm-tabs .os-tab {
+  top: 0;
+  flex: none;
+  min-height: 32px;
+  margin-bottom: -1px;
+}
+
+.cm-app > .os-statusbar {
+  flex: none;
+}
+
+.cm-compose__board-pick {
+  margin-left: auto;
+}
+
+.cm-compose__board-select {
+  width: auto;
+  min-width: 112px;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: var(--os-text-xs);
+}
+
+.cm-blog-body {
+  display: grid;
+  gap: 12px;
+}
+
+.cm-blog-h3 {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--os-blue-700);
+  margin-top: 6px;
+}
+
+.cm-blog-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: 8px;
+  background: var(--os-lime-soft);
+  color: var(--os-ink);
+  font-weight: 600;
+}
+
+.cm-blog-quote {
+  margin: 0;
+  padding: 8px 14px;
+  border-left: 3.5px solid var(--os-blue-500);
+  border-radius: 0 6px 6px 0;
+  background: var(--os-sky-25);
+  color: var(--os-ink-2);
+  font-style: italic;
+}
+
+.cm-blog-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  color: var(--os-ink);
+}
+
+.cm-blog-divider {
+  border: 0;
+  border-top: 1.5px solid var(--os-line);
+  margin: 4px 0;
+}
+
+.cm-blog-figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.cm-blog-figure img {
+  width: 100%;
+  max-height: 440px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--os-line);
+}
+
+.cm-blog-figure figcaption {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
+  text-align: center;
 }
 
 .cm-toolbar__title {
@@ -1001,6 +1184,9 @@ function formatDate(value) {
 }
 
 .cm-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1023,14 +1209,6 @@ function formatDate(value) {
 
 .cm-banner__copy h1 {
   font-size: var(--os-text-xl);
-}
-
-.cm-banner__van {
-  width: 118px;
-  height: auto;
-  border-radius: var(--os-radius-sm);
-  flex: none;
-  object-fit: contain;
 }
 
 .cm-search-bar {
@@ -1398,10 +1576,6 @@ function formatDate(value) {
 @media (max-width: 560px) {
   .cm-content {
     padding: 12px;
-  }
-
-  .cm-banner__van {
-    display: none;
   }
 
   .cm-post-entry {

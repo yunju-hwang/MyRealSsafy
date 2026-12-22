@@ -48,6 +48,8 @@ function changeMonth(offset) {
           :aria-pressed="day === start || day === end"
           :class="{
             'tp-in-range': start && end && day > start && day < end,
+            'is-start': Boolean(start && day === start),
+            'is-end': Boolean(end && day === end),
             'is-today': day === today,
           }"
           @click="emit('select', day)"
@@ -58,15 +60,26 @@ function changeMonth(offset) {
 
     <p class="cal-foot os-meta">
       <OsIcon name="calendar" :size="13" />
-      <span>{{ range && start && !end ? '종료일을 선택하세요.' : range ? '출발일과 종료일을 선택하세요.' : '출발일을 선택하세요.' }}</span>
+      <span>
+        {{
+          range && start && !end
+            ? '종료일을 선택하세요 (당일치기는 같은 날 한 번 더 클릭)'
+            : range && start && end
+              ? '날짜가 선택되었어요. 다른 날짜를 클릭하면 새로 고를 수 있어요.'
+              : range
+                ? '달력에서 출발일과 종료일을 차례로 선택하세요 (최대 7일).'
+                : '출발일을 선택하세요.'
+        }}
+      </span>
     </p>
   </section>
 </template>
 
 <style scoped>
 .tp-calendar {
-  max-width: 360px;
-  padding: 10px 12px;
+  width: 100%;
+  max-width: 420px;
+  padding: 12px 14px;
   background: var(--os-white);
 }
 
@@ -111,7 +124,7 @@ function changeMonth(offset) {
 .cal-day {
   display: grid;
   place-items: center;
-  height: 30px;
+  height: 36px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--os-radius-sm);
@@ -150,7 +163,7 @@ function changeMonth(offset) {
 }
 
 .cal-empty {
-  height: 30px;
+  height: 36px;
 }
 
 .cal-foot {

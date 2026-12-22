@@ -393,8 +393,19 @@ input:focus, select:focus, textarea:focus {
   .os-sidebar { border-right: 0; border-bottom: 1px solid var(--os-line); }
   .os-content { padding: 12px; }
   .os-toolbar { padding: 6px 8px; gap: 6px; }
+  .os-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .os-tab { flex: none; white-space: nowrap; }
   .os-statusbar { flex-wrap: wrap; gap: 6px; padding: 4px 10px; }
   .os-statusbar > * + *::before { display: none; }
+  .os-group { padding: 11px 10px 10px; }
+}
+
+@media (max-width: 520px) {
+  .os-title { font-size: var(--os-text-lg); }
+  .os-btn { min-height: 34px; padding: 0 11px; }
+  .os-btn--sm { min-height: 28px; padding: 0 9px; }
+  .os-chip { min-height: 32px; padding: 0 10px; font-size: var(--os-text-xs); }
+  .os-table th, .os-table td { padding: 7px 8px; font-size: var(--os-text-xs); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -785,4 +785,16 @@ function reasonFor(stop) {
     align-items: flex-start;
   }
 }
+
+@media (max-width: 600px) {
+  .tp-stop {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+  .res-stop-actions,
+  .res-stop-detail-cta {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
 </style>
