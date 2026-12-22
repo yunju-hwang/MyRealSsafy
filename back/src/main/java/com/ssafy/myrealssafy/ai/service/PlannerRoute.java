@@ -257,7 +257,7 @@ public final class PlannerRoute {
         var previous = from;
         for (var item : day.items()) {
             var point = points.get(item.attractionId());
-            items.add(previous == null || point == null ? item : item.withTravel(travel(previous.point(), point, mode).from(previous.name())));
+            items.add(previous == null || point == null ? item.withTravel(null) : item.withTravel(travel(previous.point(), point, mode).from(previous.name())));
             previous = point == null ? null : new Place(item.name(), point);
         }
         var last = to == null || previous == null ? null : travel(previous.point(), to.point(), mode).from(previous.name());

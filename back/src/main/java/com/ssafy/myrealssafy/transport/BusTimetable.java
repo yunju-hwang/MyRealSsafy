@@ -69,7 +69,7 @@ public class BusTimetable {
                     "선택한 버스를 현재 시간표에서 찾을 수 없습니다. 다시 조회해 주세요.");
         }
         return new Ride(type, originId, destinationId, origin.label, destination.label, trip.grade(), trip.departureAt(),
-                trip.arrivalAt(), trip.adultFare(), destination.regionCode, destination.latitude, destination.longitude);
+                trip.arrivalAt(), trip.adultFare(), destination.regionCode, destination.latitude, destination.longitude, false);
     }
 
     /** 터미널의 위도와 경도. */
@@ -78,11 +78,28 @@ public class BusTimetable {
         return new double[] {terminal.latitude, terminal.longitude};
     }
 
-    /** 지정한 시각 이후 가장 먼저 출발하는 편. 배차가 공개되지 않은 날짜면 비어 있다. */
+    /** 지정한 시각 이후 가장 먼저 출발하는 편. 배차가 공개되지 않은 날짜면 내일 배차로 예상한 편이다. */
     public java.util.Optional<Ride> firstAfter(Type type, String originId, String destinationId, LocalDateTime after) {
-        return schedule(type, originId, destinationId, after.toLocalDate()).stream()
-                .filter(trip -> trip.arrivalAt() != null && trip.adultFare() != null && !trip.departureAt().isBefore(after))
-                .min(Comparator.comparing(Trip::departureAt)).map(trip -> ride(type, originId, destinationId, trip.departureAt()));
+        var tomorrow = LocalDate.now(KOREA).plusDays(1);
+        var trips = schedule(type, originId, destinationId, after.toLocalDate());
+        long shift = 0;
+        if (trips.isEmpty() && after.toLocalDate().isAfter(tomorrow)) {
+            // 배차는 며칠 앞까지만 공개되므로 먼 날짜는 내일 배차로 예상한다.
+            shift = java.time.temporal.ChronoUnit.DAYS.between(tomorrow, after.toLocalDate());
+            trips = schedule(type, originId, destinationId, tomorrow);
+        }
+        long days = shift;
+        return trips.stream().filter(trip -> trip.arrivalAt() != null && trip.adultFare() != null && !trip.departureAt().plusDays(days).isBefore(after))
+                .min(Comparator.comparing(Trip::departureAt)).map(trip -> expected(type, originId, destinationId, trip.grade(),
+                        trip.departureAt().plusDays(days), trip.arrivalAt().plusDays(days), trip.adultFare(), days > 0));
+    }
+
+    static Ride expected(Type type, String originId, String destinationId, String grade, LocalDateTime departureAt, LocalDateTime arrivalAt,
+                         long fare, boolean reference) {
+        var origin = BusTerminal.find(type, originId);
+        var destination = BusTerminal.find(type, destinationId);
+        return new Ride(type, originId, destinationId, origin.label, destination.label, grade, departureAt, arrivalAt, fare,
+                destination.regionCode, destination.latitude, destination.longitude, reference);
     }
 
     static List<Trip> select(Query query, List<Trip> trips, LocalDateTime now) {
@@ -156,8 +173,8 @@ public class BusTimetable {
     record Trip(Type type, String originName, String destinationName, String grade, LocalDateTime departureAt,
                 LocalDateTime arrivalAt, Long adultFare) {}
 
-    /** 여행 제안에 저장하는 버스 이동편. 좌표는 도착 후 동선의 출발점으로 쓴다. */
+    /** 여행 제안에 저장하는 버스 이동편. 좌표는 도착 후 동선의 출발점으로 쓴다. reference가 true면 배차가 공개되기 전이라 최근 배차로 예상한 편이다. */
     public record Ride(Type type, String originId, String destinationId, String originName, String destinationName, String grade,
                        LocalDateTime departureAt, LocalDateTime arrivalAt, Long adultFare, String destinationRegionCode,
-                       double destinationLatitude, double destinationLongitude) {}
+                       double destinationLatitude, double destinationLongitude, Boolean reference) {}
 }

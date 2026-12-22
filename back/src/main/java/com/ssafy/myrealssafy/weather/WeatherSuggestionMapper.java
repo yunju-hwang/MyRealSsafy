@@ -20,7 +20,7 @@ interface WeatherSuggestionMapper {
             JOIN attractions a ON a.attraction_id = i.attraction_id
             JOIN members m ON m.member_id = p.member_id
             WHERE p.plan_id = #{planId} AND i.item_id = #{itemId}
-              AND p.deleted_at IS NULL AND p.status IN ('CONFIRMED','IN_PROGRESS')
+              AND p.deleted_at IS NULL AND p.status IN ('DRAFT','CONFIRMED','IN_PROGRESS')
               AND i.status = 'PLANNED' AND m.status = 'ACTIVE'
               AND a.is_active = TRUE AND a.indoor_type = 'OUTDOOR'
             """)

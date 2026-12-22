@@ -756,7 +756,7 @@ class MyrealssafyApplicationTests {
                         new java.math.BigDecimal("35.153"), new java.math.BigDecimal("129.151"), 0, 0)));
         when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
-                .thenReturn("[[42,43]]", "[[999]]");
+                .thenReturn("[[42,43]]", "[[999]]", "모름");
         when(aiSuggestions.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
             com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.PendingSuggestion row = invocation.getArgument(0);
             org.junit.jupiter.api.Assertions.assertEquals(101, row.memberId);
@@ -776,8 +776,11 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.proposedPlan.days[0].items[1].attractionId").value(44));
         mvc.perform(post("/api/v1/ai/plan-suggestions").header("Authorization", bearer)
                         .contentType("application/json").content(request))
-                .andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("AI_RESPONSE_INVALID"));
-        org.mockito.Mockito.verify(aiSuggestions).insert(org.mockito.ArgumentMatchers.any());
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.proposedPlan.days[0].items[0].attractionId").value(42));
+        // 모델이 읽을 수 없는 답만 돌려줘도 인기 순위로 일정을 만든다.
+        mvc.perform(post("/api/v1/ai/plan-suggestions").header("Authorization", bearer)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.proposedPlan.days[0].items[0].attractionId").value(42));
     }
 
     @Test
@@ -1101,15 +1104,15 @@ class MyrealssafyApplicationTests {
                 new com.ssafy.myrealssafy.ai.dto.AiConversationView.Summary(501, type, "부산 여행", now, now));
         when(aiConversations.lockOwned(101, 501)).thenReturn(501L);
         var saved = new com.ssafy.myrealssafy.ai.mapper.AiConversationMapper.SavedConditions(602, """
-                {"regionId":26,"startDate":"2026-12-20","endDate":"2026-12-22"}
-                """);
+                {"regionId":26,"startDate":"%s","endDate":"%s"}
+                """.formatted(java.time.LocalDate.now().plusDays(10), java.time.LocalDate.now().plusDays(12)));
         when(aiConversations.findLatestConditions(501)).thenReturn(null, null, saved, saved);
         when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.Region(26, null, "26", "부산광역시", 1)));
         when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
                 .thenReturn(saved.conditionsJson(), """
-                        {"travelerCount":2}
+                        {"travelerCount":2,"budget":500000,"transportType":"PUBLIC_TRANSPORT","origin":"수원시"}
                         """);
         var ids = new java.util.concurrent.atomic.AtomicLong(600);
         when(aiConversations.insertMessage(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
@@ -1123,14 +1126,17 @@ class MyrealssafyApplicationTests {
                                 {"message":"12월 20일부터 22일까지 부산으로 가"}
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.ready").value(false))
-                .andExpect(jsonPath("$.data.missingFields[0]").value("travelerCount"));
+                .andExpect(jsonPath("$.data.missingFields").value(org.hamcrest.Matchers.contains(
+                        "travelerCount", "budget", "transportType", "origin")));
         mvc.perform(post("/api/v1/ai/conversations/501/messages").header("Authorization", bearer)
                         .contentType("application/json").content("""
-                                {"message":"두 명이야"}
+                                {"message":"수원에서 두 명이 기차로 가고 예산은 50만원이야"}
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.ready").value(true))
                 .andExpect(jsonPath("$.data.conditions.regionId").value(26))
-                .andExpect(jsonPath("$.data.conditions.travelerCount").value(2));
+                .andExpect(jsonPath("$.data.conditions.travelerCount").value(2))
+                .andExpect(jsonPath("$.data.conditions.origin").value("수원시"))
+                .andExpect(jsonPath("$.data.content").value(org.hamcrest.Matchers.containsString("예산 500,000원")));
         org.mockito.Mockito.verify(aiConversations, org.mockito.Mockito.times(4))
                 .insertMessage(org.mockito.ArgumentMatchers.any());
     }

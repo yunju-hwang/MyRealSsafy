@@ -18,7 +18,7 @@ interface WeatherMonitoringMapper {
             JOIN travel_days d ON d.plan_id = p.plan_id
             JOIN travel_plan_items i ON i.day_id = d.day_id
             JOIN attractions a ON a.attraction_id = i.attraction_id
-            WHERE p.status IN ('CONFIRMED', 'IN_PROGRESS') AND p.deleted_at IS NULL
+            WHERE p.status IN ('DRAFT', 'CONFIRMED', 'IN_PROGRESS') AND p.deleted_at IS NULL
               AND m.status = 'ACTIVE' AND a.is_active = TRUE AND i.status = 'PLANNED'
               AND p.start_date <= #{windowEnd} AND p.end_date >= #{today}
               AND d.travel_date BETWEEN #{today} AND #{forecastEnd}

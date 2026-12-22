@@ -182,6 +182,11 @@ class PlannerFood {
     record Ranked(int rank, Long attractionId, String name, String menu, String category, String address, String phone, String placeUrl,
                   java.math.BigDecimal latitude, java.math.BigDecimal longitude, long distanceMeters, Price price, boolean bookmarked,
                   boolean selected, String reason) {
+        Ranked withSelected(boolean value) {
+            return new Ranked(rank, attractionId, name, menu, category, address, phone, placeUrl, latitude, longitude, distanceMeters, price,
+                    bookmarked, value, reason);
+        }
+
         Ranked withPrice(Price value) {
             return new Ranked(rank, attractionId, name, menu, category, address, phone, placeUrl, latitude, longitude, distanceMeters, value,
                     bookmarked, selected, reason);

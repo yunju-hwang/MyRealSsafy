@@ -62,6 +62,23 @@ public class KakaoPlaces {
         }
     }
 
+    /** 지역명이나 역 이름을 좌표로 바꾼다. 주소로 찾지 못하면 장소 이름으로 찾는다. */
+    public java.util.Optional<Location> locate(String text) {
+        if (key.isBlank() || text == null || text.isBlank()) return java.util.Optional.empty();
+        for (String path : List.of("/v2/local/search/address.json", "/v2/local/search/keyword.json")) {
+            try {
+                String body = http.get().uri(uri -> uri.path(path).queryParam("query", "{query}").queryParam("size", 1).build(text.strip()))
+                        .header("Authorization", "KakaoAK " + key).retrieve().body(String.class);
+                var first = json.readTree(body).path("documents").path(0);
+                if (first.path("y").asDouble(0) != 0) return java.util.Optional.of(new Location(first.path("y").asDouble(), first.path("x").asDouble()));
+            } catch (RestClientException | JacksonException | IllegalArgumentException ex) {
+                log.warn("Kakao location search failed: {}", ex.getClass().getSimpleName());
+                return java.util.Optional.empty();
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     static List<Place> parse(JsonNode root) {
         return root.path("documents").valueStream().filter(row -> !row.path("place_name").asText("").isBlank())
                 .filter(row -> row.path("y").asDouble(0) != 0 && row.path("x").asDouble(0) != 0)
@@ -78,5 +95,6 @@ public class KakaoPlaces {
     }
 
     public record Place(String id, String name, String category, String address, String phone, String url, double latitude, double longitude) {}
+    public record Location(double latitude, double longitude) {}
     private record Cached(List<Place> places, Instant expiresAt) {}
 }

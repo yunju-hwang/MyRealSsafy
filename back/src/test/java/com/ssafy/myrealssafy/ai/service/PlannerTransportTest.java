@@ -67,6 +67,28 @@ class PlannerTransportTest {
     }
 
     @Test
+    void choosesBusWhenNoKtxOrWhenFrugalTravelerArrivesEarlyEnough() {
+        when(recommender.pickBus(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any())).thenReturn(bus(12));
+        var noTrain = transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of(), 1, null, 0);
+        assertEquals("부산사상", noTrain.bus().destinationName());
+        when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any())).thenReturn(pick);
+        assertNull(transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of(), 1, null, 0).bus());
+        when(recommender.frugal(anyLong(), any())).thenReturn(true);
+        assertEquals(30_000L, transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of("짠돌이"), 1, null, 0).bus().adultFare());
+        // 오후 늦게 도착하는 버스는 저렴해도 첫날 관광 시간을 빼앗으므로 고르지 않는다.
+        when(recommender.pickBus(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any())).thenReturn(bus(15));
+        assertEquals("00011", transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of("짠돌이"), 1, null, 0).train().trainNumber());
+        var jeju = transport.choose(1, SEOUL, List.of(point("33.45", "126.55")), date, null, List.of(), 1, null, 0);
+        assertTrue(jeju.info().message().contains("항공료"));
+    }
+
+    private Optional<TransportRecommender.BusPick> bus(int arrivalHour) {
+        var ride = new com.ssafy.myrealssafy.transport.BusTimetable.Ride(com.ssafy.myrealssafy.transport.BusTimetable.Type.EXPRESS, "NAEK010", "NAEK703",
+                "서울경부", "부산사상", "고속", date.atTime(8, 0), date.atTime(arrivalHour, 0), 30_000L, "26", 35.16, 128.98, true);
+        return Optional.of(new TransportRecommender.BusPick(ride, date.atTime(7, 30), date.atTime(arrivalHour, 40), 300));
+    }
+
+    @Test
     void timetableFailureNeverBlocksPlanning() {
         when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any()))
                 .thenThrow(new ApiException(HttpStatus.BAD_GATEWAY, "KTX_TIMETABLE_UNAVAILABLE", ""));
