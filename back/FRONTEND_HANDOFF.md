@@ -33,4 +33,14 @@
 - 수집 버튼은 `/region-arrivals`를 호출합니다. 첫 지급은 `201`과 `rewardGranted: true`, 이미 받은 경우는 `200`과 `rewardGranted: false`가 반환됩니다. 첫 지급 뒤 `GET /inventory/objects`를 갱신해 주세요.
 - 지역 도착은 시·도 내 좌표를 기준으로 판단하며 정확도 100m 상한을 적용하지 않습니다. 개별 관광지 방문 인증인 `POST /visits`는 기존 관광지 거리·정확도 규칙을 사용합니다.
 
-새 로컬 DB에는 `back/database/migrations`의 `008`, `009`, `010`을 순서대로 적용해 주세요.
+## 관광지 상세와 커뮤니티 일정 지도
+
+- `GET /attractions/{attractionId}`에 `eventStartDate`, `eventEndDate`(`YYYY-MM-DD`), `operatingHours`가 추가됐습니다. TourAPI에 정보가 없으면 `null`이 올 수 있으므로 제공된 필드를 우선 사용하고, 필요한 경우 기존 표시 방식을 유지해 주세요.
+- `GET /plans/{planId}`는 공개 일정인 경우 비로그인 상태에서도 `200`을 반환하고, 비공개 일정을 게스트가 조회하면 `403`을 반환합니다. 커뮤니티 첨부 지도에서 비로그인 조기 종료를 제거하고, 게스트는 `api`, 로그인 사용자는 `auth.request`로 같은 경로를 호출하면 됩니다.
+
+## 자유 여행 일기
+
+- 로그인 후 `POST /records`에 `title`, `content`, 선택값 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`), 선택값 `visitId`를 보내 주세요. 방문과 연결하지 않으면 `visitId`를 생략합니다. 응답은 `201`이고 자유 일기의 `visitId`, `attractionId`, `attractionName`은 `null`입니다.
+- 서버에 저장한 자유 일기는 `GET /records`, `GET /records/{recordId}`, `PATCH /records/{recordId}`, `DELETE /records/{recordId}`를 공통으로 사용합니다. 기존 `POST /visits/{visitId}/records`도 사용할 수 있습니다.
+
+새 로컬 DB에는 `back/database/migrations`의 `008`부터 `011`까지 순서대로 적용해 주세요.

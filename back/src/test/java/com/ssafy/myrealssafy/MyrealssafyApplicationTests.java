@@ -1499,6 +1499,11 @@ class MyrealssafyApplicationTests {
         mvc.perform(get("/api/v1/plans/202").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.isPublic").value(true))
                 .andExpect(jsonPath("$.data.authorNickname").value("공개 작성자"));
+        mvc.perform(get("/api/v1/plans/202"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canEdit").value(false));
+        mvc.perform(get("/api/v1/plans/201"))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/plans/203").header("Authorization", bearer))
                 .andExpect(status().isNotFound());
         org.mockito.Mockito.verify(travelPlans).findDays(201);
@@ -1638,7 +1643,7 @@ class MyrealssafyApplicationTests {
         when(catalogMapper.findDetail(42L, null)).thenReturn(new AttractionCatalogMapper.DetailRow(
                 42L, "검증 미술관", 26L, "부산", 14, "문화시설", "부산", null,
                 new java.math.BigDecimal("35.16"), new java.math.BigDecimal("129.16"),
-                null, null, null, "INDOOR", false));
+                null, null, null, "INDOOR", false, 0L));
         when(catalogMapper.findImageUrls(42L)).thenReturn(java.util.List.of("https://example.com/test.png"));
 
         mvc.perform(get("/api/v1/attractions/42"))

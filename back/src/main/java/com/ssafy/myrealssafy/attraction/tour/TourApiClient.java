@@ -57,6 +57,11 @@ class TourApiClient {
         return request(BASE_URL, operation, filters, page, size);
     }
 
+    Page introduction(long contentId, int typeId) {
+        return request("detailIntro2", Map.of("contentId", Long.toString(contentId),
+                "contentTypeId", Integer.toString(typeId)), 1, 1);
+    }
+
     Page hubRankings(String baseYm, String districtCode, int page, int size) {
         return request(HUB_BASE_URL, "areaBasedList1",
                 Map.of("baseYm", baseYm, "areaCd", districtCode.substring(0, 2), "signguCd", districtCode), page, size);

@@ -73,7 +73,7 @@ public class TravelPlanController {
     public ResponseEntity<ApiResponse<Detail>> detail(@AuthenticationPrincipal AccessSession session,
             @PathVariable("planId") @Positive long planId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success("여행 계획 상세 조회 완료", plans.detail(session.memberId(), planId)));
+                .body(ApiResponse.success("여행 계획 상세 조회 완료", plans.detail(session == null ? null : session.memberId(), planId)));
     }
 
     @PatchMapping("/api/v1/plans/{planId}")

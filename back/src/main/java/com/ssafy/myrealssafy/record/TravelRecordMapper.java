@@ -13,11 +13,11 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 interface TravelRecordMapper {
     String COLUMNS = """
-            SELECT r.record_id, r.visit_id, v.member_id, v.attraction_id, a.title AS attraction_name,
+            SELECT r.record_id, r.visit_id, r.member_id, v.attraction_id, a.title AS attraction_name,
                    r.title, r.content, r.is_public, r.created_at, r.updated_at
-            FROM travel_records r JOIN visit_records v ON v.visit_id = r.visit_id
-            JOIN attractions a ON a.attraction_id = v.attraction_id
-            JOIN members m ON m.member_id = v.member_id
+            FROM travel_records r LEFT JOIN visit_records v ON v.visit_id = r.visit_id
+            LEFT JOIN attractions a ON a.attraction_id = v.attraction_id
+            JOIN members m ON m.member_id = r.member_id
             WHERE r.deleted_at IS NULL AND m.status = 'ACTIVE'
             """;
 
@@ -37,11 +37,19 @@ interface TravelRecordMapper {
     boolean existsForVisit(long visitId);
 
     @Insert("""
-            INSERT INTO travel_records (visit_id, title, content, is_public)
-            VALUES (#{visitId}, #{title}, #{content}, #{publicRecord})
+            INSERT INTO travel_records (visit_id, member_id, title, content, is_public)
+            SELECT visit_id, member_id, #{title}, #{content}, #{publicRecord}
+            FROM visit_records WHERE visit_id = #{visitId}
             """)
     int insert(@Param("visitId") long visitId, @Param("title") String title, @Param("content") String content,
                @Param("publicRecord") boolean publicRecord);
+
+    @Insert("""
+            INSERT INTO travel_records (member_id, title, content, is_public)
+            VALUES (#{memberId}, #{title}, #{content}, #{publicRecord})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "recordId", keyColumn = "record_id")
+    int insertFree(FreeInsert row);
 
     @Select(COLUMNS + " AND r.visit_id = #{visitId}")
     Row findByVisit(long visitId);
@@ -49,18 +57,18 @@ interface TravelRecordMapper {
     @Select(COLUMNS + " AND r.record_id = #{recordId}")
     Row find(long recordId);
 
-    @Select("SELECT v.member_id FROM travel_records r JOIN visit_records v ON v.visit_id = r.visit_id "
+    @Select("SELECT r.member_id FROM travel_records r "
             + "WHERE r.record_id = #{recordId} AND r.deleted_at IS NULL FOR UPDATE")
     Long lockOwner(long recordId);
 
     @Select("""
-            SELECT COUNT(*) FROM travel_records r JOIN visit_records v ON v.visit_id = r.visit_id
-            WHERE r.deleted_at IS NULL AND v.member_id = #{memberId}
+            SELECT COUNT(*) FROM travel_records r JOIN members m ON m.member_id = r.member_id
+            WHERE r.deleted_at IS NULL AND r.member_id = #{memberId} AND m.status = 'ACTIVE'
             """)
     long count(long memberId);
 
     @Select("<script>" + COLUMNS + """
-            AND v.member_id = #{memberId} ORDER BY
+            AND r.member_id = #{memberId} ORDER BY
             <choose>
              <when test="descending">r.created_at DESC, r.record_id DESC</when>
              <otherwise>r.created_at ASC, r.record_id ASC</otherwise>
@@ -104,9 +112,24 @@ interface TravelRecordMapper {
     @Delete("DELETE FROM travel_photos WHERE record_id = #{recordId}")
     void deletePhotos(long recordId);
 
-    record Row(long recordId, long visitId, long memberId, long attractionId, String attractionName, String title,
+    record Row(long recordId, Long visitId, long memberId, Long attractionId, String attractionName, String title,
                String content, boolean isPublic, Instant createdAt, Instant updatedAt) {}
     record Photo(long photoId, String imageUrl, int displayOrder) {}
+
+    class FreeInsert {
+        public Long recordId;
+        public final long memberId;
+        public final String title;
+        public final String content;
+        public final boolean publicRecord;
+
+        FreeInsert(long memberId, String title, String content, boolean publicRecord) {
+            this.memberId = memberId;
+            this.title = title;
+            this.content = content;
+            this.publicRecord = publicRecord;
+        }
+    }
 
     class PhotoInsert {
         public Long photoId;

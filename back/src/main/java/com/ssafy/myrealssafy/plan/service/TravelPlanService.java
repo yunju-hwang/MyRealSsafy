@@ -85,14 +85,14 @@ public class TravelPlanService {
     }
 
     @Transactional(readOnly = true)
-    public Detail detail(long memberId, long planId) {
+    public Detail detail(Long memberId, long planId) {
         var plan = mapper.findPlan(planId);
         if (plan == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
         }
         // 공개 여부와 소유권을 확인한 뒤 일정과 경비를 읽는다.
-        boolean owner = mapper.isOwner(planId, memberId);
-        String sharedRole = owner ? null : mapper.findSharedRole(planId, memberId);
+        boolean owner = memberId != null && mapper.isOwner(planId, memberId);
+        String sharedRole = memberId == null || owner ? null : mapper.findSharedRole(planId, memberId);
         if (!plan.isPublic() && !owner && sharedRole == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획을 볼 권한이 없습니다.");
         }
