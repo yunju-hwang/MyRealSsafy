@@ -6,6 +6,7 @@ import { api } from './api'
 import OsIcon from './os/OsIcon.vue'
 import TravelMap from './TravelMap.vue'
 import AttractionDiscovery from './AttractionDiscovery.vue'
+import AttractionDetailModal from './AttractionDetailModal.vue'
 import { useAuth } from './stores/auth'
 
 const route = useRoute()
@@ -14,17 +15,31 @@ const auth = useAuth()
 const keyword = ref(String(route.query.keyword || ''))
 const region = ref('')
 const type = ref('')
-const sort = ref('')
+const sort = ref('popularity,desc')
+const sortPreset = ref('popular')
 const selectedId = ref('')
 const modalAttractionId = ref('')
 const detailModalOpen = ref(false)
-const activePhotoIndex = ref(0)
 const viewMode = ref('details') // 'details' | 'icons' | 'map'
+const inspectorTab = ref('properties') // 'properties' | 'bookmarks'
+const bookmarkModalOpen = ref(false)
 const sidebarOpen = ref(false)
 const expandedProvinceId = ref(null)
 const selectionHeading = ref(null)
 const discoveryRef = ref(null)
 const discoveryWrap = ref(null)
+
+const sortOptions = [
+  { key: 'popular', label: '인기순', patterns: [] },
+  { key: 'spot', label: '명소', patterns: ['관광지', '명소'], fallbackId: 12 },
+  { key: 'festival', label: '축제·행사', patterns: ['축제', '행사', '공연'], fallbackId: 15 },
+  { key: 'culture', label: '문화시설', patterns: ['문화시설', '문화'], fallbackId: 14 },
+  { key: 'course', label: '여행코스', patterns: ['여행코스', '코스'], fallbackId: 25 },
+  { key: 'leports', label: '레포츠', patterns: ['레포츠', '스포츠'], fallbackId: 28 },
+  { key: 'stay', label: '숙박', patterns: ['숙박'], fallbackId: 32 },
+  { key: 'shopping', label: '쇼핑', patterns: ['쇼핑'], fallbackId: 38 },
+  { key: 'food', label: '음식점', patterns: ['음식점', '음식'], fallbackId: 39 },
+]
 
 const regions = ref([])
 const types = ref([])
@@ -47,9 +62,13 @@ const detail = ref(null)
 const detailError = ref('')
 const detailLoading = ref(false)
 const rewardPreview = ref(null)
-const weatherForecast = ref(null)
+const festivalMatch = ref(null)
 const bookmarkBusy = ref(false)
 const bookmarkError = ref('')
+const bookmarksData = ref(null)
+const bookmarksPage = ref(0)
+const bookmarksLoading = ref(false)
+const bookmarksError = ref('')
 const linkedId = computed(() => {
   const id = route.query.attractionId
   return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : ''
@@ -71,6 +90,69 @@ const subRegionsByParent = computed(() => {
   return map
 })
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
+const order = computed(() => sort.value || 'popularity,desc')
+
+function resolveTypeIdForOption(option) {
+  if (!option || option.key === 'popular') return ''
+  const matched = types.value.find(item =>
+    option.patterns.some(pattern => String(item.typeName || '').includes(pattern)),
+  )
+  if (matched) return matched.typeId
+  const byFallback = types.value.find(item => Number(item.typeId) === option.fallbackId)
+  return byFallback ? byFallback.typeId : (option.fallbackId ?? '')
+}
+
+function handleSortPresetChange(key) {
+  sortPreset.value = key
+  sort.value = 'popularity,desc'
+  if (key === 'popular') {
+    type.value = ''
+    return
+  }
+  const option = sortOptions.find(opt => opt.key === key)
+  type.value = resolveTypeIdForOption(option)
+}
+
+watch(type, nextType => {
+  if (!nextType) {
+    sortPreset.value = 'popular'
+    return
+  }
+  const matchedOption = sortOptions.find(opt => opt.key !== 'popular' && String(resolveTypeIdForOption(opt)) === String(nextType))
+  if (matchedOption) sortPreset.value = matchedOption.key
+})
+
+const ymd = date => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(date)
+
+function extractScheduleInfo(text = '') {
+  const source = String(text || '')
+  if (!source) return { dateRange: '', timeRange: '' }
+  const dateMatch = source.match(
+    /(\d{4}[.\-/년]\s*\d{1,2}[.\-/월]\s*\d{1,2}일?\s*[~\-–]\s*(?:\d{4}[.\-/년]\s*)?\d{1,2}[.\-/월]\s*\d{1,2}일?)/,
+  )
+  const timeMatch = source.match(
+    /(?:(?:운영|이용|관람|공연|행사|개방)\s*시간\s*[:：]?\s*)?((?:오전|오후)?\s*\d{1,2}\s*[:시]\s*\d{0,2}분?\s*[~\-–]\s*(?:오전|오후)?\s*\d{1,2}\s*[:시]\s*\d{0,2}분?)/,
+  )
+  return {
+    dateRange: dateMatch ? dateMatch[1].replace(/\s+/g, ' ').trim() : '',
+    timeRange: timeMatch ? timeMatch[1].replace(/\s+/g, ' ').trim() : '',
+  }
+}
+
+const inspectorSchedule = computed(() => {
+  const text = detail.value?.description || ''
+  const parsed = extractScheduleInfo(text)
+  const typeLabel = detail.value?.typeName || typeNames.value.get(selectedPlace.value?.typeId) || ''
+  const isFestival = /축제|행사|공연/.test(typeLabel) || detail.value?.typeId === 15
+  const dateRange = detail.value?.eventStartDate && detail.value?.eventEndDate
+    ? `${detail.value.eventStartDate} ~ ${detail.value.eventEndDate}`
+    : festivalMatch.value?.startDate && festivalMatch.value?.endDate
+      ? `${festivalMatch.value.startDate} ~ ${festivalMatch.value.endDate}`
+      : parsed.dateRange || (isFestival ? '홈페이지·현장 안내 참고' : '')
+  const timeRange = detail.value?.operatingHours || detail.value?.useTime || parsed.timeRange
+    || (isFestival ? '프로그램별 상이' : '')
+  return { dateRange, timeRange }
+})
 
 const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
 
@@ -138,33 +220,6 @@ watch([keyword, region, type, page, retry, sort], ([query, regionId, typeId, cur
 
 const activeDetailId = computed(() => modalAttractionId.value || linkedId.value || selectedId.value)
 
-const detailImages = computed(() => {
-  const urls = Array.isArray(detail.value?.imageUrls) ? detail.value.imageUrls.filter(Boolean) : []
-  if (urls.length) return urls
-  return selectedPlace.value?.thumbnailUrl ? [selectedPlace.value.thumbnailUrl] : []
-})
-
-const safeHomepageUrl = computed(() => {
-  const raw = detail.value?.homepageUrl
-  if (!raw) return ''
-  const hrefMatch = raw.match(/href\s*=\s*["']([^"']+)["']/i)
-  const candidate = (hrefMatch ? hrefMatch[1] : raw).trim()
-  try {
-    const parsed = new URL(candidate)
-    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : ''
-  } catch {
-    return ''
-  }
-})
-
-const environmentLabel = computed(() => {
-  const env = detail.value?.environmentType
-  if (env === 'INDOOR') return '실내'
-  if (env === 'OUTDOOR') return '실외'
-  if (env === 'BOTH') return '실내·실외'
-  return ''
-})
-
 watch(linkedId, value => {
   if (value) {
     modalAttractionId.value = value
@@ -172,15 +227,14 @@ watch(linkedId, value => {
   }
 }, { immediate: true })
 
-watch([activeDetailId, () => auth.member?.memberId], async ([id, memberId], _, onCleanup) => {
+watch([selectedId, () => auth.member?.memberId], async ([id, memberId], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   detail.value = null
   detailError.value = ''
   rewardPreview.value = null
-  weatherForecast.value = null
+  festivalMatch.value = null
   bookmarkError.value = ''
-  activePhotoIndex.value = 0
   detailLoading.value = Boolean(id)
   if (!id) return
   try {
@@ -189,11 +243,27 @@ watch([activeDetailId, () => auth.member?.memberId], async ([id, memberId], _, o
     detail.value = data
     if (memberId != null && import.meta.env.MODE !== 'test') {
       auth.request(`/attractions/${id}/reward`).then(r => { if (active) rewardPreview.value = r }).catch(() => {})
-      if (Number.isFinite(Number(data?.latitude)) && Number.isFinite(Number(data?.longitude))) {
-        auth.request(`/external/weather?latitude=${data.latitude}&longitude=${data.longitude}`)
-          .then(w => { if (active) weatherForecast.value = w?.forecasts?.[0] || null })
-          .catch(() => {})
-      }
+    }
+    const typeLabel = data?.typeName || typeNames.value.get(data?.typeId) || ''
+    if (import.meta.env.MODE !== 'test' && (/축제|행사|공연/.test(typeLabel) || data?.typeId === 15)) {
+      const params = new URLSearchParams({
+        startDate: ymd(new Date()),
+        endDate: ymd(new Date(Date.now() + 89 * 86400000)),
+        page: '0',
+        size: '30',
+      })
+      if (data?.regionId) params.set('regionId', String(data.regionId))
+      api('/festivals?' + params)
+        .then(res => {
+          if (!active || !Array.isArray(res?.content)) return
+          const clean = String(data.name || '').replace(/\s+/g, '')
+          const hit = res.content.find(item => {
+            const t = String(item.title || '').replace(/\s+/g, '')
+            return t && clean && (t.includes(clean) || clean.includes(t))
+          })
+          if (hit) festivalMatch.value = hit
+        })
+        .catch(() => {})
     }
   } catch (error) {
     if (active) detailError.value = error.message
@@ -201,6 +271,58 @@ watch([activeDetailId, () => auth.member?.memberId], async ([id, memberId], _, o
     if (active) detailLoading.value = false
   }
 }, { immediate: true })
+
+async function loadBookmarks(index = 0) {
+  if (!auth.member) {
+    bookmarksData.value = null
+    return
+  }
+  bookmarksLoading.value = true
+  bookmarksError.value = ''
+  try {
+    const res = await auth.request(`/bookmarks?page=${index}&size=10`)
+    bookmarksData.value = res
+    bookmarksPage.value = index
+  } catch (error) {
+    bookmarksError.value = error.message || '북마크 목록을 불러오지 못했어요.'
+  } finally {
+    bookmarksLoading.value = false
+  }
+}
+
+watch(() => auth.member?.memberId, memberId => {
+  if (memberId != null && (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value)) {
+    loadBookmarks(0)
+  } else if (memberId == null) {
+    bookmarksData.value = null
+  }
+})
+
+async function openBookmarksPanel() {
+  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
+  if (window.innerWidth <= 860) {
+    bookmarkModalOpen.value = true
+  } else {
+    inspectorTab.value = 'bookmarks'
+  }
+  await loadBookmarks(0)
+}
+
+async function removeBookmarkFromPanel(attractionId) {
+  if (!auth.member || bookmarkBusy.value) return
+  bookmarkBusy.value = true
+  try {
+    await auth.request(`/attractions/${attractionId}/bookmark`, { method: 'DELETE' })
+    if (detail.value && String(detail.value.attractionId) === String(attractionId)) {
+      detail.value = { ...detail.value, bookmarked: false }
+    }
+    await loadBookmarks(bookmarksPage.value)
+  } catch (error) {
+    bookmarksError.value = error.message
+  } finally {
+    bookmarkBusy.value = false
+  }
+}
 
 async function toggleBookmark() {
   if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
@@ -211,7 +333,9 @@ async function toggleBookmark() {
   try {
     await auth.request(`/attractions/${current.attractionId}/bookmark`, { method: current.bookmarked ? 'DELETE' : 'POST' })
     if (detail.value === current) detail.value = { ...current, bookmarked: !current.bookmarked }
-    discoveryRef.value?.refreshBookmarks()
+    if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
+      loadBookmarks(bookmarksPage.value)
+    }
   } catch (error) {
     if (detail.value === current) bookmarkError.value = error.message
   } finally {
@@ -219,12 +343,13 @@ async function toggleBookmark() {
   }
 }
 
-async function openBookmarkedList() {
-  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
-  closeDetailModal()
-  await nextTick()
-  await discoveryRef.value?.openBookmarks()
-  discoveryWrap.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+function handleModalBookmarkChanged({ attractionId, bookmarked }) {
+  if (detail.value && String(detail.value.attractionId) === String(attractionId)) {
+    detail.value = { ...detail.value, bookmarked }
+  }
+  if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
+    loadBookmarks(bookmarksPage.value)
+  }
 }
 
 function openDetailById(id) {
@@ -246,7 +371,7 @@ function closeDetailModal() {
 }
 
 function onKeydown(event) {
-  if (event.key === 'Escape' && detailModalOpen.value) closeDetailModal()
+  if (event.key === 'Escape' && bookmarkModalOpen.value) bookmarkModalOpen.value = false
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
@@ -277,6 +402,7 @@ watch(results, items => {
 
 async function selectPlace(place) {
   selectedId.value = place.id
+  inspectorTab.value = 'properties'
   modalAttractionId.value = place.id
   detailModalOpen.value = true
   await nextTick()
@@ -317,16 +443,12 @@ function selectType(typeId) {
   sidebarOpen.value = false
 }
 
-function formatCoords(place) {
-  if (!place || !Number.isFinite(place.latitude) || !Number.isFinite(place.longitude)) return '—'
-  return `${place.latitude.toFixed(3)}, ${place.longitude.toFixed(3)}`
-}
-
 function reset() {
   keyword.value = ''
   region.value = ''
   type.value = ''
-  sort.value = ''
+  sort.value = 'popularity,desc'
+  sortPreset.value = 'popular'
   selectedId.value = ''
   expandedProvinceId.value = null
 }
@@ -424,24 +546,30 @@ function reset() {
     <div class="os-toolbar explore__subbar">
       <label class="explore__sort-wrap">
         <span class="os-meta">정렬</span>
-        <select v-model="sortSelection" class="os-select explore__sort" aria-label="정렬">
-          <option value="">기본 (인기순)</option>
-          <option value="popularity,desc">중심 관광지 우선</option>
-          <option value="name,asc">이름순</option>
-          <optgroup v-if="types.length" label="관광지 유형">
-            <option v-for="item in types" :key="item.typeId" :value="`type:${item.typeId}`">
-              {{ item.typeName }}
-            </option>
-          </optgroup>
+        <select
+          :value="sortPreset"
+          class="os-select explore__sort"
+          aria-label="정렬"
+          @change="handleSortPresetChange($event.target.value)"
+        >
+          <option v-for="opt in sortOptions" :key="opt.key" :value="opt.key">
+            {{ opt.label }}
+          </option>
         </select>
       </label>
       <span class="os-toolbar__spacer" />
-      <RouterLink class="os-btn os-btn--sm" to="/hot-places">핫플레이스</RouterLink>
       <RouterLink class="os-btn os-btn--sm" to="/tourism-updates">공지·관광 소식</RouterLink>
     </div>
 
     <div ref="discoveryWrap" class="explore__discovery">
-      <AttractionDiscovery ref="discoveryRef" :region-id="region" :type-id="type" @select="openDetailById" />
+      <AttractionDiscovery
+        ref="discoveryRef"
+        :region-id="region"
+        :type-id="type"
+        :bookmarks-active="inspectorTab === 'bookmarks' || bookmarkModalOpen"
+        @select="openDetailById"
+        @open-bookmarks="openBookmarksPanel"
+      />
     </div>
 
     <!-- 3-Pane Explorer Body -->
@@ -591,7 +719,6 @@ function reset() {
                 <th scope="col">이름</th>
                 <th scope="col" class="explore__col-type">유형</th>
                 <th scope="col" class="explore__col-addr">주소</th>
-                <th scope="col" class="explore__col-coords">좌표</th>
               </tr>
             </thead>
             <tbody>
@@ -623,7 +750,6 @@ function reset() {
                   <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
                 </td>
                 <td class="explore__col-addr os-muted">{{ place.address || '—' }}</td>
-                <td class="explore__col-coords os-mono os-meta">{{ formatCoords(place) }}</td>
               </tr>
             </tbody>
           </table>
@@ -684,15 +810,38 @@ function reset() {
         </nav>
       </section>
 
-      <!-- Right Pane: Properties Inspector -->
-      <aside class="explore__inspector" aria-label="선택한 관광지 속성">
+      <!-- Right Pane: Properties & Bookmarks Inspector -->
+      <aside class="explore__inspector" aria-label="선택한 관광지 속성 및 북마크">
         <div class="explore__inspector-head">
-          <span class="explore__inspector-title">
-            <OsIcon name="info" :size="14" />
-            <span>속성</span>
-          </span>
+          <div class="explore__inspector-tabs" role="tablist" aria-label="속성 패널 전환">
+            <button
+              type="button"
+              role="tab"
+              class="explore__inspector-tab"
+              :class="{ 'is-active': inspectorTab === 'properties' }"
+              :aria-selected="inspectorTab === 'properties'"
+              @click="inspectorTab = 'properties'"
+            >
+              <OsIcon name="info" :size="13" />
+              <span>속성</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="explore__inspector-tab"
+              :class="{ 'is-active': inspectorTab === 'bookmarks' }"
+              :aria-selected="inspectorTab === 'bookmarks'"
+              @click="openBookmarksPanel"
+            >
+              <OsIcon name="star" :size="13" />
+              <span>북마크</span>
+              <span v-if="bookmarksData?.totalElements != null" class="os-mono explore__tab-count">
+                {{ bookmarksData.totalElements }}
+              </span>
+            </button>
+          </div>
           <button
-            v-if="selectedPlace"
+            v-if="inspectorTab === 'properties' && selectedPlace"
             type="button"
             class="os-btn os-btn--ghost os-btn--sm explore__close-btn"
             aria-label="선택 해제"
@@ -703,7 +852,64 @@ function reset() {
         </div>
 
         <div class="explore__inspector-body">
-          <template v-if="selectedPlace">
+          <!-- Tab 2: Bookmarks Favorites Panel -->
+          <template v-if="inspectorTab === 'bookmarks'">
+            <div v-if="!auth.member" class="explore__inspector-empty">
+              <OsIcon name="star" :size="34" />
+              <strong>로그인이 필요해요</strong>
+              <p>로그인하면 찜한 관광지를 즐겨찾기처럼 모아볼 수 있어요.</p>
+              <RouterLink class="os-btn os-btn--primary os-btn--sm" :to="{ path: '/login', query: { next: route.fullPath } }">
+                로그인하기
+              </RouterLink>
+            </div>
+            <div v-else-if="bookmarksLoading" class="explore__inspector-empty" role="status">
+              <p>북마크 목록을 불러오는 중이에요...</p>
+            </div>
+            <div v-else-if="bookmarksError" class="os-alert" role="alert">
+              <span>{{ bookmarksError }}</span>
+              <button type="button" class="os-btn os-btn--sm" @click="loadBookmarks(bookmarksPage)">다시 시도</button>
+            </div>
+            <div v-else-if="!bookmarksData?.content?.length" class="explore__inspector-empty">
+              <OsIcon name="star" :size="34" />
+              <strong>찜한 관광지가 없어요</strong>
+              <p>마음에 드는 관광지를 찜해두면 여기에 즐겨찾기로 표시됩니다.</p>
+            </div>
+            <div v-else class="explore__bm-panel">
+              <ul class="explore__bm-list">
+                <li v-for="item in bookmarksData.content" :key="item.attractionId" class="explore__bm-item">
+                  <button type="button" class="explore__bm-main" @click="openDetailById(item.attractionId)">
+                    <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                    <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
+                      <OsIcon name="star" :size="14" />
+                    </span>
+                    <span class="explore__bm-copy">
+                      <strong>{{ item.name }}</strong>
+                      <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="os-btn os-btn--ghost os-btn--sm explore__bm-remove"
+                    title="북마크 해제"
+                    aria-label="북마크 해제"
+                    :disabled="bookmarkBusy"
+                    @click="removeBookmarkFromPanel(item.attractionId)"
+                  >
+                    <OsIcon name="close" :size="12" />
+                  </button>
+                </li>
+              </ul>
+
+              <nav v-if="bookmarksPage > 0 || bookmarksData.hasNext" class="explore__bm-pager" aria-label="북마크 페이지">
+                <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksPage || bookmarksLoading" @click="loadBookmarks(bookmarksPage - 1)">이전</button>
+                <span class="os-mono os-meta">{{ bookmarksPage + 1 }}p</span>
+                <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksData.hasNext || bookmarksLoading" @click="loadBookmarks(bookmarksPage + 1)">다음</button>
+              </nav>
+            </div>
+          </template>
+
+          <!-- Tab 1: Selected Place Properties -->
+          <template v-else-if="selectedPlace">
             <div class="explore__preview os-well">
               <img v-if="selectedPlace.thumbnailUrl" :src="selectedPlace.thumbnailUrl" alt="">
               <div v-else class="explore__preview-empty" aria-hidden="true">
@@ -732,13 +938,13 @@ function reset() {
                   <dt>연락처</dt>
                   <dd class="os-mono">{{ detail.telephone }}</dd>
                 </div>
-                <div>
-                  <dt>좌표</dt>
-                  <dd class="os-mono">{{ formatCoords(selectedPlace) }}</dd>
+                <div v-if="inspectorSchedule.dateRange">
+                  <dt>행사 기간</dt>
+                  <dd class="os-mono">{{ inspectorSchedule.dateRange }}</dd>
                 </div>
-                <div>
-                  <dt>코드</dt>
-                  <dd class="os-mono">#{{ selectedPlace.attractionId }}</dd>
+                <div v-if="inspectorSchedule.timeRange">
+                  <dt>운영 시간</dt>
+                  <dd>{{ inspectorSchedule.timeRange }}</dd>
                 </div>
                 <div v-if="rewardPreview?.reward">
                   <dt>방문 보상</dt>
@@ -746,12 +952,6 @@ function reset() {
                     <span class="os-badge" :class="rewardPreview.rewardAvailable ? 'os-badge--lime' : 'os-badge--green'">
                       {{ rewardPreview.reward.name }}{{ rewardPreview.rewardAvailable ? ' (첫 방문 지급)' : ' (획득 완료)' }}
                     </span>
-                  </dd>
-                </div>
-                <div v-if="weatherForecast">
-                  <dt>현재 날씨</dt>
-                  <dd class="os-mono">
-                    {{ weatherForecast.weatherCondition }} · {{ weatherForecast.temperature }}°C · 강수 {{ weatherForecast.precipitationProbability }}%
                   </dd>
                 </div>
               </dl>
@@ -792,20 +992,6 @@ function reset() {
                   <OsIcon name="heart" :size="13" />
                   <span>{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</span>
                 </button>
-                <button
-                  type="button"
-                  class="os-btn os-btn--block"
-                  @click="openBookmarkedList"
-                >
-                  <OsIcon name="star" :size="13" />
-                  <span>찜한 목록 보기</span>
-                </button>
-                <RouterLink
-                  class="os-btn os-btn--block"
-                  :to="{ path: '/records', query: { attractionId: detail.attractionId, tab: 'visits' }, hash: '#visit-check' }"
-                >
-                  방문 인증
-                </RouterLink>
                 <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
               </template>
             </div>
@@ -839,172 +1025,70 @@ function reset() {
       </aside>
     </div>
 
-    <!-- Attraction Detail Modal Popup (GET /api/v1/attractions/{attractionId}) -->
+    <!-- Mobile Bookmarks Popup -->
     <div
-      v-if="detailModalOpen && activeDetailId"
+      v-if="bookmarkModalOpen"
       class="explore__modal-backdrop"
       role="presentation"
-      @click.self="closeDetailModal"
+      @click.self="bookmarkModalOpen = false"
     >
-      <section
-        class="os-subwindow explore__modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="attraction-modal-title"
-      >
+      <section class="os-subwindow explore__bm-modal" role="dialog" aria-modal="true" aria-label="북마크 즐겨찾기">
         <header class="os-subwindow__bar explore__modal-bar">
           <div class="explore__modal-bar-title">
-            <OsIcon name="explorer" :size="14" />
-            <span id="attraction-modal-title">{{ detail?.name || selectedPlace?.name || '관광지 상세 정보' }}</span>
+            <OsIcon name="star" :size="14" />
+            <span>내 북마크 즐겨찾기</span>
           </div>
-          <button
-            type="button"
-            class="os-btn os-btn--ghost os-btn--sm explore__modal-close"
-            aria-label="상세 팝업 닫기"
-            @click="closeDetailModal"
-          >
+          <button type="button" class="os-btn os-btn--ghost os-btn--sm explore__modal-close" aria-label="북마크 닫기" @click="bookmarkModalOpen = false">
             <OsIcon name="close" :size="13" />
           </button>
         </header>
-
         <div class="os-subwindow__body explore__modal-body">
-          <div v-if="detailLoading" class="os-empty explore__modal-state" role="status">
-            <OsIcon name="explorer" :size="36" />
-            <p>관광지 상세 정보를 불러오는 중이에요...</p>
-          </div>
-
-          <div v-else-if="detailError" class="os-alert" role="alert">
-            <span>{{ detailError }}</span>
-            <button type="button" class="os-btn os-btn--sm" @click="closeDetailModal">닫기</button>
-          </div>
-
-          <template v-else-if="detail">
-            <div class="explore__modal-top">
-              <div class="explore__modal-media os-well">
-                <img
-                  v-if="detailImages.length"
-                  :src="detailImages[activePhotoIndex] || detailImages[0]"
-                  :alt="detail.name"
-                >
-                <div v-else class="explore__preview-empty" aria-hidden="true">
-                  <OsIcon name="explorer" :size="44" />
-                </div>
-                <div v-if="detailImages.length > 1" class="explore__modal-thumbs">
-                  <button
-                    v-for="(url, idx) in detailImages"
-                    :key="url + idx"
-                    type="button"
-                    class="explore__modal-thumb"
-                    :class="{ 'is-active': idx === activePhotoIndex }"
-                    :aria-label="`사진 ${idx + 1}`"
-                    @click="activePhotoIndex = idx"
-                  >
-                    <img :src="url" alt="" loading="lazy">
-                  </button>
-                </div>
-              </div>
-
-              <div class="explore__modal-summary">
-                <div class="explore__modal-badges">
-                  <span class="os-badge os-badge--blue">{{ detail.typeName || typeNames.get(detail.typeId) || '관광지' }}</span>
-                  <span v-if="detail.regionName" class="os-badge">{{ detail.regionName }}</span>
-                  <span v-if="environmentLabel" class="os-badge os-badge--green">{{ environmentLabel }}</span>
-                  <span class="os-badge os-mono">#{{ detail.attractionId }}</span>
-                </div>
-                <h2 class="explore__modal-name">{{ detail.name }}</h2>
-
-                <fieldset class="os-group explore__prop-group">
-                  <legend>상세 정보</legend>
-                  <dl class="explore__dl">
-                    <div>
-                      <dt>주소</dt>
-                      <dd>{{ [detail.address, detail.detailAddress].filter(Boolean).join(' ') || '정보 없음' }}</dd>
-                    </div>
-                    <div v-if="detail.telephone">
-                      <dt>연락처</dt>
-                      <dd class="os-mono">{{ detail.telephone }}</dd>
-                    </div>
-                    <div v-if="safeHomepageUrl">
-                      <dt>홈페이지</dt>
-                      <dd>
-                        <a :href="safeHomepageUrl" target="_blank" rel="noopener noreferrer">{{ safeHomepageUrl }}</a>
-                      </dd>
-                    </div>
-                    <div v-if="Number.isFinite(Number(detail.latitude)) && Number.isFinite(Number(detail.longitude))">
-                      <dt>좌표</dt>
-                      <dd class="os-mono">{{ Number(detail.latitude).toFixed(5) }}, {{ Number(detail.longitude).toFixed(5) }}</dd>
-                    </div>
-                    <div v-if="rewardPreview?.reward">
-                      <dt>방문 보상</dt>
-                      <dd>
-                        <span class="os-badge" :class="rewardPreview.rewardAvailable ? 'os-badge--lime' : 'os-badge--green'">
-                          {{ rewardPreview.reward.name }}{{ rewardPreview.rewardAvailable ? ' (첫 방문 지급)' : ' (획득 완료)' }}
-                        </span>
-                      </dd>
-                    </div>
-                    <div v-if="weatherForecast">
-                      <dt>현재 날씨</dt>
-                      <dd class="os-mono">
-                        {{ weatherForecast.weatherCondition }} · {{ weatherForecast.temperature }}°C · 강수 {{ weatherForecast.precipitationProbability }}%
-                      </dd>
-                    </div>
-                  </dl>
-                </fieldset>
-              </div>
-            </div>
-
-            <div v-if="detail.description" class="explore__desc os-well">
-              <span class="os-kicker">DESCRIPTION</span>
-              <p>{{ detail.description }}</p>
-            </div>
-
-            <p v-if="bookmarkError" class="os-alert" role="alert">{{ bookmarkError }}</p>
-
-            <footer class="explore__modal-actions">
+          <p v-if="bookmarksLoading" class="os-meta" role="status">북마크를 불러오는 중이에요...</p>
+          <p v-else-if="bookmarksError" class="os-alert" role="alert">{{ bookmarksError }}</p>
+          <p v-else-if="!bookmarksData?.content?.length" class="os-meta">아직 찜한 관광지가 없어요.</p>
+          <ul v-else class="explore__bm-list">
+            <li v-for="item in bookmarksData.content" :key="'m-' + item.attractionId" class="explore__bm-item">
+              <button type="button" class="explore__bm-main" @click="bookmarkModalOpen = false; openDetailById(item.attractionId)">
+                <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
+                  <OsIcon name="star" :size="14" />
+                </span>
+                <span class="explore__bm-copy">
+                  <strong>{{ item.name }}</strong>
+                  <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                </span>
+              </button>
               <button
                 type="button"
-                class="os-btn"
-                :class="{ 'os-btn--lime': detail.bookmarked }"
+                class="os-btn os-btn--ghost os-btn--sm explore__bm-remove"
+                aria-label="북마크 해제"
                 :disabled="bookmarkBusy"
-                :aria-pressed="Boolean(detail.bookmarked)"
-                @click="toggleBookmark"
+                @click="removeBookmarkFromPanel(item.attractionId)"
               >
-                <OsIcon name="heart" :size="14" />
-                <span>{{ detail.bookmarked ? '찜 취소' : '관광지 찜하기' }}</span>
+                <OsIcon name="close" :size="12" />
               </button>
-              <button
-                type="button"
-                class="os-btn"
-                @click="openBookmarkedList"
-              >
-                <OsIcon name="star" :size="14" />
-                <span>찜한 목록 보기</span>
-              </button>
-              <RouterLink
-                class="os-btn os-btn--primary"
-                :to="{ path: '/records', query: { attractionId: detail.attractionId, tab: 'visits' }, hash: '#visit-check' }"
-                @click="closeDetailModal"
-              >
-                <OsIcon name="pin" :size="14" />
-                <span>방문 인증</span>
-              </RouterLink>
-              <button
-                v-if="selectedPlace && viewMode !== 'map'"
-                type="button"
-                class="os-btn"
-                @click="viewMode = 'map'; closeDetailModal()"
-              >
-                <OsIcon name="map" :size="14" />
-                <span>지도에서 보기</span>
-              </button>
-              <button type="button" class="os-btn os-btn--ghost explore__modal-done" @click="closeDetailModal">
-                닫기
-              </button>
-            </footer>
-          </template>
+            </li>
+          </ul>
+          <nav v-if="bookmarksData && (bookmarksPage > 0 || bookmarksData.hasNext)" class="explore__bm-pager">
+            <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksPage || bookmarksLoading" @click="loadBookmarks(bookmarksPage - 1)">이전</button>
+            <span class="os-mono os-meta">{{ bookmarksPage + 1 }}p</span>
+            <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksData.hasNext || bookmarksLoading" @click="loadBookmarks(bookmarksPage + 1)">다음</button>
+          </nav>
         </div>
       </section>
     </div>
+
+    <!-- Shared Attraction Detail Modal Popup -->
+    <AttractionDetailModal
+      :open="detailModalOpen"
+      :attraction-id="activeDetailId"
+      :fallback-place="selectedPlace"
+      :type-names="typeNames"
+      :show-map-action="Boolean(selectedPlace && viewMode !== 'map')"
+      @close="closeDetailModal"
+      @bookmark-changed="handleModalBookmarkChanged"
+      @show-on-map="viewMode = 'map'; closeDetailModal()"
+    />
 
     <!-- Bottom Explorer Status Bar -->
     <footer class="os-statusbar explore__statusbar">
@@ -1478,6 +1562,142 @@ button.explore__crumb:hover {
   font-size: var(--os-text-xs);
   font-weight: 700;
   color: var(--os-ink-2);
+}
+
+.explore__inspector-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explore__inspector-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--os-radius-sm);
+  background: transparent;
+  color: var(--os-ink-2);
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+}
+
+.explore__inspector-tab:hover {
+  background: var(--os-white);
+  border-color: var(--os-line);
+}
+
+.explore__inspector-tab.is-active {
+  background: var(--os-lime-soft);
+  border-color: var(--os-lime-border);
+  color: var(--os-ink);
+}
+
+.explore__tab-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--os-white);
+  border: 1px solid var(--os-line);
+  font-size: 10px;
+}
+
+.explore__bm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.explore__bm-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.explore__bm-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius-sm);
+  background: var(--os-white);
+}
+
+.explore__bm-item:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.explore__bm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.explore__bm-thumb {
+  width: 40px;
+  height: 30px;
+  border-radius: var(--os-radius-xs);
+  border: 1px solid var(--os-line);
+  object-fit: cover;
+  flex: none;
+  background: var(--os-sky-50);
+}
+
+.explore__bm-thumb--empty {
+  display: grid;
+  place-items: center;
+  color: var(--os-blue-600);
+}
+
+.explore__bm-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.explore__bm-copy strong {
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+  color: var(--os-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__bm-copy small {
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__bm-remove {
+  flex: none;
+  min-height: 22px;
+  padding: 0 5px;
+}
+
+.explore__bm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.explore__bm-modal {
+  width: min(440px, 100%);
+  max-height: min(80vh, 560px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .explore__close-btn {

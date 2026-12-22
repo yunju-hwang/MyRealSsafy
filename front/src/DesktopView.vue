@@ -15,11 +15,11 @@ const folders = [
   },
   {
     id: 'records',
-    label: '여행 기록',
+    label: '여행 일기',
     to: '/records',
     icon: 'folder',
     badgeIcon: 'records',
-    hint: '다녀온 여행 일지와 방문 인증 기록을 모아봐요.',
+    hint: '다녀온 여행의 추억을 일기로 작성하고 관리해요.',
   },
   {
     id: 'collection',
@@ -131,7 +131,7 @@ const tripCount = computed(() => savedTrips.length)
           <strong>{{ activeFolder.label }}</strong> — {{ activeFolder.hint }}
         </p>
         <p v-else class="my-space__hint">
-          폴더를 열어 저장된 여행 일정({{ tripCount }}개), 방문 기록, 수집한 랜드마크를 바로 관리할 수 있어요.
+          폴더를 열어 저장된 여행 일정({{ tripCount }}개), 여행 일기, 수집한 랜드마크를 바로 관리할 수 있어요.
         </p>
       </fieldset>
     </div>

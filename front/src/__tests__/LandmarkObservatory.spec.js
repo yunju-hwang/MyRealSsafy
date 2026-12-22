@@ -47,8 +47,12 @@ it('preserves ownership, uses the mapped coordinate, and retains an occupied leg
   localStorage.removeItem(demo)
   let view = mount(LandmarkObservatory)
   try {
-    expect(view.findAll('.mapped-map-tag')).toHaveLength(17)
+    expect(view.findAll('.mapped-map-tag')).toHaveLength(18)
+    expect(view.get('.mapped-map-tag[aria-label*="정부세종청사"]').exists()).toBe(true)
     expect(view.findAll('.mapped-map-tag.is-displayed')).toHaveLength(0)
+    expect(view.get('.hub-main-grid').classes()).toContain('is-sphere-mode')
+    await view.get('.hub-split-toggle').trigger('click')
+    expect(view.get('.hub-main-grid').classes()).toContain('is-split-mode')
     view.unmount()
     localStorage.setItem(rewards, JSON.stringify(['hallasan']))
     view = mount(LandmarkObservatory)

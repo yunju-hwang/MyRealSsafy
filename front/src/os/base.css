@@ -6,7 +6,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html, body { margin: 0; padding: 0; height: 100%; }
+html, body { margin: 0; padding: 0; height: 100%; height: 100dvh; }
 
 body {
   font-family: var(--os-font);
@@ -386,6 +386,15 @@ input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--os-blue-500);
   box-shadow: var(--os-bevel-in), 0 0 0 3px rgba(56, 201, 245, .26);
+}
+
+@media (max-width: 720px) {
+  .os-split { grid-template-columns: minmax(0, 1fr); }
+  .os-sidebar { border-right: 0; border-bottom: 1px solid var(--os-line); }
+  .os-content { padding: 12px; }
+  .os-toolbar { padding: 6px 8px; gap: 6px; }
+  .os-statusbar { flex-wrap: wrap; gap: 6px; padding: 4px 10px; }
+  .os-statusbar > * + *::before { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

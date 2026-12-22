@@ -6,6 +6,7 @@ import { apps } from './os/apps'
 import { useOsTheme, wallpaperThemes } from './os/theme'
 import { readLocal, savedTrips } from './planner/storage'
 import { visitRewardsKey } from './visitDemo'
+import { REGION_LANDMARK_MAP } from './collectionGeography'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import TripiChat from './TripiChat.vue'
@@ -49,8 +50,10 @@ function onCardMove(event) {
   if (!dragId || !cards[dragId]) return
   const nx = baseX + (event.clientX - startX)
   const ny = baseY + (event.clientY - startY)
-  cards[dragId].x = Math.max(-280, Math.min(280, nx))
-  cards[dragId].y = Math.max(-140, Math.min(180, ny))
+  const maxX = Math.max(360, Math.round(window.innerWidth * 0.72))
+  const maxY = Math.max(240, Math.round(window.innerHeight * 0.65))
+  cards[dragId].x = Math.max(-maxX, Math.min(maxX, nx))
+  cards[dragId].y = Math.max(-maxY, Math.min(maxY, ny))
 }
 
 function stopCardDrag() {
@@ -86,12 +89,13 @@ function cardStyle(id) {
 onBeforeUnmount(stopCardDrag)
 
 const desktopApps = computed(() => apps.filter(a => a.desktop))
+const totalLandmarkCount = Object.keys(REGION_LANDMARK_MAP).length
 const tripCount = computed(() => savedTrips.value?.length || 0)
 const rewardCount = computed(() => {
   const list = readLocal(visitRewardsKey, [])
   return Array.isArray(list) ? list.length : 0
 })
-const rewardPct = computed(() => Math.min(100, Math.max(10, Math.round((rewardCount.value / 17) * 100))))
+const rewardPct = computed(() => Math.min(100, Math.max(10, Math.round((rewardCount.value / totalLandmarkCount) * 100))))
 
 const base = import.meta.env.BASE_URL
 const exploreSpots = [
@@ -290,9 +294,7 @@ defineExpose({ focusChat })
       <!-- Floating Translucent Mini-Toolbar Pill (+ Theme Cycle & Reset Layout) -->
       <div class="y2k-float-pill" role="toolbar" aria-label="빠른 도구">
         <RouterLink to="/collection" title="수집품 보관함"><OsIcon name="collection" :size="18"/></RouterLink>
-        <RouterLink to="/records" title="여행 기록"><OsIcon name="records" :size="18"/></RouterLink>
-        <RouterLink to="/island" title="나의 여행 지도"><OsIcon name="island" :size="18"/></RouterLink>
-        <RouterLink to="/hot-places" title="핫플레이스"><OsIcon name="pin" :size="16"/></RouterLink>
+        <RouterLink to="/records" title="여행 일기"><OsIcon name="records" :size="18"/></RouterLink>
         <RouterLink to="/tourism-updates" title="관광 소식·축제"><OsIcon name="calendar" :size="16"/></RouterLink>
         <button type="button" class="y2k-pill-action" title="배경 테마 전환 (물결/우주/CRT)" @click="cycleWallpaper">
           <OsIcon name="sparkle" :size="15"/>
@@ -302,7 +304,7 @@ defineExpose({ focusChat })
         </button>
       </div>
 
-      <!-- Compact Desktop Shortcut Bar (All 9 desktop apps) -->
+      <!-- Compact Desktop Shortcut Bar -->
       <nav class="os-desktop__icons y2k-files-win" aria-label="바탕화면 프로그램">
         <RouterLink
           v-for="item in desktopApps"
@@ -331,7 +333,7 @@ defineExpose({ focusChat })
             <OsPixelSprites kind="starburst" :size="20"/>
             <span class="os-kicker y2k-wave-card__kicker">TRIPBIT WAVE · COSMIC</span>
           </span>
-          <span class="os-mono y2k-wave-card__count">{{ rewardCount }} / 17</span>
+          <span class="os-mono y2k-wave-card__count">{{ rewardCount }} / {{ totalLandmarkCount }}</span>
         </header>
 
         <!-- Glowing Neon-Aqua Soundwave SVG -->
@@ -368,8 +370,8 @@ defineExpose({ focusChat })
 
         <div class="y2k-wave-card__controls">
           <RouterLink to="/collection" class="y2k-wave-btn" title="수집품 보관함">◀◀ 보관함</RouterLink>
-          <RouterLink to="/island" class="y2k-wave-btn y2k-wave-btn--play" title="나의 여행 지도">▶ 여행 지도</RouterLink>
-          <RouterLink to="/records" class="y2k-wave-btn" title="여행 기록">기록 ▶▶</RouterLink>
+          <RouterLink :to="{ path: '/collection', query: { view: 'map' } }" class="y2k-wave-btn y2k-wave-btn--play" title="수집품 지도 보기">▶ 지도 보기</RouterLink>
+          <RouterLink to="/records" class="y2k-wave-btn" title="여행 일기">일기 ▶▶</RouterLink>
         </div>
       </section>
 
@@ -391,24 +393,6 @@ defineExpose({ focusChat })
 
         <TripiChat ref="inlineChatRef" inline />
       </section>
-
-      <!-- Bottom-right Rocket Trash + TRIPBOT Strip -->
-      <div class="y2k-trash-strip">
-        <RouterLink to="/trips" class="y2k-trash-pill" title="로켓 휴지통 — 여행 문서에서 항목을 드래그해 정리할 수 있어요">
-          <OsIcon name="trash-rocket" :size="24"/>
-          <span>
-            <strong>로켓 휴지통</strong>
-            <small>여행 문서 {{ tripCount }}건</small>
-          </span>
-        </RouterLink>
-        <button type="button" class="y2k-trash-pill" @click="focusChat('')">
-          <OsIcon name="assistant" :size="24"/>
-          <span>
-            <strong>TRIPBOT</strong>
-            <small>바로 질문하기</small>
-          </span>
-        </button>
-      </div>
     </div>
   </div>
 </template>
@@ -423,7 +407,7 @@ defineExpose({ focusChat })
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, .95fr);
   gap: 14px;
   align-items: stretch;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .y2k-col {
@@ -640,7 +624,7 @@ defineExpose({ focusChat })
 
 /* Desktop icons folder bar */
 .y2k-files-win {
-  display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; padding: 7px 8px;
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 7px 8px;
   border: 1.5px solid rgba(255, 255, 255, .9); border-radius: 10px;
   background: rgba(255, 255, 255, .8); backdrop-filter: blur(12px);
   box-shadow: 0 8px 20px -10px rgba(24, 58, 138, .25); flex: none;
@@ -702,29 +686,21 @@ defineExpose({ focusChat })
 .y2k-messenger__bar { justify-content: space-between; }
 .y2k-messenger__title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
 
-/* Bottom-right Rocket Trash + TRIPBOT strip */
-.y2k-trash-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
-.y2k-trash-pill {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
-  border: 1.5px solid rgba(255, 255, 255, .92); border-radius: 10px;
-  background: rgba(255, 255, 255, .84); backdrop-filter: blur(10px);
-  box-shadow: 0 6px 14px -8px rgba(24, 58, 138, .28);
-  color: var(--os-ink); text-align: left; text-decoration: none;
-}
-.y2k-trash-pill:hover { background: var(--os-lime-soft); border-color: var(--os-lime-border); text-decoration: none; }
-.y2k-trash-pill > span { display: grid; }
-.y2k-trash-pill strong { font-size: 11.5px; font-weight: 750; line-height: 1.2; }
-.y2k-trash-pill small { font-size: 10px; color: var(--os-ink-3); }
-
 @media (max-width: 1080px) {
   .y2k-desk {
     grid-template-columns: 1fr 1fr; overflow: auto; height: auto; min-height: 100%; padding-bottom: 18px;
   }
   .y2k-col--right { grid-column: 1 / -1; }
-  .y2k-files-win { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .y2k-files-win { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .y2k-desk { grid-template-columns: 1fr; }
-  .y2k-files-win { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .y2k-desk { grid-template-columns: 1fr; padding: 4px 2px 16px; gap: 10px; }
+  .y2k-win, .y2k-wave-card { transform: none !important; }
+  .y2k-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
+  .y2k-photo-tile { aspect-ratio: 4 / 3; }
+  .y2k-files-win { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 440px) {
+  .y2k-files-win { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

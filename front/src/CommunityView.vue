@@ -5,16 +5,17 @@ import { api } from './api'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
+import TravelMap from './TravelMap.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
-const boards = { FREE: '자유', REVIEW: '여행 후기', COURSE: '코스 추천', ISLAND: '여행섬', QNA: '질문' }
+const boards = { FREE: '자유', REVIEW: '여행 후기', COURSE: '코스 추천', QNA: '질문' }
+const boardLabel = type => boards[type] || '커뮤니티'
 const boardBadge = {
   FREE: 'os-badge--blue',
   REVIEW: 'os-badge--green',
   COURSE: 'os-badge--lime',
-  ISLAND: 'os-badge--sun',
   QNA: 'os-badge--coral',
 }
 const van = import.meta.env.BASE_URL + 'collage/community-travel-van.png'
@@ -44,7 +45,13 @@ const commentsError = ref('')
 const actionError = ref('')
 const attachmentsError = ref('')
 const publicPlans = ref([])
-const sharedIsland = ref(null)
+const attachedPlan = ref(null)
+const attachedPlanLoading = ref(false)
+const attachedPlanError = ref('')
+const attachedPlanDayIdx = ref(0)
+const attachedMapStops = ref([])
+const attachedSelectedStop = ref('')
+const attachedCoordCache = new Map()
 const moderation = ref(false)
 const admin = computed(() => auth.member?.role === 'ADMIN')
 const isAuthor = computed(() => auth.member?.memberId === detail.value?.post.memberId && Boolean(auth.member))
@@ -92,7 +99,11 @@ watch(selectedId, () => {
   commentPage.value = 0
   detailError.value = ''
   actionError.value = ''
-  sharedIsland.value = null
+  attachedPlan.value = null
+  attachedPlanError.value = ''
+  attachedPlanDayIdx.value = 0
+  attachedMapStops.value = []
+  attachedSelectedStop.value = ''
   resetComment()
 })
 watch([selectedId, () => auth.member?.memberId, refreshDetail], async ([id, memberId], _, onCleanup) => {
@@ -164,10 +175,84 @@ function openNotice(id) {
   return router.push({ path: '/community', query: { notice: id } })
 }
 
+watch([() => detail.value?.post?.planId, () => auth.member?.memberId], async ([planId, memberId], _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  attachedPlan.value = null
+  attachedPlanError.value = ''
+  attachedPlanDayIdx.value = 0
+  attachedMapStops.value = []
+  attachedSelectedStop.value = ''
+  if (!planId || import.meta.env.MODE === 'test') return
+  if (memberId == null) {
+    attachedPlanError.value = '로그인하면 첨부된 여행 일정 지도를 확인할 수 있어요.'
+    return
+  }
+  attachedPlanLoading.value = true
+  try {
+    const result = await auth.request('/plans/' + planId)
+    if (active) attachedPlan.value = result
+  } catch (error) {
+    if (active) attachedPlanError.value = error.message || '첨부된 여행 일정을 불러오지 못했어요.'
+  } finally {
+    if (active) attachedPlanLoading.value = false
+  }
+}, { immediate: true })
+
+const activeAttachedDay = computed(() => attachedPlan.value?.days?.[attachedPlanDayIdx.value] || null)
+
+watch([() => attachedPlan.value?.planId, activeAttachedDay], async ([planId, day], _, onCleanup) => {
+  attachedMapStops.value = []
+  attachedSelectedStop.value = ''
+  if (!planId || !day?.items?.length) return
+  let active = true
+  onCleanup(() => { active = false })
+  const results = await Promise.allSettled(
+    day.items.map(async item => {
+      const key = String(item.attractionId)
+      if (attachedCoordCache.has(key)) return { item, detail: attachedCoordCache.get(key) }
+      const fetched = await api('/attractions/' + key)
+      attachedCoordCache.set(key, fetched)
+      return { item, detail: fetched }
+    }),
+  )
+  if (!active) return
+  const resolved = results.flatMap(res =>
+    res.status === 'fulfilled'
+      && Number.isFinite(Number(res.value.detail?.latitude))
+      && Number.isFinite(Number(res.value.detail?.longitude))
+      ? [res.value]
+      : [],
+  )
+  if (!resolved.length) return
+  const lats = resolved.map(r => Number(r.detail.latitude))
+  const lngs = resolved.map(r => Number(r.detail.longitude))
+  const north = Math.max(...lats)
+  const west = Math.min(...lngs)
+  const height = north - Math.min(...lats)
+  const width = Math.max(...lngs) - west
+  attachedMapStops.value = resolved.map(({ item, detail: d }) => ({
+    id: String(item.itemId),
+    name: item.attractionName || d.name,
+    description: d.address || '',
+    thumbnailUrl: d.imageUrls?.[0] || d.thumbnailUrl || '',
+    latitude: Number(d.latitude),
+    longitude: Number(d.longitude),
+    x: width ? 12 + ((Number(d.longitude) - west) / width) * 76 : 50,
+    y: height ? 15 + ((north - Number(d.latitude)) / height) * 70 : 50,
+  }))
+  attachedSelectedStop.value = attachedMapStops.value[0]?.id || ''
+}, { immediate: true })
+
 function makeDraft(course) {
-  return { boardType: course ? 'COURSE' : 'FREE', title: course?.title || '',
+  return {
+    boardType: course ? 'COURSE' : 'FREE',
+    title: course?.title || '',
     content: course?.days?.map((day, index) => `DAY ${index + 1} · ${day.join(' → ')}`).join('\n') || '',
-    planId: '', islandId: '', images: '' }
+    planId: course?.planId ? String(course.planId) : '',
+    planTitle: course?.planId ? (course.title || `일정 #${course.planId}`) : '',
+    images: '',
+  }
 }
 
 function startDraft(course = null) {
@@ -202,7 +287,12 @@ function editPost() {
   const { post, imageUrls } = detail.value
   actionError.value = ''
   attachmentsError.value = ''
-  draft.value = { ...post, originalPlanId: post.planId, originalIslandId: post.islandId, images: imageUrls.join('\n') }
+  draft.value = {
+    ...post,
+    boardType: Object.hasOwn(boards, post.boardType) ? post.boardType : 'FREE',
+    originalPlanId: post.planId,
+    images: imageUrls.join('\n'),
+  }
 }
 
 async function runAction(action) {
@@ -238,21 +328,6 @@ async function loadPlans() {
   }
 }
 
-async function showIsland(id) {
-  if (sharedIsland.value?.islandId === id) {
-    sharedIsland.value = null
-    return
-  }
-  const post = selectedId.value
-  actionError.value = ''
-  try {
-    const island = await (auth.member ? auth.request('/islands/' + id) : api('/islands/' + id))
-    if (selectedId.value === post) sharedIsland.value = island
-  } catch (error) {
-    if (selectedId.value === post) actionError.value = error.message
-  }
-}
-
 function savePost() {
   return runAction(async active => {
     const input = draft.value
@@ -263,8 +338,7 @@ function savePost() {
       throw new Error('이미지는 HTTP 또는 HTTPS 주소로 최대 10개 입력해 주세요.')
     }
     const body = { boardType: input.boardType, title: input.title.trim(), content: input.content.trim(), imageUrls }
-    if (input.planId && input.planId !== input.originalPlanId) body.planId = Number(input.planId)
-    if (input.islandId && Number(input.islandId) !== input.originalIslandId) body.islandId = Number(input.islandId)
+    if (input.planId && Number(input.planId) !== Number(input.originalPlanId)) body.planId = Number(input.planId)
     const result = await auth.request(input.postId ? '/posts/' + input.postId : '/posts',
       { method: input.postId ? 'PATCH' : 'POST', body })
     if (!active()) return
@@ -431,12 +505,17 @@ function formatDate(value) {
             </label>
           </fieldset>
 
-          <details class="os-well cm-details">
+          <details class="os-well cm-details" :open="Boolean(draft.planId)">
             <summary class="cm-details__summary">
               <OsIcon name="plus" :size="14"/>
-              <span>이미지와 공개 리소스 첨부</span>
+              <span>이미지 및 여행 일정 지도 첨부</span>
             </summary>
             <div class="cm-details__body">
+              <div v-if="draft.planId" class="os-alert os-alert--ok cm-plan-attached-pill">
+                <OsIcon name="map" :size="14"/>
+                <span>{{ draft.planTitle || `여행 일정 #${draft.planId}` }} (일정과 카카오 지도가 게시글에 함께 첨부됩니다)</span>
+                <button type="button" class="os-btn os-btn--ghost os-btn--sm" @click="draft.planId = ''; draft.planTitle = ''">첨부 해제</button>
+              </div>
               <label class="os-field">
                 <span>이미지 주소 (한 줄에 하나)</span>
                 <textarea v-model="draft.images" class="os-textarea" rows="3" :readonly="busy" placeholder="https://..."></textarea>
@@ -451,13 +530,8 @@ function formatDate(value) {
                 <span>공개 여행 일정</span>
                 <select v-model="draft.planId" class="os-select" :disabled="busy">
                   <option :value="draft.originalPlanId || ''">{{ draft.originalPlanId ? '기존 일정 유지' : '첨부 안 함' }}</option>
-                  <option v-for="item in publicPlans" :key="item.planId" :value="item.planId">{{ item.title }}</option>
+                  <option v-for="item in publicPlans" :key="item.planId" :value="String(item.planId)">{{ item.title }}</option>
                 </select>
-              </label>
-              <p v-if="draft.postId && draft.planId" class="os-badge os-badge--blue os-mono">연결된 일정 #{{ draft.planId }}</p>
-              <label class="os-field">
-                <span>내 공개 여행섬 번호</span>
-                <input v-model="draft.islandId" class="os-input os-mono" type="number" min="1" step="1" :readonly="busy">
               </label>
               <p v-if="attachmentsError" class="os-alert os-alert--info" role="status">{{ attachmentsError }}</p>
             </div>
@@ -516,7 +590,7 @@ function formatDate(value) {
             <header class="cm-article__head">
               <div class="cm-article__meta">
                 <span class="os-badge" :class="boardBadge[detail.post.boardType] || 'os-badge--blue'">
-                  {{ boards[detail.post.boardType] }}
+                  {{ boardLabel(detail.post.boardType) }}
                 </span>
                 <span class="os-meta">
                   {{ detail.post.nickname }} · <span class="os-mono">{{ formatDate(detail.post.createdAt) }}</span> · 조회 <span class="os-mono">{{ detail.post.viewCount }}</span>
@@ -545,16 +619,6 @@ function formatDate(value) {
                   <span>첨부 일정 보기</span>
                 </RouterLink>
                 <button
-                  v-if="detail.post.islandId"
-                  type="button"
-                  class="os-btn os-btn--sm"
-                  :aria-expanded="Boolean(sharedIsland)"
-                  @click="showIsland(detail.post.islandId)"
-                >
-                  <OsIcon name="map" :size="13"/>
-                  <span>첨부 여행섬 보기</span>
-                </button>
-                <button
                   type="button"
                   class="os-btn os-btn--sm"
                   :aria-pressed="detail.likes.liked"
@@ -578,16 +642,69 @@ function formatDate(value) {
             </footer>
           </div>
 
-          <fieldset v-if="sharedIsland" class="os-group cm-island">
-            <legend>첨부 여행섬</legend>
-            <h3>{{ sharedIsland.name }}</h3>
-            <p v-if="sharedIsland.description" class="os-muted">{{ sharedIsland.description }}</p>
-            <ul v-if="sharedIsland.placements.length" class="cm-island__tags">
-              <li v-for="item in sharedIsland.placements" :key="item.placementId" class="os-badge os-badge--blue">
-                {{ item.name }}
-              </li>
-            </ul>
-          </fieldset>
+          <!-- Attached Travel Plan & Interactive Kakao Map -->
+          <section v-if="detail.post.planId" class="os-panel cm-attached-plan" aria-label="첨부 여행 일정 및 지도">
+            <header class="cm-attached-plan__head">
+              <div class="cm-attached-plan__title">
+                <OsIcon name="map" :size="16"/>
+                <strong>{{ attachedPlan?.title || '첨부된 여행 일정 지도' }}</strong>
+                <span v-if="attachedPlan" class="os-badge os-badge--blue os-mono">
+                  {{ attachedPlan.startDate }} ~ {{ attachedPlan.endDate }}
+                </span>
+              </div>
+              <RouterLink class="os-btn os-btn--sm" :to="{ path: '/trips', query: { planId: detail.post.planId } }">
+                전체 일정 열기 →
+              </RouterLink>
+            </header>
+
+            <div v-if="attachedPlanLoading" class="os-empty cm-empty--compact" role="status">
+              <p>첨부된 여행 일정 지도를 불러오는 중이에요...</p>
+            </div>
+            <div v-else-if="attachedPlanError" class="cm-attached-plan__notice">
+              <p class="os-meta">{{ attachedPlanError }}</p>
+              <button v-if="!auth.member" type="button" class="os-btn os-btn--primary os-btn--sm" @click="login()">
+                로그인하고 일정 지도 보기
+              </button>
+            </div>
+            <div v-else-if="attachedPlan?.days?.length" class="cm-attached-plan__body">
+              <div class="os-tabs cm-attached-plan__tabs" role="tablist" aria-label="첨부 일정 일차">
+                <button
+                  v-for="(day, idx) in attachedPlan.days"
+                  :key="day.dayId"
+                  type="button"
+                  role="tab"
+                  class="os-tab"
+                  :class="{ 'is-active': attachedPlanDayIdx === idx }"
+                  :aria-selected="attachedPlanDayIdx === idx"
+                  @click="attachedPlanDayIdx = idx"
+                >
+                  <span class="os-mono">DAY {{ idx + 1 }}</span>
+                </button>
+              </div>
+              <div class="cm-attached-plan__grid">
+                <ol v-if="activeAttachedDay?.items?.length" class="cm-attached-plan__stops">
+                  <li v-for="(item, idx) in activeAttachedDay.items" :key="item.itemId">
+                    <button
+                      type="button"
+                      class="os-row cm-attached-stop"
+                      :class="{ 'is-selected': attachedSelectedStop === String(item.itemId) }"
+                      @click="attachedSelectedStop = String(item.itemId)"
+                    >
+                      <span class="cm-attached-order os-mono">{{ idx + 1 }}</span>
+                      <span>{{ item.attractionName }}</span>
+                    </button>
+                  </li>
+                </ol>
+                <p v-else class="os-meta">등록된 장소가 없어요.</p>
+                <TravelMap
+                  v-model="attachedSelectedStop"
+                  :stops="attachedMapStops"
+                  route
+                  map-label="공유된 여행 일정 지도"
+                />
+              </div>
+            </div>
+          </section>
 
           <section class="os-panel cm-comments" aria-label="댓글">
             <div class="cm-comments__head">
@@ -781,11 +898,11 @@ function formatDate(value) {
               @click="openPost(item.postId)"
             >
               <span class="os-badge" :class="boardBadge[item.boardType] || 'os-badge--blue'">
-                {{ boards[item.boardType] }}
+                {{ boardLabel(item.boardType) }}
               </span>
               <span class="cm-dispatch-body">
                 <strong class="cm-dispatch-title">{{ item.title }}</strong>
-                <small class="os-meta">{{ boards[item.boardType] }} · {{ item.nickname || formatDate(item.createdAt) }}</small>
+                <small class="os-meta">{{ boardLabel(item.boardType) }} · {{ item.nickname || formatDate(item.createdAt) }}</small>
               </span>
               <OsIcon name="chevron" :size="14" class="cm-dispatch-arrow"/>
             </button>
@@ -1185,6 +1302,93 @@ function formatDate(value) {
   align-items: center;
   justify-content: center;
   gap: 10px;
+}
+
+.cm-plan-attached-pill {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.cm-attached-plan {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cm-attached-plan__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: var(--os-sky-25);
+}
+
+.cm-attached-plan__title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--os-ink);
+}
+
+.cm-attached-plan__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+}
+
+.cm-attached-plan__tabs {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.cm-attached-plan__grid {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.85fr) minmax(0, 1.35fr);
+  gap: 12px;
+  padding: 12px 14px;
+  align-items: start;
+}
+
+.cm-attached-plan__stops {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  overflow: hidden;
+}
+
+.cm-attached-stop {
+  padding: 8px 10px;
+  font-size: var(--os-text-sm);
+}
+
+.cm-attached-order {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--os-radius-xs);
+  background: var(--os-sky-200);
+  color: var(--os-blue-700);
+  font-size: var(--os-text-xs);
+  font-weight: 700;
+  flex: none;
+}
+
+@media (max-width: 780px) {
+  .cm-attached-plan__grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cm-empty--compact {

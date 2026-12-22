@@ -13,6 +13,7 @@ export const collectionCatalog = [
   { id: 'expo', name: '한빛탑', region: '대전' },
   { id: 'daewangam', name: '대왕암공원', region: '울산' },
   { id: 'suncheon', name: '순천만 습지', region: '전남' },
+  { id: 'sejong-gov', name: '정부세종청사', region: '세종' },
   { id: 'sejong-lake', name: '세종호수공원', region: '세종' },
 ]
 
@@ -25,7 +26,8 @@ export const REGION_LANDMARK_MAP = {
   강원: { id: 'seorak', name: '설악산', gridX: 5, gridY: 1, label: '강원도', group: '강원·충청' },
   충북: { id: 'dodam', name: '단양 도담삼봉', gridX: 4, gridY: 3, label: '충청북도', group: '강원·충청' },
   충남: { id: 'muryeong', name: '공주 무령왕릉', gridX: 2, gridY: 4, label: '충청남도', group: '강원·충청' },
-  대전: { id: 'expo', name: '대전 한빛탑', gridX: 3, gridY: 4, label: '대전/세종', group: '강원·충청' },
+  세종: { id: 'sejong-gov', name: '정부세종청사', gridX: 3, gridY: 3, label: '세종', group: '강원·충청' },
+  대전: { id: 'expo', name: '대전 한빛탑', gridX: 3, gridY: 4, label: '대전', group: '강원·충청' },
   전북: { id: 'village', name: '전주 한옥마을', gridX: 2, gridY: 6, label: '전라북도', group: '전라·제주' },
   전남: { id: 'suncheon', name: '순천만 습지', gridX: 2, gridY: 8, label: '전라남도', group: '전라·제주' },
   광주: { id: 'mudeung', name: '무등산 주상절리대', gridX: 2, gridY: 7, label: '광주', group: '전라·제주' },
@@ -47,6 +49,7 @@ export const collectionVisitPoints = {
   seorak: { name: '설악산 권금성 일대', latitude: 38.1609, longitude: 128.485553 },
   dodam: { name: '단양 도담삼봉 전망 구역', latitude: 37.00009, longitude: 128.34383 },
   muryeong: { name: '공주 무령왕릉과 왕릉원', latitude: 36.46214, longitude: 127.11394 },
+  'sejong-gov': { name: '정부세종청사 옥상정원', latitude: 36.5041, longitude: 127.2654 },
   expo: { name: '대전 한빛탑', latitude: 36.37664, longitude: 127.38806 },
   village: { name: '전주 한옥마을 경기전', latitude: 35.81566, longitude: 127.1498 },
   suncheon: { name: '순천만습지 자연생태관', latitude: 34.84587005, longitude: 127.526021 },
@@ -57,16 +60,48 @@ export const collectionVisitPoints = {
   'dokdo-light': { name: '독도 동도 방문 구역', latitude: 37.240778, longitude: 131.869556 },
 }
 
-// Schematic boundaries and separate label coordinates in the SVG viewBox.
-export const collectionRegions = [
+/**
+ * Converts a closed polyline path ("M x y x y ... Z", possibly multiple subpaths)
+ * into smooth organic quadratic Bezier curves using midpoint interpolation.
+ */
+function smoothClosedSubpath(coords) {
+  const n = coords.length
+  if (n < 3) return ''
+  const mid = (a, b) => [((a[0] + b[0]) / 2).toFixed(1), ((a[1] + b[1]) / 2).toFixed(1)]
+  const start = mid(coords[n - 1], coords[0])
+  let out = `M${start[0]} ${start[1]}`
+  for (let i = 0; i < n; i++) {
+    const curr = coords[i]
+    const next = coords[(i + 1) % n]
+    const m = mid(curr, next)
+    out += ` Q${curr[0]} ${curr[1]} ${m[0]} ${m[1]}`
+  }
+  return out + 'Z'
+}
+
+function toCurvedPath(rawPath) {
+  return rawPath
+    .split('Z')
+    .map(part => part.replace(/^M/i, '').trim())
+    .filter(Boolean)
+    .map(part => {
+      const nums = part.split(/\s+/).map(Number)
+      const pts = []
+      for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]])
+      return smoothClosedSubpath(pts)
+    })
+    .join(' ')
+}
+
+const rawRegions = [
   { id: '경기', x: 126, y: 55, d: 'M215 33 259 25 274 42 274 53 282 62 272 76 275 89 270 103 236 125 219 117 206 119 195 110 196 78Z' },
   { id: '서울', x: 141, y: 91, d: 'M215 76 235 70 250 81 236 98 215 91Z' },
   { id: '인천', x: 137, y: 124, d: 'M191 76 200 79 206 98 191 105 181 98Z' },
   { id: '강원', x: 381, y: 49, d: 'M259 25 272 24 283 20 299 14 305 25 313 32 319 45 332 47 337 57 341 67 348 77 351 88 358 97 363 110 352 115 342 114 331 127 318 121 312 115 300 118 289 111 270 103 275 89 272 76 282 62 274 53 274 42Z' },
   { id: '충북', x: 387, y: 102, d: 'M270 103 289 111 300 118 312 115 318 121 331 127 300 151 281 182 257 168 262 143 236 125Z' },
   { id: '충남', x: 136, y: 160, d: 'M195 110 206 119 219 117 236 125 247 133 262 143 257 168 248 172 237 188 221 181 209 185 193 184 197 173 193 167 199 163 185 161 181 152 172 155 176 147 167 139 176 135 181 143 188 140 184 130 191 128Z' },
-  { id: '세종', x: 228, y: 150, d: 'M231 143 243 144 241 155 230 156Z' },
-  { id: '대전', x: 238, y: 179, d: 'M240 162 251 163 255 175 244 181Z' },
+  { id: '세종', x: 228, y: 150, d: 'M228 140 245 141 244 157 227 158Z' },
+  { id: '대전', x: 238, y: 179, d: 'M239 162 253 163 257 177 242 183Z' },
   { id: '경북', x: 396, y: 149, d: 'M331 127 342 114 352 115 363 110 378 160 373 204 349 216 305 205 281 182 300 151Z' },
   { id: '전북', x: 138, y: 202, d: 'M193 184 209 185 221 181 237 188 248 172 257 168 281 182 277 192 277 201 272 211 257 219 246 231 224 226 212 229 200 225 180 207Z' },
   { id: '대구', x: 326, y: 196, d: 'M319 181 336 178 345 191 332 202 318 195Z' },
@@ -78,3 +113,9 @@ export const collectionRegions = [
   { id: '제주', x: 268, y: 317, d: 'M182 325 186 319 195 317 205 311 217 311 222 307 234 309 240 315 236 321 225 327 216 327 207 331 194 331 188 328 183 329Z' },
   { id: '독도', x: 462, y: 92, d: 'M426 128 433 123 444 126 443 133 433 136 427 133ZM457 139 464 136 470 139 466 144 459 144Z' },
 ]
+
+// Smooth organic curved regional paths in the SVG viewBox.
+export const collectionRegions = rawRegions.map(region => ({
+  ...region,
+  d: toCurvedPath(region.d),
+}))

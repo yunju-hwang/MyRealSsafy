@@ -496,7 +496,7 @@ function endDragStop() {
           <OsIcon name="plus" :size="13" />
           새 일정
         </RouterLink>
-        <RouterLink class="os-btn os-btn--sm" to="/records">여행 기록</RouterLink>
+        <RouterLink class="os-btn os-btn--sm" to="/records">여행 일기</RouterLink>
         <RouterLink class="os-btn os-btn--sm" to="/community">코스 커뮤니티</RouterLink>
         <RouterLink class="os-btn os-btn--ghost os-btn--sm" to="/desktop">내 여행 공간</RouterLink>
       </div>
@@ -677,10 +677,10 @@ function endDragStop() {
                 <RouterLink
                   v-if="openEntry.status !== 'undated'"
                   class="os-btn os-btn--sm doc-viewer__visit-link"
-                  :to="{ path: '/records', hash: '#visit-check' }"
+                  to="/records"
                 >
-                  <OsIcon name="pin" :size="13" />
-                  방문 인증 열기 →
+                  <OsIcon name="records" :size="13" />
+                  여행 일기 열기 →
                 </RouterLink>
               </div>
 
