@@ -734,12 +734,16 @@ class MyrealssafyApplicationTests {
                         """));
         when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.Region(26, null, "26", "부산", 1)));
-        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 30)).thenReturn(java.util.List.of(
-                new AttractionCatalogMapper.RecommendationRow(42, "관광지", 12, null,
-                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, 0, 0)));
+        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 60)).thenReturn(java.util.List.of(
+                new AttractionCatalogMapper.RecommendationRow(42, "해운대해수욕장", 12, null,
+                        new java.math.BigDecimal("35.159"), new java.math.BigDecimal("129.161"), 0, 0),
+                new AttractionCatalogMapper.RecommendationRow(43, "감천문화마을", 12, null,
+                        new java.math.BigDecimal("35.097"), new java.math.BigDecimal("129.011"), 0, 0),
+                new AttractionCatalogMapper.RecommendationRow(44, "동백섬", 12, null,
+                        new java.math.BigDecimal("35.153"), new java.math.BigDecimal("129.151"), 0, 0)));
         when(plannerModel.call(org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.SystemMessage.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.messages.UserMessage.class)))
-                .thenReturn("[[42]]", "[[999]]");
+                .thenReturn("[[42,43]]", "[[999]]");
         when(aiSuggestions.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
             com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.PendingSuggestion row = invocation.getArgument(0);
             org.junit.jupiter.api.Assertions.assertEquals(101, row.memberId);
@@ -755,7 +759,8 @@ class MyrealssafyApplicationTests {
                 .andExpect(jsonPath("$.data.triggerType").value("USER"))
                 .andExpect(jsonPath("$.data.status").value("PENDING"))
                 .andExpect(jsonPath("$.data.proposedPlan.travelerCount").value(3))
-                .andExpect(jsonPath("$.data.proposedPlan.days[0].items[0].attractionId").value(42));
+                .andExpect(jsonPath("$.data.proposedPlan.days[0].items[0].attractionId").value(42))
+                .andExpect(jsonPath("$.data.proposedPlan.days[0].items[1].attractionId").value(44));
         mvc.perform(post("/api/v1/ai/plan-suggestions").header("Authorization", bearer)
                         .contentType("application/json").content(request))
                 .andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("AI_RESPONSE_INVALID"));
@@ -1713,12 +1718,15 @@ class MyrealssafyApplicationTests {
               "passwordConfirm": "Example1234!",
               "email": "traveluser@example.com",
               "nickname": "여행자",
-              "termsAgreed": true
+              "termsAgreed": true,
+              "emailVerificationCode": "0123456789abcdef0123456789abcdef"
             }
             """;
 
     @Test
     void signsUpWithHashedPasswordAndPrivateDefaultIsland() throws Exception {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString())).thenReturn(1L);
+        when(signupMapper.markEmailVerified(101L)).thenReturn(1);
         when(signupMapper.insertMember(anyMap())).thenAnswer(call -> {
             Map<String, Object> row = call.getArgument(0);
             assertTrue(passwordEncoder.matches("Example1234!", (String) row.get("passwordHash")));

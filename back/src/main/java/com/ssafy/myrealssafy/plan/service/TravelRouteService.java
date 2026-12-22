@@ -24,7 +24,7 @@ public class TravelRouteService {
     @Transactional(readOnly = true)
     public Route route(long memberId, long planId, long dayId) {
         var plan = findPlan(planId);
-        if (!plan.isPublic() && !mapper.isOwner(planId, memberId)) {
+        if (!plan.isPublic() && !mapper.isOwner(planId, memberId) && mapper.findSharedRole(planId, memberId) == null) {
             throw forbidden();
         }
         var stops = findStops(planId, dayId);
@@ -34,7 +34,7 @@ public class TravelRouteService {
     @Transactional(readOnly = true)
     public Optimization optimize(long memberId, long planId, RouteOptimizationRequest request) {
         var plan = findPlan(planId);
-        if (!mapper.isOwner(planId, memberId)) {
+        if (!mapper.isOwner(planId, memberId) && !"EDITOR".equals(mapper.findSharedRole(planId, memberId))) {
             throw forbidden();
         }
         if (plan.version() != request.expectedVersion()) {

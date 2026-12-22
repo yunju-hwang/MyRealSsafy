@@ -97,6 +97,11 @@ public class SecurityConfig {
         var verifyVisit = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits");
         var verifyRegionArrival = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/visits/region-arrivals");
+        var checkRegionArrival = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/visits/region-arrivals/availability");
+        var createPlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/plans/{planId}/shares");
+        var acceptPlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/plans/shares/accept");
+        var revokePlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/plans/{planId}/shares/{shareId}");
         var saveIslandPlacements = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PUT, "/api/v1/islands/me/placements");
         var updateIsland = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/islands/me");
@@ -144,7 +149,8 @@ public class SecurityConfig {
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
-                        verifyRegionArrival, draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
+                        verifyRegionArrival, checkRegionArrival, createPlanShare, acceptPlanShare, revokePlanShare,
+                        draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
                         uploadAiDocument, deleteAiDocument, readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,

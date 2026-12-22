@@ -3,10 +3,15 @@ package com.ssafy.myrealssafy.attraction.tour;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.time.LocalDate;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -15,8 +20,13 @@ import tools.jackson.databind.JsonNode;
 
 @Service
 class FestivalService {
+    private static final int UPSTREAM_PAGE_SIZE = 100;
     private final AttractionCatalogMapper catalog;
     private final TourApiClient client;
+    private final Map<Period, Snapshot> snapshots = Collections.synchronizedMap(new LinkedHashMap<>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Period, Snapshot> eldest) { return size() > 64; }
+    });
 
     @Autowired
     FestivalService(AttractionCatalogMapper catalog, @Value("${TOUR_API_KEY:}") String key) {
@@ -36,14 +46,37 @@ class FestivalService {
         if (client == null) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "TourAPI 인증키를 설정해 주세요.");
         }
-        TourApiClient.Page results;
+        var period = new Period(codes, from, to);
+        var snapshot = snapshots.get(period);
+        if (snapshot == null || !snapshot.expiresAt().isAfter(Instant.now())) {
+            snapshot = new Snapshot(load(period), Instant.now().plus(Duration.ofMinutes(10)));
+            snapshots.put(period, snapshot);
+        }
+        var festivals = snapshot.festivals();
+        int start = Math.min(page * size, festivals.size());
+        int end = Math.min(start + size, festivals.size());
+        return new FestivalPage(festivals.subList(start, end), page, size, festivals.size(), end < festivals.size());
+    }
+
+    private List<Festival> load(Period period) {
+        Map<Long, Festival> collected = new LinkedHashMap<>();
         try {
-            results = client.festivals(codes.province(), codes.district(), from, to, page + 1, size);
+            int page = 0;
+            TourApiClient.Page result;
+            do {
+                result = client.festivals(period.codes().province(), period.codes().district(),
+                        period.from(), period.to(), ++page, UPSTREAM_PAGE_SIZE);
+                for (var item : result.items()) {
+                    var festival = parseFestival(item);
+                    if (festival != null && !festival.endDate().isBefore(period.from())
+                            && !festival.startDate().isAfter(period.to())) collected.putIfAbsent(festival.contentId(), festival);
+                }
+            } while (!result.items().isEmpty() && (long) page * UPSTREAM_PAGE_SIZE < result.total());
         } catch (IllegalStateException ex) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "EXTERNAL_API_ERROR", "TourAPI 행사 정보를 조회하지 못했습니다.");
         }
-        var festivals = results.items().stream().map(FestivalService::parseFestival).filter(Objects::nonNull).toList();
-        return new FestivalPage(festivals, page, size, results.total(), (long) (page + 1) * size < results.total());
+        return collected.values().stream().sorted(Comparator.comparing(Festival::startDate)
+                .thenComparing(Festival::endDate).thenComparingLong(Festival::contentId)).toList();
     }
 
     private RegionCodes resolveRegion(long regionId) {
@@ -76,6 +109,8 @@ class FestivalService {
     }
 
     private record RegionCodes(String province, String district) {}
+    private record Period(RegionCodes codes, LocalDate from, LocalDate to) {}
+    private record Snapshot(List<Festival> festivals, Instant expiresAt) {}
     record Festival(long contentId, String title, LocalDate startDate, LocalDate endDate, String address, String imageUrl) {}
     record FestivalPage(List<Festival> content, int page, int size, int totalElements, boolean hasNext) {}
 }

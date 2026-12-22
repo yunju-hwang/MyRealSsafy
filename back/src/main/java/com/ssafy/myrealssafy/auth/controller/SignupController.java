@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -55,7 +56,7 @@ public class SignupController {
 
     @GetMapping("/api/v1/auth/check-id")
     public ResponseEntity<ApiResponse<AvailabilityResponse>> checkLoginId(
-            @RequestParam("loginId") @NotBlank @Size(min = 4, max = 50) String loginId,
+            @RequestParam("loginId") @NotBlank @Pattern(regexp = SignupRequest.LOGIN_ID_PATTERN) String loginId,
             HttpServletRequest request) {
         return availabilityResponse(availability.isLoginIdAvailable(loginId, request.getRemoteAddr()));
     }

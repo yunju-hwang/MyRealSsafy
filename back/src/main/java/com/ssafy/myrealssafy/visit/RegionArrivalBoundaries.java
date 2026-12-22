@@ -1,9 +1,8 @@
 package com.ssafy.myrealssafy.visit;
 
-import java.awt.geom.Line2D;
+import com.ssafy.myrealssafy.global.geo.GeoDistance;
 import java.awt.geom.Path2D;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,60 +13,56 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class RegionArrivalBoundaries {
-    private static final double METERS_PER_DEGREE = 111_000;
-    private final Map<String, Boundary> boundaries;
+    private static final List<String> DISTRICT_RESOLUTION_REGIONS = List.of("11", "26", "50");
+    private final Map<String, Path2D.Double> boundaries;
 
     RegionArrivalBoundaries(JsonMapper mapper) throws IOException {
-        var loaded = new HashMap<String, Boundary>();
-        try (var input = new ClassPathResource("region-arrival/seoul-busan.geojson").getInputStream()) {
+        var loaded = new HashMap<String, Path2D.Double>();
+        try (var input = new ClassPathResource("region-arrival/korea.geojson").getInputStream()) {
             for (var feature : mapper.readTree(input).path("features")) {
                 var geometry = feature.path("geometry");
                 var coordinates = geometry.path("coordinates");
                 var area = new Path2D.Double(Path2D.WIND_EVEN_ODD);
-                var edges = new ArrayList<Line2D.Double>();
                 switch (geometry.path("type").asText()) {
-                    case "Polygon" -> addPolygon(coordinates, area, edges);
-                    case "MultiPolygon" -> coordinates.forEach(polygon -> addPolygon(polygon, area, edges));
+                    case "Polygon" -> addPolygon(coordinates, area);
+                    case "MultiPolygon" -> coordinates.forEach(polygon -> addPolygon(polygon, area));
                     default -> throw new IllegalStateException("Unsupported region boundary geometry");
                 }
-                loaded.put(feature.path("properties").path("shapeISO").asText().substring(3),
-                        new Boundary(area, List.copyOf(edges)));
+                String code = feature.path("properties").path("regionCode").asText();
+                if (!code.matches("[0-9]{2}") || loaded.putIfAbsent(code, area) != null) {
+                    throw new IllegalStateException("Invalid or duplicate region code");
+                }
             }
         }
-        if (!loaded.keySet().equals(java.util.Set.of("11", "26"))) {
-            throw new IllegalStateException("Seoul and Busan boundaries are required");
+        if (loaded.size() != 17) {
+            throw new IllegalStateException("All 17 province-level boundaries are required");
         }
         boundaries = Map.copyOf(loaded);
     }
 
-    String regionAt(double latitude, double longitude, double accuracy) {
-        double longitudeScale = METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude));
-        for (var entry : boundaries.entrySet()) {
-            var boundary = entry.getValue();
-            if (!boundary.area().contains(longitude, latitude)) continue;
-            boolean nearBorder = boundary.edges().stream().anyMatch(edge -> Line2D.ptSegDist(
-                    (edge.x1 - longitude) * longitudeScale, (edge.y1 - latitude) * METERS_PER_DEGREE,
-                    (edge.x2 - longitude) * longitudeScale, (edge.y2 - latitude) * METERS_PER_DEGREE,
-                    0, 0) <= accuracy);
-            if (!nearBorder) return entry.getKey();
+    String regionAt(double latitude, double longitude) {
+        // 국가지도집의 동도·서도 기준점 주변은 시도 GeoJSON에서 생략되어 있다.
+        if (GeoDistance.meters(latitude, longitude, 37.240778, 131.869556) <= 400
+                || GeoDistance.meters(latitude, longitude, 37.241833, 131.865167) <= 400) return "99";
+        for (String code : DISTRICT_RESOLUTION_REGIONS) {
+            if (boundaries.get(code).contains(longitude, latitude)) return code;
         }
-        return null;
+        String code = boundaries.entrySet().stream().filter(entry -> entry.getValue().contains(longitude, latitude))
+                .map(Map.Entry::getKey).sorted().findFirst().orElse(null);
+        // 경북 원본 도형에서 동쪽으로 분리된 섬 폴리곤은 울릉도다.
+        return "47".equals(code) && longitude > 130 ? "99" : code;
     }
 
-    private static void addPolygon(JsonNode polygon, Path2D.Double area, List<Line2D.Double> edges) {
+    private static void addPolygon(JsonNode polygon, Path2D.Double area) {
         for (var ring : polygon) {
             var first = ring.get(0);
             area.moveTo(first.get(0).asDouble(), first.get(1).asDouble());
             for (int index = 1; index < ring.size(); index++) {
-                var previous = ring.get(index - 1);
                 var next = ring.get(index);
                 area.lineTo(next.get(0).asDouble(), next.get(1).asDouble());
-                edges.add(new Line2D.Double(previous.get(0).asDouble(), previous.get(1).asDouble(),
-                        next.get(0).asDouble(), next.get(1).asDouble()));
             }
             area.closePath();
         }
     }
 
-    private record Boundary(Path2D.Double area, List<Line2D.Double> edges) {}
 }
