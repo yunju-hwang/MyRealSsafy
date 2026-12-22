@@ -72,6 +72,19 @@ public class BusTimetable {
                 trip.arrivalAt(), trip.adultFare(), destination.regionCode, destination.latitude, destination.longitude);
     }
 
+    /** 터미널의 위도와 경도. */
+    public static double[] location(Type type, String terminalId) {
+        var terminal = BusTerminal.find(type, terminalId);
+        return new double[] {terminal.latitude, terminal.longitude};
+    }
+
+    /** 지정한 시각 이후 가장 먼저 출발하는 편. 배차가 공개되지 않은 날짜면 비어 있다. */
+    public java.util.Optional<Ride> firstAfter(Type type, String originId, String destinationId, LocalDateTime after) {
+        return schedule(type, originId, destinationId, after.toLocalDate()).stream()
+                .filter(trip -> trip.arrivalAt() != null && trip.adultFare() != null && !trip.departureAt().isBefore(after))
+                .min(Comparator.comparing(Trip::departureAt)).map(trip -> ride(type, originId, destinationId, trip.departureAt()));
+    }
+
     static List<Trip> select(Query query, List<Trip> trips, LocalDateTime now) {
         var target = query.time() == null ? null : query.date().atTime(query.time());
         Comparator<Trip> order = query.mode() == KtxTimetable.TimeMode.ARRIVE_BY

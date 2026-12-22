@@ -584,7 +584,10 @@ class MyrealssafyApplicationTests {
         when(aiSuggestions.lockOwned(101, 701)).thenReturn(
                 new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(null, null, "CREATE", "PENDING", false, """
                         {"title":"부산 여행","regionId":26,"startDate":"2026-12-20","endDate":"2026-12-20",
-                         "travelerCount":2,"days":[{"travelDate":"2026-12-20","items":[{"attractionId":42,"visitOrder":1}]}]}
+                         "travelerCount":2,"days":[{"travelDate":"2026-12-20","items":[{"attractionId":42,"visitOrder":1}]}],
+                         "budgetDetail":{"total":26000,"perPerson":13000,"categories":{"식비":10000,"교통":16000},"lines":[
+                           {"category":"식비","title":"국밥집","date":"2026-12-20","amount":10000,"source":"GOOD_PRICE","attractionId":42},
+                           {"category":"교통","title":"현지 교통비","date":null,"amount":16000,"source":"ESTIMATED","attractionId":null}]}}
                         """),
                 new com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow(201L, null, "CREATE", "APPROVED", false, "{}"));
         when(aiSuggestions.lockOwned(101, 702)).thenReturn(
@@ -611,6 +614,12 @@ class MyrealssafyApplicationTests {
             return 1;
         });
         when(travelPlans.advanceVersion(201, 0)).thenReturn(1);
+        var savedExpenses = new java.util.ArrayList<com.ssafy.myrealssafy.plan.dto.ExpenseWriteRequest>();
+        when(travelExpenses.insert(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper.ExpenseInsert row = invocation.getArgument(0);
+            savedExpenses.add(row.getValues());
+            return 1;
+        });
         when(aiSuggestions.approve(eq(101L), eq(701L), eq(201L), eq(1), org.mockito.ArgumentMatchers.any())).thenReturn(1);
         when(aiSuggestions.reject(eq(101L), eq(703L), org.mockito.ArgumentMatchers.any())).thenReturn(1);
 
@@ -623,6 +632,10 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isGone());
         mvc.perform(post("/api/v1/ai/plan-suggestions/703/reject").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REJECTED"));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("식비", "교통"),
+                savedExpenses.stream().map(com.ssafy.myrealssafy.plan.dto.ExpenseWriteRequest::category).toList());
+        org.junit.jupiter.api.Assertions.assertEquals(new java.math.BigDecimal("10000"), savedExpenses.get(0).estimatedAmount());
+        org.junit.jupiter.api.Assertions.assertNull(savedExpenses.get(0).actualAmount());
         org.mockito.Mockito.verify(travelPlans).insertPlan(org.mockito.ArgumentMatchers.any());
     }
 

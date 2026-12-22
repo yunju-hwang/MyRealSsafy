@@ -61,12 +61,13 @@ public class AiPlanSuggestionService {
     private final PlannerWeather weather;
     private final PlannerTransport transport;
     private final PlannerPlaces places;
+    private final PlannerEvents events;
 
     public AiPlanSuggestionService(AiConversationMapper conversations, AiPlanSuggestionMapper suggestions,
             AttractionCatalogMapper catalog, AttractionRecommendationService recommendations,
             ObjectProvider<ChatModel> models, JsonMapper json, PlatformTransactionManager transactionManager,
             KtxTimetable timetable, BusTimetable buses, KtxArrivalPlanner arrivalPlanner,
-            PlannerWeather weather, PlannerTransport transport, PlannerPlaces places) {
+            PlannerWeather weather, PlannerTransport transport, PlannerPlaces places, PlannerEvents events) {
         this.conversations = conversations;
         this.suggestions = suggestions;
         this.catalog = catalog;
@@ -80,6 +81,7 @@ public class AiPlanSuggestionService {
         this.weather = weather;
         this.transport = transport;
         this.places = places;
+        this.events = events;
     }
 
     public Result create(long memberId, Request request) {
@@ -117,7 +119,9 @@ public class AiPlanSuggestionService {
             transportInfo = choice.info();
         }
         var arrival = Arrival.of(train, bus);
-        Long intercityFare = fare(arrival, conditions.travelerCount());
+        boolean roundTrip = arrival != null && !Boolean.FALSE.equals(request.roundTrip());
+        var back = roundTrip ? recommendReturn(memberId, request, conditions, themes, train, bus) : Return.NONE;
+        Long intercityFare = roundTrip ? roundTripFare(arrival, back, conditions.travelerCount()) : fare(arrival, conditions.travelerCount());
         var localBudget = localBudget(conditions.budget(), arrival, intercityFare);
         var tier = PlannerCost.tier((int) days, conditions.travelerCount(), conditions.transportType(), localBudget,
                 places.maximumTier(memberId, themes));
@@ -139,16 +143,23 @@ public class AiPlanSuggestionService {
                 conditions.transportType(), themes, request.message(), null, candidates, limit.dailyActivityLimit(), expected);
         double reach = travelLimit(input.transportType());
         var route = input.withCandidates(ranked);
-        var anchored = PlannerRoute.startNear(PlannerRoute.anchor(resolveSchedule(conditions.startDate(), (int) days, candidates,
-                generate(input)), route), route, arrival == null ? null : arrival.point());
+        var anchored = PlannerRoute.startNear(PlannerRoute.anchor(schedule(input, conditions.startDate(), candidates), route), route, arrival == null ? null : arrival.point());
         var planned = PlannerRoute.includeBookmarks(compactSchedule(PlannerRoute.keepWithinReach(anchored, route), route), route, reach);
         var adjusted = weather.preferIndoor(planned, route, reach, bookmarkedIds(ranked));
-        var context = new PlannerPlaces.Context(bookmarks, themes, tier, conditions.travelerCount(), request.message(), java.util.Set.of());
-        var scheduled = finish(adjusted, arrival, ranked, limit, context);
-        var lodgings = places.lodgings(memberId, conditions.regionId(), scheduled, ranked, lodgingRadius(input.transportType()), context);
+        var hours = DayHours.of(request.dayStartTime(), request.dayEndTime());
+        var festivals = events.find(conditions.regionId(), conditions.startDate(), conditions.endDate());
+        var withEvents = PlannerEvents.insert(adjusted, ranked, festivals, reach, themes, request.message(), noNight(conditions, back, hours));
+        var visitable = withEvents(ranked, festivals);
+        var context = new PlannerPlaces.Context(bookmarks, themes, tier, conditions.travelerCount(), request.message(), java.util.Set.of(),
+                nightOpenings(festivals));
+        var mode = PlannerRoute.Mode.of(input.transportType());
+        var scheduled = finish(withEvents, arrival, back, hours, visitable, limit, context, mode);
+        var budgeted = budget(scheduled, places.lodgings(memberId, conditions.regionId(), scheduled, visitable, lodgingRadius(input.transportType()), context),
+                fares(train, bus, back, roundTrip, conditions.travelerCount()), limit, conditions.travelerCount(), conditions.budget());
         var proposal = new ProposedPlan(region.regionName() + " 여행", conditions.regionId(), conditions.startDate(),
                 conditions.endDate(), conditions.travelerCount(), conditions.budget(), conditions.transportType(), scheduled,
-                estimate(scheduled, limit).withIntercityFare(intercityFare), train, bus, lodgings, transportInfo);
+                PlannerCost.summarize(budgeted.detail(), limit, intercityFare, roundTrip), train, bus, budgeted.lodgings(), transportInfo,
+                roundTrip, back.train(), back.bus(), back.info(), hours, budgeted.detail(), PlannerEvents.visited(festivals, scheduled));
         Long conversationId = request.conversationId();
         if (conversationId == null) return saveProposal(memberId, null, proposal, REASON);
         // 모델 응답을 기다리는 동안 삭제된 대화에는 제안을 연결할 수 없다.
@@ -181,7 +192,9 @@ public class AiPlanSuggestionService {
                 .map(day -> day.items().stream().filter(item -> !food(item)).map(Item::attractionId).toList()).toList();
         var themes = conditions == null || conditions.preferences() == null ? List.<String>of() : conditions.preferences();
         var arrival = Arrival.of(original.train(), original.bus());
-        Long intercityFare = fare(arrival, original.travelerCount());
+        boolean roundTrip = Boolean.TRUE.equals(original.roundTrip());
+        var back = new Return(original.returnTrain(), original.returnBus(), original.returnInfo());
+        Long intercityFare = roundTrip ? roundTripFare(arrival, back, original.travelerCount()) : fare(arrival, original.travelerCount());
         var localBudget = localBudget(original.budget(), arrival, intercityFare);
         var tier = PlannerCost.tier((int) days, original.travelerCount(), original.transportType(), localBudget,
                 places.maximumTier(memberId, themes));
@@ -190,6 +203,8 @@ public class AiPlanSuggestionService {
         var candidates = new LinkedHashMap<Long, Candidate>();
         rankedCandidates(memberId, original.regionId(), themes, original.travelerCount(), limit, bookmarks, message).stream()
                 .limit(PlannerRoute.CANDIDATES).forEach(item -> candidates.put(item.id(), item));
+        var festivals = events.find(original.regionId(), original.startDate(), original.endDate());
+        PlannerEvents.candidates(festivals).forEach(item -> candidates.put(item.id(), item));
         var missingIds = originalOrder.stream().flatMap(List::stream)
                 .filter(id -> !candidates.containsKey(id)).distinct().toList();
         if (!missingIds.isEmpty()) {
@@ -214,18 +229,22 @@ public class AiPlanSuggestionService {
         var input = new ModelInput((int) days, original.travelerCount(), localBudget, original.transportType(),
                 themes, message.strip(), originalOrder, candidateList, limit.dailyActivityLimit(),
                 weather.expected(candidateList, original.startDate(), (int) days));
-        var revised = resolveSchedule(original.startDate(), (int) days, candidateList, generate(input));
+        var revised = schedule(input, original.startDate(), candidateList);
         // 사용자가 이미 보고 유지한 장소는 비 예보가 있어도 바꾸지 않는다.
         var kept = originalOrder.stream().flatMap(List::stream).collect(Collectors.toSet());
         kept.addAll(bookmarkedIds(candidateList));
         var adjusted = weather.preferIndoor(revised, input, travelLimit(input.transportType()), kept);
-        var context = new PlannerPlaces.Context(bookmarks, themes, tier, original.travelerCount(), message, rejectedPlaces(original, message));
-        var updated = finish(adjusted, arrival, candidateList, limit, context);
-        var lodgings = places.lodgings(memberId, original.regionId(), updated, candidateList, lodgingRadius(original.transportType()), context);
+        var context = new PlannerPlaces.Context(bookmarks, themes, tier, original.travelerCount(), message, rejectedPlaces(original, message),
+                nightOpenings(festivals));
+        var updated = finish(adjusted, arrival, back, original.dayHours() == null ? DayHours.of(null, null) : original.dayHours(),
+                candidateList, limit, context, PlannerRoute.Mode.of(original.transportType()));
+        var budgeted = budget(updated, places.lodgings(memberId, original.regionId(), updated, candidateList, lodgingRadius(original.transportType()), context),
+                fares(original.train(), original.bus(), back, roundTrip, original.travelerCount()), limit, original.travelerCount(), original.budget());
         var proposal = new ProposedPlan(original.title(), original.regionId(), original.startDate(), original.endDate(),
                 original.travelerCount(), original.budget(), original.transportType(), updated,
-                estimate(updated, limit).withIntercityFare(intercityFare), original.train(), original.bus(),
-                lodgings, original.transportInfo());
+                PlannerCost.summarize(budgeted.detail(), limit, intercityFare, roundTrip), original.train(), original.bus(),
+                budgeted.lodgings(), original.transportInfo(), original.roundTrip(), original.returnTrain(), original.returnBus(), original.returnInfo(),
+                original.dayHours(), budgeted.detail(), PlannerEvents.visited(festivals, updated));
 
         // 모델 응답을 기다리는 동안 원본이 처리됐는지 확인한 뒤 새 제안과 메시지를 함께 저장한다.
         return Objects.requireNonNull(transactions.execute(status -> {
@@ -280,21 +299,21 @@ public class AiPlanSuggestionService {
         return new Result(row.suggestionId, null, "USER", "PENDING", null, reason, proposal, sources);
     }
 
-    /** 식당·카페와 숙소는 동선이 정해진 뒤 따로 고르므로 방문지 후보에서 제외한다. */
+    /** 식당·카페·숙소와 행사는 따로 고르므로 방문지 후보에서 제외한다. 행사는 여행 날짜에 열리는 것만 넣는다. */
     private List<Candidate> rankedCandidates(long memberId, long regionId, List<String> themes, int travelers, PlannerCost.Limit limit,
                                              List<Recommendation> bookmarks, String message) {
         var pool = new LinkedHashMap<Long, Candidate>();
         bookmarks.forEach(item -> pool.put(item.attractionId(), candidate(item, themes, travelers).asBookmarked()));
         recommendations.recommend(memberId, regionId, null, 200)
                 .forEach(item -> pool.putIfAbsent(item.attractionId(), candidate(item, themes, travelers)));
-        for (int type : List.of(12, 14, 15, 28, 38)) {
+        for (int type : List.of(12, 14, 28, 38)) {
             // 문화시설은 비 오는 날 대신 갈 수 있어 항상 확인한다.
             if (type == 14 || affinity(themes, type, "") > 0 || (type == 12 && limit.dailyActivityLimit() != null)) {
                 recommendations.recommend(memberId, regionId, type, 30)
                         .forEach(item -> pool.putIfAbsent(item.attractionId(), candidate(item, themes, travelers)));
             }
         }
-        return PlannerRoute.rank(pool.values().stream().filter(item -> item.typeId() != 32 && item.typeId() != 39)
+        return PlannerRoute.rank(pool.values().stream().filter(item -> item.typeId() != 32 && item.typeId() != 39 && item.typeId() != 15)
                 .filter(item -> limit.permits(item.estimatedCost())).toList(), message);
     }
 
@@ -308,25 +327,132 @@ public class AiPlanSuggestionService {
                 .map(item -> new PlannerWeather.Point(item.latitude(), item.longitude())).toList();
         var minimum = PlannerCost.limit(days, conditions.travelerCount(), conditions.transportType(), null);
         return transport.choose(memberId, origin, destinations, conditions.startDate(), request.departureTime(), themes,
-                conditions.travelerCount(), conditions.budget(), minimum.meals() + minimum.transport() + minimum.lodging());
+                conditions.travelerCount(), conditions.budget(),
+                // 무료 관광지만 남지 않도록 1인 하루 5,000원의 활동비도 남긴다.
+                minimum.meals() + minimum.transport() + minimum.lodging() + 5_000L * days * conditions.travelerCount(),
+                !Boolean.FALSE.equals(request.roundTrip()));
     }
 
-    /** 방문지가 정해진 뒤 도착 시각, 식사와 카페, 예산, 날씨 안내를 차례로 반영한다. */
-    private List<Day> finish(List<Day> days, Arrival arrival, List<Candidate> candidates, PlannerCost.Limit limit, PlannerPlaces.Context context) {
-        var points = new java.util.HashMap<Long, PlannerWeather.Point>();
-        var withMeals = places.addMeals(days, candidates, context, points);
-        if (arrival != null) {
-            var first = PlannerRoute.timeline(withMeals.get(0), arrival.at(), arrival.point(), points);
-            if (first == null) {
-                // 늦게 도착해 계획한 관광지에 갈 수 없으면 역이나 터미널 근처로 구성한다.
-                withMeals = scheduleArrival(withMeals, arrival, candidates, context.themes(), context.travelers(), limit);
-            } else {
-                withMeals = new ArrayList<>(withMeals);
-                withMeals.set(0, first);
-            }
+    /** 가는 편과 같은 교통수단으로 마지막 날 돌아오는 편을 고른다. 찾지 못해도 일정은 만든다. */
+    private Return recommendReturn(long memberId, Request request, PlannerConditions conditions, List<String> themes,
+                                   KtxTimetable.Train train, BusTimetable.Ride bus) {
+        var time = request.returnTime() == null ? java.time.LocalTime.of(17, 0) : request.returnTime();
+        var outbound = Arrival.of(train, bus);
+        // 당일 여행은 도착한 뒤 적어도 4시간을 머문다.
+        var after = conditions.endDate().atTime(time);
+        if (after.isBefore(outbound.at().plusHours(4))) after = outbound.at().plusHours(4);
+        if (!after.toLocalDate().equals(conditions.endDate())) {
+            return new Return(null, null, PlannerTransport.none(PlannerTransport.Status.NO_MATCH, "돌아오는 날에 맞는 교통편이 없어 가는 편과 같은 요금으로 계산했어요.").info());
         }
-        return PlannerPlaces.describe(weather.describe(applyBudget(withMeals, limit), candidates, arrival == null ? null : arrival.point()), candidates);
+        if (bus != null) {
+            try {
+                var ride = buses.firstAfter(bus.type(), bus.destinationId(), bus.originId(), after.plusMinutes(30));
+                if (ride.isPresent()) return new Return(null, ride.get(), new PlannerTransport.Info(PlannerTransport.Status.APPLIED,
+                        "%s %s 출발 버스로 돌아오도록 일정을 맞췄어요.".formatted(ride.get().originName(), ride.get().departureAt().toLocalTime()),
+                        ride.get().departureAt().minusMinutes(30), ride.get().arrivalAt(), null));
+            } catch (ApiException ex) {
+                // 시간표를 조회하지 못한 경우도 아직 공개되지 않은 경우와 똑같이 처리한다.
+            }
+            return new Return(null, null, PlannerTransport.none(PlannerTransport.Status.NO_MATCH,
+                    "돌아오는 버스 시간표가 아직 없어 가는 편과 같은 요금으로 계산했어요.").info());
+        }
+        var home = request.origin() != null ? new PlannerWeather.Point(request.origin().latitude(), request.origin().longitude())
+                : new PlannerWeather.Point(BigDecimal.valueOf(train.origin().latitude), BigDecimal.valueOf(train.origin().longitude));
+        // 예산이 있으면 가는 편보다 비싸지지 않게 해 앞에서 확인한 예산 안에 머문다.
+        var choice = transport.chooseReturn(memberId, outbound.point(), home, conditions.endDate(), after.toLocalTime(), themes,
+                conditions.budget() == null ? null : train.adultFare());
+        return new Return(choice.train(), null, choice.info());
     }
+
+    /** 돌아오는 편을 찾지 못하면 가는 편과 같은 요금으로 계산한다. */
+    private static Long roundTripFare(Arrival arrival, Return back, int travelers) {
+        Long outbound = fare(arrival, travelers);
+        if (outbound == null) return null;
+        Long inbound = back.train() != null ? back.train().adultFare() : back.bus() != null ? back.bus().adultFare() : null;
+        return outbound + (inbound == null ? outbound : inbound * travelers);
+    }
+
+    /** 방문지가 정해진 뒤 식사와 카페, 하루 시간표, 예산, 날씨 안내를 차례로 반영한다. */
+    private List<Day> finish(List<Day> days, Arrival arrival, Return back, DayHours hours, List<Candidate> candidates, PlannerCost.Limit limit,
+                             PlannerPlaces.Context context, PlannerRoute.Mode mode) {
+        var points = new java.util.HashMap<Long, PlannerWeather.Point>();
+        var slots = new java.util.HashMap<LocalDate, List<PlannerPlaces.FoodSlot>>();
+        var withMeals = places.addMeals(days, candidates, context, points, slots);
+        var stays = candidates.stream().collect(Collectors.toMap(Candidate::id, item -> PlannerRoute.stay(item.typeId())));
+        var result = new ArrayList<Day>();
+        for (int index = 0; index < withMeals.size(); index++) {
+            var day = withMeals.get(index);
+            boolean first = index == 0 && arrival != null, last = index == withMeals.size() - 1 && back.leaveAt() != null;
+            var start = first ? arrival.at().plusMinutes(30) : day.travelDate().atTime(hours.start());
+            // 돌아가는 편은 출발 30분 전까지 역이나 터미널에 도착한다.
+            var end = last ? back.leaveAt().minusMinutes(30) : day.travelDate().atTime(hours.end());
+            var planned = PlannerRoute.timeline(day, new PlannerRoute.Window(start, first ? arrival.point() : null, end, last ? back.from() : null,
+                    mode, context.opens()), points, stays);
+            if (planned != null) result.add(planned);
+            else if (first) result.add(scheduleArrival(withMeals, arrival, candidates, context.themes(), context.travelers(), limit).get(0));
+            else result.add(last ? new Day(day.travelDate(), List.of()) : day);
+        }
+        if (result.stream().allMatch(day -> day.items().isEmpty())) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_NO_TIME_TO_VISIT", "도착과 출발 사이에 관광할 시간이 부족합니다. 시간이나 날짜를 조정해 주세요.");
+        }
+        var described = places.describe(weather.describe(applyBudget(result, limit), candidates, arrival == null ? null : arrival.point()),
+                candidates, slots, context.travelers());
+        for (int index = 0; index < described.size(); index++) {
+            described.set(index, PlannerRoute.withTravel(described.get(index), index == 0 && arrival != null ? new PlannerRoute.Place(arrival.name(), arrival.point()) : null,
+                    index == described.size() - 1 && back.leaveAt() != null ? new PlannerRoute.Place(back.name(), back.from()) : null, mode, points));
+        }
+        return List.copyOf(described);
+    }
+
+    private static List<Candidate> withEvents(List<Candidate> candidates, List<PlannerEvents.Event> festivals) {
+        var result = new LinkedHashMap<Long, Candidate>();
+        candidates.forEach(item -> result.put(item.id(), item));
+        PlannerEvents.candidates(festivals).forEach(item -> result.put(item.id(), item));
+        return List.copyOf(result.values());
+    }
+
+    /** 야간 행사가 시작하는 시각. 운영 시간을 모르면 18시로 본다. */
+    private static java.util.Map<Long, java.time.LocalTime> nightOpenings(List<PlannerEvents.Event> festivals) {
+        return festivals.stream().filter(item -> item.night() && item.attractionId() != null).collect(Collectors.toMap(PlannerEvents.Event::attractionId, item -> {
+            var opens = PlannerEvents.opening(item.operatingHours());
+            return opens == null ? java.time.LocalTime.of(18, 0) : opens;
+        }));
+    }
+
+    /** 저녁 전에 돌아가거나 일정을 일찍 마치는 날에는 야간 행사를 넣지 않는다. */
+    private static java.util.Set<LocalDate> noNight(PlannerConditions conditions, Return back, DayHours hours) {
+        if (hours.end().isBefore(java.time.LocalTime.of(20, 0))) {
+            return conditions.startDate().datesUntil(conditions.endDate().plusDays(1)).collect(Collectors.toSet());
+        }
+        return back.leaveAt() == null ? java.util.Set.of() : java.util.Set.of(conditions.endDate());
+    }
+
+    private static List<PlannerBudget.Line> fares(KtxTimetable.Train train, BusTimetable.Ride bus, Return back, boolean roundTrip, int travelers) {
+        var arrival = Arrival.of(train, bus);
+        Long outbound = fare(arrival, travelers);
+        if (outbound == null) return List.of();
+        var lines = new ArrayList<PlannerBudget.Line>();
+        String way = train != null ? train.grade() + " " + train.origin().label + "→" + train.destination().label
+                : "버스 " + bus.originName() + "→" + bus.destinationName();
+        lines.add(new PlannerBudget.Line("교통", way + " (가는 편)", (train != null ? train.departureAt() : bus.departureAt()).toLocalDate(), outbound, "TAGO", null));
+        if (!roundTrip) return lines;
+        long total = roundTripFare(arrival, back, travelers);
+        String home = back.train() != null ? back.train().grade() + " " + back.train().origin().label + "→" + back.train().destination().label
+                : back.bus() != null ? "버스 " + back.bus().originName() + "→" + back.bus().destinationName() : null;
+        lines.add(home != null ? new PlannerBudget.Line("교통", home + " (오는 편)", back.leaveAt().toLocalDate(), total - outbound, "TAGO", null)
+                : new PlannerBudget.Line("교통", "돌아오는 편 (가는 편과 같은 요금)", null, total - outbound, "ESTIMATED", null));
+        return lines;
+    }
+
+    private static Budgeted budget(List<Day> days, List<PlannerPlaces.Lodging> lodgings, List<PlannerBudget.Line> fares, PlannerCost.Limit limit,
+                                   int travelers, BigDecimal budget) {
+        var detail = PlannerBudget.build(days, lodgings, fares, limit, travelers, budget);
+        if (budget == null || detail.remaining().signum() >= 0) return new Budgeted(lodgings, detail);
+        var cheaper = PlannerBudget.cheapestFirst(lodgings);
+        return new Budgeted(cheaper, PlannerBudget.build(days, cheaper, fares, limit, travelers, budget));
+    }
+
+    private record Budgeted(List<PlannerPlaces.Lodging> lodgings, PlannerBudget.Detail detail) {}
 
     private static boolean food(Item item) { return "MEAL".equals(item.kind()) || "CAFE".equals(item.kind()); }
 
@@ -484,6 +610,16 @@ public class AiPlanSuggestionService {
         }
     }
 
+    /** 모델이 가끔 후보에 없는 ID나 날짜 수가 다른 답을 돌려주므로 한 번 더 요청한다. */
+    private List<Day> schedule(ModelInput input, LocalDate start, List<Candidate> candidates) {
+        try {
+            return resolveSchedule(start, input.days(), candidates, generate(input));
+        } catch (ApiException ex) {
+            if (!"AI_RESPONSE_INVALID".equals(ex.code())) throw ex;
+            return resolveSchedule(start, input.days(), candidates, generate(input));
+        }
+    }
+
     private static List<Day> resolveSchedule(LocalDate start, int dayCount, List<Candidate> candidates, JsonNode result) {
         if (result == null || !result.isArray() || result.size() != dayCount) throw invalidResponse();
         var allowed = candidates.stream().collect(Collectors.toMap(Candidate::id, Function.identity()));
@@ -595,10 +731,6 @@ public class AiPlanSuggestionService {
         }).toList();
     }
 
-    private static PlannerCost.Estimate estimate(List<Day> days, PlannerCost.Limit limit) {
-        return limit.estimate(days.stream().flatMap(day -> day.items().stream()).mapToLong(Item::estimatedCost).sum());
-    }
-
     private KtxTimetable.Train selectTrain(KtxSelection selection, String regionCode, LocalDate tripStart) {
         if (selection == null) return null;
         if (!selection.destination().regionCode.equals(regionCode)) {
@@ -661,7 +793,8 @@ public class AiPlanSuggestionService {
                           LocalDate startDate, LocalDate endDate,
                           Integer travelerCount, BigDecimal budget, String transportType, List<String> preferences,
                           @Size(max = 10000) String message, @Valid KtxSelection ktx, @Valid BusSelection bus,
-                          @Valid Origin origin, KtxTimetable.Station originStation, java.time.LocalTime departureTime) {}
+                          @Valid Origin origin, KtxTimetable.Station originStation, java.time.LocalTime departureTime,
+                          Boolean roundTrip, java.time.LocalTime returnTime, java.time.LocalTime dayStartTime, java.time.LocalTime dayEndTime) {}
 
     /** KTX를 자동으로 고를 때 사용하는 출발 위치. */
     public record Origin(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("33.0")
@@ -681,13 +814,38 @@ public class AiPlanSuggestionService {
                                @jakarta.validation.constraints.NotNull KtxTimetable.TimeMode mode,
                                @jakarta.validation.constraints.Pattern(regexp = "[0-9]{1,12}") String trainNumber,
                                java.time.LocalDateTime departureAt) {}
-    private record Arrival(java.time.LocalDateTime at, double latitude, double longitude, Long adultFare, String fareErrorCode) {
+    /** 하루 관광을 시작하고 마치는 시각. */
+    public record DayHours(java.time.LocalTime start, java.time.LocalTime end) {
+        static DayHours of(java.time.LocalTime start, java.time.LocalTime end) {
+            var hours = new DayHours(start == null ? java.time.LocalTime.of(10, 0) : start, end == null ? java.time.LocalTime.of(21, 0) : end);
+            if (hours.start().plusHours(3).isAfter(hours.end()) || hours.start().isAfter(java.time.LocalTime.of(20, 0))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DAY_HOURS", "하루 일정은 시작부터 종료까지 3시간 이상이어야 합니다.");
+            }
+            return hours;
+        }
+    }
+
+    private record Return(KtxTimetable.Train train, BusTimetable.Ride bus, PlannerTransport.Info info) {
+        static final Return NONE = new Return(null, null, null);
+
+        String name() { return train != null ? train.origin().label + "역" : bus.originName() + " 터미널"; }
+
+        java.time.LocalDateTime leaveAt() { return train != null ? train.departureAt() : bus != null ? bus.departureAt() : null; }
+
+        PlannerWeather.Point from() {
+            if (train != null) return new PlannerWeather.Point(BigDecimal.valueOf(train.origin().latitude), BigDecimal.valueOf(train.origin().longitude));
+            var terminal = BusTimetable.location(bus.type(), bus.originId());
+            return new PlannerWeather.Point(BigDecimal.valueOf(terminal[0]), BigDecimal.valueOf(terminal[1]));
+        }
+    }
+
+    private record Arrival(String name, java.time.LocalDateTime at, double latitude, double longitude, Long adultFare, String fareErrorCode) {
         PlannerWeather.Point point() { return new PlannerWeather.Point(BigDecimal.valueOf(latitude), BigDecimal.valueOf(longitude)); }
 
         static Arrival of(KtxTimetable.Train train, BusTimetable.Ride bus) {
-            if (train != null) return new Arrival(train.arrivalAt(), train.destination().latitude, train.destination().longitude,
+            if (train != null) return new Arrival(train.destination().label + "역", train.arrivalAt(), train.destination().latitude, train.destination().longitude,
                     train.adultFare(), "KTX_FARE_UNAVAILABLE");
-            return bus == null ? null : new Arrival(bus.arrivalAt(), bus.destinationLatitude(), bus.destinationLongitude(),
+            return bus == null ? null : new Arrival(bus.destinationName() + " 터미널", bus.arrivalAt(), bus.destinationLatitude(), bus.destinationLongitude(),
                     bus.adultFare(), "BUS_FARE_UNAVAILABLE");
         }
     }
@@ -724,13 +882,35 @@ public class AiPlanSuggestionService {
     public record ProposedPlan(String title, long regionId, LocalDate startDate, LocalDate endDate, int travelerCount,
                                BigDecimal budget, String transportType, List<Day> days, PlannerCost.Estimate budgetEstimate,
                                KtxTimetable.Train train, BusTimetable.Ride bus, List<PlannerPlaces.Lodging> lodgings,
-                               PlannerTransport.Info transportInfo) {}
-    public record Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather) {
+                               PlannerTransport.Info transportInfo, Boolean roundTrip, KtxTimetable.Train returnTrain,
+                               BusTimetable.Ride returnBus, PlannerTransport.Info returnInfo, DayHours dayHours, PlannerBudget.Detail budgetDetail,
+                               List<PlannerEvents.Event> events) {}
+    public record Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather, List<PlannerPlaces.FoodSlot> foodRecommendations,
+                      PlannerRoute.Travel returnTravel) {
+        public Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather, List<PlannerPlaces.FoodSlot> foodRecommendations) {
+            this(travelDate, items, weather, foodRecommendations, null);
+        }
+
+        public Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather) { this(travelDate, items, weather, null); }
+
         public Day(LocalDate travelDate, List<Item> items) { this(travelDate, items, null); }
     }
     public record Item(long attractionId, String name, int visitOrder, Long estimatedCost,
                        java.time.LocalTime startTime, java.time.LocalTime endTime, String kind,
-                       PlannerPlaces.Price price, String reason) {
+                       PlannerPlaces.Price price, String reason, String signatureMenu, PlannerRoute.Travel travel) {
+        public Item(long attractionId, String name, int visitOrder, Long estimatedCost, java.time.LocalTime startTime,
+                    java.time.LocalTime endTime, String kind, PlannerPlaces.Price price, String reason) {
+            this(attractionId, name, visitOrder, estimatedCost, startTime, endTime, kind, price, reason, null, null);
+        }
+
+        Item withSignature(String menu) {
+            return new Item(attractionId, name, visitOrder, estimatedCost, startTime, endTime, kind, price, reason, menu, travel);
+        }
+
+        Item withTravel(PlannerRoute.Travel value) {
+            return new Item(attractionId, name, visitOrder, estimatedCost, startTime, endTime, kind, price, reason, signatureMenu, value);
+        }
+
         public Item(long attractionId, String name, int visitOrder, Long estimatedCost,
                     java.time.LocalTime startTime, java.time.LocalTime endTime, String kind) {
             this(attractionId, name, visitOrder, estimatedCost, startTime, endTime, kind, null, null);

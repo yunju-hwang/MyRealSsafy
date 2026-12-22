@@ -5,6 +5,8 @@ import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Day;
 import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.Item;
 import com.ssafy.myrealssafy.ai.service.AiPlanSuggestionService.ModelInput;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -17,7 +19,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** 대표 명소와 찜한 장소를 중심으로 날짜별 동선을 다듬는다. */
-final class PlannerRoute {
+public final class PlannerRoute {
     static final int MAX_STOPS = 3;
     /** 이 점수보다 낮으면 근처의 더 알려진 장소로 바꿔 본다. */
     static final int POPULAR = 35;
@@ -28,6 +30,9 @@ final class PlannerRoute {
     // 중심 관광지 순위는 구·군 안에서만 매겨져, 주민 시설도 높은 순위에 오른다.
     private static final Pattern LOCAL_FACILITY = Pattern.compile("체육공원|근린공원|어린이공원|체육관|체육센터|운동장|스포츠센터|문화센터|문화원"
             + "|문화예술회관|예술회관|아트센터|콘서트홀|도서관|주민|부두|터미널|선착장|방파제|교육|향교|선원$|캠핑|야영|낚시|골프|안전체험");
+
+    private static final LocalTime LUNCH_FROM = LocalTime.of(11, 0);
+    private static final LocalTime DINNER_FROM = LocalTime.of(17, 30);
 
     private PlannerRoute() {}
 
@@ -44,8 +49,6 @@ final class PlannerRoute {
         int value = item.hubRank() == null ? 0 : Math.max(0, 60 - item.hubRank() * 2);
         if (landmarks.stream().anyMatch(landmark -> AiPlanSuggestionService.distance(landmark, item) <= LANDMARK_AREA_METERS)) value += 15;
         if (LOCAL_FACILITY.matcher(item.name()).find()) value -= 50;
-        // 축제는 여행 날짜에 열리는지 후보 정보만으로 확인할 수 없다.
-        if (item.typeId() == 15) value -= 30;
         return Math.max(0, value);
     }
 
@@ -55,6 +58,9 @@ final class PlannerRoute {
         String name = item.name().replaceAll("\\s+", "");
         return name.length() >= 2 && Objects.toString(message, "").replaceAll("\\s+", "").contains(name);
     }
+
+    /** 다른 장소로 바꾸면 안 되는 방문지. */
+    static boolean essential(Candidate item, String message) { return item == null || star(item) || requested(message, item); }
 
     private static boolean star(Candidate item) { return item.bookmarked() || item.landmarkPriority() != null; }
 
@@ -134,27 +140,49 @@ final class PlannerRoute {
     }
 
     /**
-     * 도착 시각부터 첫날 방문 시간을 배정하고 21시를 넘는 장소는 뺀다. 식사는 점심이나 저녁 시간에 맞춰 순서를 옮긴다.
+     * 하루를 시작해 끝낼 때까지 방문 시간을 배정하고, 시간이 모자란 장소는 뺀다. 여유가 있으면 머무는 시간을 최대 1.5배까지 늘린다.
      * 관광지를 하나도 방문할 수 없으면 null이다.
      */
-    static Day timeline(Day day, java.time.LocalDateTime arrivalAt, PlannerWeather.Point arrival, Map<Long, PlannerWeather.Point> points) {
+    static Day timeline(Day day, Window window, Map<Long, PlannerWeather.Point> points, Map<Long, Integer> stays) {
+        var planned = arrange(day, window, points, stays, 1);
+        for (double scale : new double[] {1.5, 1.25}) {
+            var relaxed = arrange(day, window, points, stays, scale);
+            if (relaxed.items().size() >= planned.items().size() && !lateDinner(relaxed)) {
+                planned = relaxed;
+                break;
+            }
+        }
+        return planned.items().stream().noneMatch(item -> "ATTRACTION".equals(item.kind()) || "EVENT".equals(item.kind())) ? null : planned;
+    }
+
+    private static boolean lateDinner(Day day) {
+        return day.items().stream().anyMatch(item -> "MEAL".equals(item.kind()) && item.startTime().isAfter(LocalTime.of(19, 0)));
+    }
+
+    private static Day arrange(Day day, Window window, Map<Long, PlannerWeather.Point> points, Map<Long, Integer> stays, double scale) {
         var waiting = new java.util.ArrayDeque<>(day.items());
         var items = new ArrayList<Item>();
-        var clock = arrivalAt.plusMinutes(30);
-        var here = arrival;
+        var clock = window.start();
+        var here = window.from();
         int postponed = 0;
         while (!waiting.isEmpty()) {
             var item = waiting.poll();
             var there = points.getOrDefault(item.attractionId(), here);
-            double meters = GeoDistance.meters(here.latitude().doubleValue(), here.longitude().doubleValue(),
-                    there.latitude().doubleValue(), there.longitude().doubleValue());
-            var start = clock.plusMinutes(meters <= 1_000 ? (long) Math.ceil(meters / 50) : 10 + (long) Math.ceil(meters * 1.3 / 333));
-            start = start.plusMinutes((10 - start.getMinute() % 10) % 10).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+            var start = round(here == null || there == null ? clock : clock.plusMinutes(travel(here, there, window.mode()).minutes()));
+            var opens = window.opens().get(item.attractionId());
+            if (opens != null && start.toLocalTime().isBefore(opens)) start = start.toLocalDate().atTime(opens);
             boolean meal = "MEAL".equals(item.kind());
-            var time = start.toLocalTime();
-            boolean mealTime = !time.isBefore(java.time.LocalTime.of(11, 0)) && !time.isAfter(java.time.LocalTime.of(15, 30))
-                    || !time.isBefore(java.time.LocalTime.of(17, 0));
-            if (meal && !mealTime) {
+            if (!meal && !start.toLocalTime().isBefore(LocalTime.of(18, 0))) {
+                // 저녁때가 됐으면 남은 식사부터 한다.
+                var dinner = waiting.stream().filter(next -> "MEAL".equals(next.kind())).findFirst();
+                if (dinner.isPresent()) {
+                    waiting.remove(dinner.get());
+                    waiting.addFirst(item);
+                    waiting.addFirst(dinner.get());
+                    continue;
+                }
+            }
+            if (meal && !mealTime(start.toLocalTime())) {
                 if (waiting.stream().anyMatch(next -> !"MEAL".equals(next.kind())) && postponed++ < MAX_STOPS) {
                     // 다음 장소를 먼저 방문한 뒤 다시 시도한다.
                     var next = waiting.poll();
@@ -162,16 +190,112 @@ final class PlannerRoute {
                     waiting.addFirst(next);
                     continue;
                 }
-                start = start.toLocalDate().atTime(time.isBefore(java.time.LocalTime.of(11, 0)) ? 11 : 17, 0);
+                start = start.toLocalDate().atTime(start.toLocalTime().isBefore(LUNCH_FROM) ? LUNCH_FROM : DINNER_FROM);
             }
-            var end = start.plusMinutes(meal ? 60 : "CAFE".equals(item.kind()) ? 40 : 80);
-            if (!end.toLocalDate().equals(day.travelDate()) || end.toLocalTime().isAfter(java.time.LocalTime.of(21, 0))) continue;
+            // 점심을 놓쳤으면 첫 장소 근처 식당 대신, 그때 있는 곳에서 가까운 저녁 식당을 쓴다.
+            if (meal && !start.toLocalTime().isBefore(DINNER_FROM) && waiting.stream().anyMatch(next -> "MEAL".equals(next.kind()))) continue;
+            // 점심을 먹은 지 4시간이 지나지 않았으면 저녁을 넣지 않는다.
+            var served = items.stream().filter(done -> "MEAL".equals(done.kind())).reduce((before, after) -> after);
+            if (meal && served.isPresent() && start.toLocalTime().isBefore(served.get().startTime().plusHours(4))) {
+                if (served.get().startTime().isAfter(LocalTime.of(16, 0))) continue;
+                start = start.toLocalDate().atTime(served.get().startTime().plusHours(4));
+                if (start.toLocalTime().isBefore(DINNER_FROM)) start = start.toLocalDate().atTime(DINNER_FROM);
+            }
+            long stay = meal || opens != null ? 60 : "CAFE".equals(item.kind()) ? 40 : Math.round(stays.getOrDefault(item.attractionId(), 80) * scale / 10) * 10;
+            var end = start.plusMinutes(stay);
+            var leave = window.to() == null || there == null ? end : end.plusMinutes(travel(there, window.to(), window.mode()).minutes());
+            // 기본 종료 시각(21시)이면 야간 행사는 22시까지 볼 수 있게 한다.
+            boolean extended = opens != null && window.to() == null && window.end().toLocalTime().equals(LocalTime.of(21, 0));
+            if (leave.isAfter(extended ? window.end().plusHours(1) : window.end())) continue;
+            if (!meal && opens == null && !leavesTimeForEvent(waiting, end, there, window, points, "CAFE".equals(item.kind()))) continue;
             items.add(new Item(item.attractionId(), item.name(), items.size() + 1, item.estimatedCost(), start.toLocalTime(), end.toLocalTime(),
                     item.kind(), item.price(), item.reason()));
             clock = end;
             here = there;
         }
-        return items.stream().noneMatch(item -> "ATTRACTION".equals(item.kind())) ? null : new Day(day.travelDate(), items);
+        return new Day(day.travelDate(), items);
+    }
+
+    /** 그날 저녁에만 볼 수 있는 행사가 남아 있으면 다른 장소 때문에 놓치지 않게 한다. */
+    private static boolean leavesTimeForEvent(java.util.Collection<Item> waiting, LocalDateTime end, PlannerWeather.Point here, Window window,
+                                              Map<Long, PlannerWeather.Point> points, boolean cafe) {
+        var event = waiting.stream().filter(item -> window.opens().containsKey(item.attractionId())).findFirst();
+        if (event.isEmpty()) return true;
+        long meals = waiting.stream().filter(item -> "MEAL".equals(item.kind())).count();
+        var there = points.get(event.get().attractionId());
+        long travel = here == null || there == null ? 0 : travel(here, there, window.mode()).minutes();
+        // 남은 식사는 이동을 포함해 80분으로 본다.
+        // 카페는 21시 안에 행사까지 마칠 수 있을 때만 남기고, 관광지는 행사 연장 시각까지 허용한다.
+        var limit = !cafe && window.to() == null && window.end().toLocalTime().equals(LocalTime.of(21, 0)) ? window.end().plusHours(1) : window.end();
+        return !end.plusMinutes(travel + Math.min(1, meals) * 80 + 60).isAfter(limit);
+    }
+
+    private static boolean mealTime(LocalTime time) {
+        return !time.isBefore(LUNCH_FROM) && !time.isAfter(LocalTime.of(15, 0)) || !time.isBefore(DINNER_FROM);
+    }
+
+    private static LocalDateTime round(LocalDateTime time) {
+        return time.plusMinutes((10 - time.getMinute() % 10) % 10).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+    }
+
+    /** 직선거리에 도로 굴곡을 더해 추정한다. 대중교통은 대기·환승 10분, 자동차는 주차 5분을 포함한다. */
+    static Travel travel(PlannerWeather.Point from, PlannerWeather.Point to, Mode mode) {
+        double meters = 1.3 * GeoDistance.meters(from.latitude().doubleValue(), from.longitude().doubleValue(),
+                to.latitude().doubleValue(), to.longitude().doubleValue());
+        var used = meters <= 1_300 ? Mode.WALK : mode;
+        double minutes = switch (used) {
+            case WALK -> meters / 65;
+            case TRANSIT -> 10 + meters / 333;
+            case CAR -> 5 + meters / 450;
+        };
+        return new Travel(null, used, Math.round(meters), (int) Math.ceil(minutes));
+    }
+
+    /** 앞 장소에서 오는 이동을 각 항목에 붙인다. 마지막 날에는 역이나 터미널로 가는 이동도 계산한다. */
+    static Day withTravel(Day day, Place from, Place to, Mode mode, Map<Long, PlannerWeather.Point> points) {
+        var items = new ArrayList<Item>();
+        var previous = from;
+        for (var item : day.items()) {
+            var point = points.get(item.attractionId());
+            items.add(previous == null || point == null ? item : item.withTravel(travel(previous.point(), point, mode).from(previous.name())));
+            previous = point == null ? null : new Place(item.name(), point);
+        }
+        var last = to == null || previous == null ? null : travel(previous.point(), to.point(), mode).from(previous.name());
+        return new Day(day.travelDate(), items, day.weather(), day.foodRecommendations(), last);
+    }
+
+    record Place(String name, PlannerWeather.Point point) {}
+
+    public enum Mode {
+        WALK, TRANSIT, CAR;
+
+        static Mode of(String transportType) {
+            String value = Objects.toString(transportType, "").toUpperCase(java.util.Locale.ROOT);
+            return value.contains("CAR") || value.contains("렌터카") || value.contains("자가용") ? CAR
+                    : value.contains("WALK") || value.contains("도보") ? WALK : TRANSIT;
+        }
+    }
+
+    /** 실제 경로가 아니라 거리로 계산한 추정치다. */
+    public record Travel(String from, Mode method, long distanceMeters, int minutes) {
+        Travel from(String name) { return new Travel(name, method, distanceMeters, minutes); }
+    }
+
+    /** 유형별로 머무는 시간(분). */
+    static int stay(int typeId) {
+        return switch (typeId) {
+            case 14, 15 -> 90;
+            case 28 -> 120;
+            case 38 -> 70;
+            default -> 80;
+        };
+    }
+
+    /** from이 null이면 첫 장소에서 하루를 시작한다. to가 있으면 end까지 그곳에 도착해야 한다. */
+    record Window(LocalDateTime start, PlannerWeather.Point from, LocalDateTime end, PlannerWeather.Point to, Mode mode, Map<Long, LocalTime> opens) {
+        Window(LocalDateTime start, PlannerWeather.Point from, LocalDateTime end, PlannerWeather.Point to) {
+            this(start, from, end, to, Mode.TRANSIT, Map.of());
+        }
     }
 
     /** 아직 들어가지 못한 찜한 장소를 가장 가까운 날짜에 넣는다. 너무 멀면 넣지 않는다. */
@@ -217,6 +341,7 @@ final class PlannerRoute {
     static String reason(Candidate item) {
         if (item == null) return null;
         if (item.bookmarked()) return "찜한 장소예요.";
+        if (item.typeId() == 15) return "여행 기간에 열리는 행사예요. 운영 시간과 요금은 방문 전에 확인해 주세요.";
         if (item.landmarkPriority() != null) return "이 지역을 대표하는 명소예요.";
         return item.popularity() >= POPULAR ? "많이 찾는 중심 관광지예요." : null;
     }

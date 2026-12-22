@@ -3,7 +3,9 @@ package com.ssafy.myrealssafy.ai.service;
 import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper;
 import com.ssafy.myrealssafy.ai.mapper.AiPlanSuggestionMapper.DecisionRow;
 import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.plan.dto.ExpenseWriteRequest;
 import com.ssafy.myrealssafy.plan.dto.PlanCreateRequest;
+import com.ssafy.myrealssafy.plan.mapper.TravelExpenseMapper;
 import com.ssafy.myrealssafy.plan.dto.PlanItemCreateRequest;
 import com.ssafy.myrealssafy.plan.dto.TravelPlanView.Status;
 import com.ssafy.myrealssafy.plan.mapper.TravelPlanMapper;
@@ -25,14 +27,16 @@ public class AiSuggestionDecisionService {
     private final TravelPlanMapper planMapper;
     private final JsonMapper json;
     private final Validator validator;
+    private final TravelExpenseMapper expenses;
 
     public AiSuggestionDecisionService(AiPlanSuggestionMapper suggestions, TravelPlanService plans,
-            TravelPlanMapper planMapper, JsonMapper json, Validator validator) {
+            TravelPlanMapper planMapper, JsonMapper json, Validator validator, TravelExpenseMapper expenses) {
         this.suggestions = suggestions;
         this.plans = plans;
         this.planMapper = planMapper;
         this.json = json;
         this.validator = validator;
+        this.expenses = expenses;
     }
 
     @Transactional
@@ -56,6 +60,15 @@ public class AiSuggestionDecisionService {
                 : train == null ? null : "%s %s편 · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(
                 train.grade(), train.trainNumber(), train.origin().label + "역", train.departureAt(),
                 train.destination().label + "역", train.arrivalAt());
+        if (proposal.returnTrain() != null) {
+            var back = proposal.returnTrain();
+            description += "\n돌아오는 편: %s %s편 · %s역 %s 출발 → %s역 %s 도착".formatted(back.grade(), back.trainNumber(),
+                    back.origin().label, back.departureAt(), back.destination().label, back.arrivalAt());
+        } else if (proposal.returnBus() != null) {
+            var back = proposal.returnBus();
+            description += "\n돌아오는 편: %s 버스 · %s %s 출발 → %s %s 도착".formatted(back.grade(),
+                    back.originName(), back.departureAt(), back.destinationName(), back.arrivalAt());
+        }
         var input = new PlanCreateRequest(proposal.title(), proposal.regionId(), proposal.startDate(), proposal.endDate(),
                 proposal.travelerCount(), proposal.budget(), description, proposal.transportType(), false);
         var created = plans.create(memberId, input);
@@ -79,7 +92,29 @@ public class AiSuggestionDecisionService {
                                 null, version)).version();
             }
         }
+        saveExpenses(created.planId(), proposal.budgetDetail());
         return markApproved(memberId, suggestionId, created.planId(), version);
+    }
+
+    /** 제안의 항목별 예산을 여행 경비의 예상 금액으로 옮긴다. 실제 지출은 사용자가 입력한다. */
+    private void saveExpenses(long planId, PlannerBudget.Detail budget) {
+        if (budget == null || budget.lines() == null) return;
+        var items = planMapper.findItems(planId).stream().collect(java.util.stream.Collectors.toMap(
+                item -> item.attractionId(), item -> item.itemId(), (first, second) -> first));
+        for (var line : budget.lines()) {
+            String title = line.title().length() > 100 ? line.title().substring(0, 100) : line.title();
+            String memo = switch (line.source()) {
+                case "TAGO" -> "시간표 기준 요금";
+                case "TOUR_API" -> "비수기 주중 최저 요금 기준";
+                case "GOOD_PRICE" -> "등록된 메뉴 가격 기준";
+                case "AVERAGE" -> "전국 평균 외식비 기준";
+                default -> "추정 금액";
+            };
+            var row = new TravelExpenseMapper.ExpenseInsert(planId, new ExpenseWriteRequest(
+                    line.attractionId() == null ? null : items.get(line.attractionId()), line.category(), title,
+                    java.math.BigDecimal.valueOf(line.amount()), null, line.date(), "AI 일정 · " + memo));
+            if (expenses.insert(row) != 1) throw new IllegalStateException("예상 경비를 저장하지 못했습니다.");
+        }
     }
 
     private Approval approveWeatherChange(long memberId, long suggestionId, Integer expectedVersion, DecisionRow row) {
@@ -199,7 +234,8 @@ public class AiSuggestionDecisionService {
         for (int i = 0; i < proposal.days().size(); i++) {
             var day = proposal.days().get(i);
             if (day == null || !proposal.startDate().plusDays(i).equals(day.travelDate())
-                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null))
+                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null)
+                        && (i != proposal.days().size() - 1 || proposal.returnTrain() == null && proposal.returnBus() == null))
                     || day.items().size() > PlannerPlaces.MAX_ITEMS) {
                 throw invalidProposal();
             }

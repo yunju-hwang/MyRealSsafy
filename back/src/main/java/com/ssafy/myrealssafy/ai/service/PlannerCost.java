@@ -79,23 +79,18 @@ final class PlannerCost {
 
     record Limit(long meals, long transport, long lodging, Long dailyActivityLimit, Tier tier) {
         boolean permits(long cost) { return dailyActivityLimit == null || cost <= dailyActivityLimit; }
+    }
 
-        Estimate estimate(long activities) {
-            return new Estimate("KRW", meals, transport, lodging, activities, meals + transport + lodging + activities, null,
-                    List.of("식비는 1인 하루 %,d원 기준".formatted(tier.meals), "숙박은 2인 1실, 1박 %,d원 기준".formatted(tier.room),
-                            "음식점 방문 활동비는 추가 간식·식음료 기준", "시설별 실시간 요금 대신 유형별 추정치 사용",
-                            "출발지 왕복 교통비와 쇼핑·개인 지출 제외"));
-        }
+    /** 항목별 예산과 같은 금액으로 요약한다. transport는 현지 교통비, intercityFare는 지역 간 요금이다. */
+    static Estimate summarize(PlannerBudget.Detail detail, Limit limit, Long intercityFare, boolean roundTrip) {
+        long fare = intercityFare == null ? 0 : intercityFare;
+        return new Estimate("KRW", detail.sum("식비"), detail.sum("교통") - fare, detail.sum("숙박"), detail.sum("관광"), detail.total(), intercityFare,
+                List.of("일정에 넣은 식당·카페·숙소·관광지 금액을 합산", "일정에 없는 식사는 1인 하루 식비 %,d원에 맞춰 추가".formatted(limit.tier().meals),
+                        "가격이 확인되지 않은 곳은 전국 평균이나 유형별 추정치 사용",
+                        intercityFare == null ? "출발지 왕복 교통비와 쇼핑·개인 지출 제외"
+                                : "%s 열차·버스 성인 운임 포함, 쇼핑·개인 지출 제외".formatted(roundTrip ? "왕복" : "편도")));
     }
 
     public record Estimate(String currency, long meals, long transport, long lodging, long activities,
-                           long total, Long intercityFare, List<String> assumptions) {
-        Estimate withIntercityFare(Long fare) {
-            if (fare == null) return this;
-            var notes = new java.util.ArrayList<>(assumptions);
-            notes.removeIf(note -> note.startsWith("출발지 왕복"));
-            notes.add("조회한 편도 열차·버스 성인 운임 포함, 귀가 교통비와 개인 지출 제외");
-            return new Estimate(currency, meals, transport, lodging, activities, total + fare, fare, List.copyOf(notes));
-        }
-    }
+                           long total, Long intercityFare, List<String> assumptions) {}
 }

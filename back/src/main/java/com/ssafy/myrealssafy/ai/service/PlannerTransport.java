@@ -27,6 +27,12 @@ public class PlannerTransport {
 
     Choice choose(long memberId, PlannerWeather.Point origin, List<PlannerWeather.Point> destinations, LocalDate date, LocalTime time,
                   List<String> themes, int travelers, BigDecimal budget, long minimumLocalCost) {
+        return choose(memberId, origin, destinations, date, time, themes, travelers, budget, minimumLocalCost, false);
+    }
+
+    /** 왕복이면 돌아오는 요금도 같은 금액으로 보고 예산을 나눈다. */
+    Choice choose(long memberId, PlannerWeather.Point origin, List<PlannerWeather.Point> destinations, LocalDate date, LocalTime time,
+                  List<String> themes, int travelers, BigDecimal budget, long minimumLocalCost, boolean roundTrip) {
         if (origin == null) return none(Status.ORIGIN_REQUIRED, "출발지를 알려주시면 조건에 맞는 KTX를 자동으로 추천해 드려요.");
         if (destinations.isEmpty()) return none(Status.NO_MATCH, "여행지 근처의 역을 찾지 못했어요.");
         double fromLatitude = origin.latitude().doubleValue(), fromLongitude = origin.longitude().doubleValue();
@@ -36,9 +42,9 @@ public class PlannerTransport {
         }
         Long maxFare = null;
         if (budget != null) {
-            // 현지에서 꼭 필요한 비용을 남기고 교통비가 전체 예산의 절반을 넘지 않게 한다.
-            var room = budget.subtract(BigDecimal.valueOf(minimumLocalCost)).min(budget.divide(BigDecimal.valueOf(2), 0, RoundingMode.DOWN));
-            maxFare = room.divide(BigDecimal.valueOf(travelers), 0, RoundingMode.DOWN).longValue();
+            // 현지에서 꼭 필요한 비용을 남기고 교통비가 예산의 절반(왕복은 70%)을 넘지 않게 한다.
+            var room = budget.subtract(BigDecimal.valueOf(minimumLocalCost)).min(budget.multiply(new BigDecimal(roundTrip ? "0.7" : "0.5")));
+            maxFare = room.divide(BigDecimal.valueOf((long) travelers * (roundTrip ? 2 : 1)), 0, RoundingMode.DOWN).longValue();
             if (maxFare <= 0) return none(Status.OVER_BUDGET, "예산이 빠듯해 KTX를 일정에 넣지 않았어요.");
         }
         try {
@@ -52,10 +58,15 @@ public class PlannerTransport {
                             date, time0, themes, null).isPresent();
                     continue;
                 }
-                var found = pick.get();
-                var train = found.train();
-                return new Choice(train, new Info(Status.APPLIED, "%s역 %s 출발 %s 열차를 자동으로 추천했어요. 좌석은 예매 전에 확인해 주세요.".formatted(
-                        train.origin().label, train.departureAt().toLocalTime(), train.grade()), found.leaveAt(), found.reachAt(), found.totalMinutes()));
+                return applied(pick.get(), "%s역 %s 출발 %s 열차를 자동으로 추천했어요. 좌석은 예매 전에 확인해 주세요.");
+            }
+            // KTX가 모두 예산을 넘을 때만 느린 열차를 찾는다. 첫날 관광할 수 있도록 일찍 출발해 오후 4시 전에 도착하는 편만 쓴다.
+            for (var destination : overBudget ? destinations : List.<PlannerWeather.Point>of()) {
+                var early = time == null ? LocalTime.of(6, 0) : time;
+                var pick = recommender.pickTrain(memberId, fromLatitude, fromLongitude, destination.latitude().doubleValue(),
+                        destination.longitude().doubleValue(), date, early, themes, maxFare, false)
+                        .filter(found -> found.train().arrivalAt().toLocalTime().isBefore(LocalTime.of(16, 0)));
+                if (pick.isPresent()) return applied(pick.get(), "예산에 맞춰 KTX 대신 %s역 %s 출발 %s 열차를 추천했어요. 좌석은 예매 전에 확인해 주세요.");
             }
             if (overBudget) {
                 return none(Status.OVER_BUDGET, "예산에 맞는 KTX가 없어 일정에 넣지 않았어요.");
@@ -66,7 +77,30 @@ public class PlannerTransport {
         }
     }
 
-    private static Choice none(Status status, String message) { return new Choice(null, new Info(status, message, null, null, null)); }
+    /** 마지막 날 돌아가는 열차. time은 관광을 마치고 역으로 떠날 수 있는 시각이다. */
+    Choice chooseReturn(long memberId, PlannerWeather.Point from, PlannerWeather.Point home, LocalDate date, LocalTime time,
+                        List<String> themes, Long maxFare) {
+        double fromLatitude = from.latitude().doubleValue(), fromLongitude = from.longitude().doubleValue();
+        double toLatitude = home.latitude().doubleValue(), toLongitude = home.longitude().doubleValue();
+        try {
+            var pick = recommender.pickKtx(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes, maxFare);
+            if (pick.isEmpty()) {
+                pick = recommender.pickTrain(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes, maxFare, false);
+            }
+            if (pick.isEmpty()) return none(Status.NO_MATCH, "시간과 예산에 맞는 돌아오는 열차를 찾지 못해 가는 편과 같은 요금으로 계산했어요.");
+            return applied(pick.get(), "%s역 %s 출발 %s 열차로 돌아오도록 일정을 맞췄어요.");
+        } catch (ApiException ex) {
+            return none(Status.UNAVAILABLE, "돌아오는 열차 시간표를 조회하지 못해 가는 편과 같은 요금으로 계산했어요.");
+        }
+    }
+
+    private static Choice applied(TransportRecommender.KtxPick found, String message) {
+        var train = found.train();
+        return new Choice(train, new Info(Status.APPLIED, message.formatted(train.origin().label, train.departureAt().toLocalTime(), train.grade()),
+                found.leaveAt(), found.reachAt(), found.totalMinutes()));
+    }
+
+    static Choice none(Status status, String message) { return new Choice(null, new Info(status, message, null, null, null)); }
 
     record Choice(KtxTimetable.Train train, Info info) {}
 

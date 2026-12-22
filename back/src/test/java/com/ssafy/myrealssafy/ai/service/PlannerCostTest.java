@@ -16,7 +16,7 @@ class PlannerCostTest {
         assertEquals(10_000L, limit.dailyActivityLimit());
         assertTrue(limit.permits(10_000));
         assertFalse(limit.permits(10_001));
-        assertEquals(130_000L, limit.estimate(20_000).total());
+        assertEquals(110_000L, limit.meals() + limit.transport() + limit.lodging());
     }
 
     @Test

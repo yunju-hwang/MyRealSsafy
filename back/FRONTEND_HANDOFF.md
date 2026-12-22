@@ -65,14 +65,50 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
+### 이동 시간, 음식 가격, 항목별 예산, 행사
+
+요청 형식은 그대로이고 `data.proposedPlan`에 값이 추가됩니다. 이전 제안에서는 모두 `null`일 수 있습니다.
+
+- **이동 시간:** `days[].items[].travel`은 앞 장소에서 오는 이동입니다. `from`(출발 장소), `method`(`WALK`, `TRANSIT`, `CAR`), `minutes`, `distanceMeters`를 항목 사이에 표시해 주세요. 하루의 첫 장소는 `null`이고, 도착일에는 역이나 터미널에서 오는 이동이 들어갑니다. 마지막 날 역으로 가는 이동은 `days[].returnTravel`입니다. 거리로 계산한 값이므로 "약 20분"처럼 표시해 주세요.
+- **음식 가격:** `price.source`에 따라 문구를 구분해 주세요.
+  - `GOOD_PRICE`: 착한가격업소에 등록된 실제 가격(2026년 9월 말 기준). `price.menus[]`의 `name`, `price`를 메뉴판처럼 보여줄 수 있습니다.
+  - `AVERAGE`: 그 메뉴의 전국 평균 가격(한국소비자원 참가격 2026년 9월).
+  - `ESTIMATED`: 상호와 종류로 추정한 가격.
+  - 식당 항목의 `signatureMenu`는 대표 메뉴 이름이며 `null`일 수 있습니다.
+  - `MEAL`, `CAFE`의 `estimatedCost`는 전체 인원 금액입니다. 식사도 이제 0이 아닙니다.
+- **항목별 예산:** `budgetDetail`에 `total`, `perPerson`, `budget`, `remaining`(음수면 초과), `categories`(`교통`, `숙박`, `식비`, `관광`별 합계), `lines[]`가 있습니다. `lines[]`는 `category`, `title`, `date`, `amount`(전체 인원), `source`이며 합계가 `total`과 같습니다. `source`에는 위 값 외에 `TAGO`(시간표 요금), `TOUR_API`(객실 요금)가 있습니다. 기존 `budgetEstimate`도 같은 금액입니다.
+- **경비 자동 등록:** 제안을 승인하면 `lines[]`가 여행 경비의 예상 금액으로 저장됩니다. 승인 후 `GET /plans/{planId}/expenses`를 다시 조회해 주세요.
+- **행사:** `events[]`는 여행 기간에 그 지역에서 열리는 행사로 최대 10개입니다. `title`, `startDate`, `endDate`, `operatingHours`, `address`, `imageUrl`을 보여주세요. `visitDate`가 있으면 일정에 들어간 행사이고, `null`이면 소개용입니다. 일정에서는 `kind`가 `EVENT`입니다. 요금 정보가 없어 0원으로 계산하므로 "요금 확인 필요"를 표시해 주세요.
+- 하루 `items`는 이제 최대 7개입니다.
+
+### 왕복, 하루 시간표, 맛집 추천 순위
+
+`POST /ai/plan-suggestions`에 아래 값을 추가할 수 있습니다. 모두 선택 사항입니다.
+
+| 필드 | 뜻 | 생략하면 |
+|---|---|---|
+| `roundTrip` | 왕복 여부. 편도면 `false` | `true` |
+| `returnTime` | 마지막 날 돌아갈 준비가 되는 시각 | `17:00` |
+| `dayStartTime`, `dayEndTime` | 하루 일정 시작·종료 시각 (간격 3시간 이상) | `10:00`, `21:00` |
+
+- 가는 편이 있을 때(직접 고르거나 자동 추천) 돌아오는 편도 고릅니다. 열차는 `data.proposedPlan.returnTrain`, 버스는 `returnBus`이고 `returnInfo.message`를 안내로 보여주세요. 못 찾으면 둘 다 `null`이고, 가는 편과 같은 요금으로 계산합니다.
+- `budgetEstimate.intercityFare`는 왕복이면 전체 인원의 왕복 요금입니다. `roundTrip`으로 "왕복"과 "편도" 문구를 구분해 주세요.
+- 예산에 맞는 KTX가 없으면 ITX나 무궁화호가 `train`에 들어올 수 있습니다. `train.grade`를 그대로 표시해 주세요.
+- 이제 모든 날짜의 `days[].items`에 `startTime`, `endTime`이 들어갑니다. 첫날은 도착 시각부터, 마지막 날은 출발 30분 전에 역에 도착하도록 맞춥니다. 시간이 모자란 장소는 빠지며, 첫날이나 마지막 날의 `items`는 빈 배열일 수 있습니다.
+- `days[].foodRecommendations[]`는 식당·카페 추천 순위입니다. `slot`은 `LUNCH`, `CAFE`, `DINNER`, `near`는 기준 관광지입니다. `places[]`를 `rank` 순서대로 최대 5개 보여주세요. 이전 제안은 `null`일 수 있습니다.
+  - `name`, `menu`(예: `국밥·탕`, `면`), `distanceMeters`, `price`(추정), `address`, `phone`, `placeUrl`(카카오맵), `reason`이 있고 일부는 `null`이나 빈 문자열일 수 있습니다.
+  - `selected`가 `true`면 일정에 들어간 곳입니다. `attractionId`가 `null`이면 카카오에만 있는 곳이라 일정에 추가할 수 없으니 링크만 보여주세요.
+  - 순위는 찜, 예산, 메뉴 다양성, 카카오 노출 순서, 거리로 매깁니다. 별점이나 리뷰 순위가 아니므로 "추천 순위"로 표시해 주세요.
+- 오류: `400 INVALID_DAY_HOURS`(하루 시간이 너무 짧음), `422 AI_NO_TIME_TO_VISIT`(도착과 출발 사이에 관광할 시간이 없음).
+
 ### KTX 자동 추천, 식사·카페·숙소, 찜 반영
 
 - `transportType`이 `PUBLIC_TRANSPORT`(또는 `대중교통`)이고 `ktx`와 `bus`를 보내지 않으면 서버가 KTX를 자동으로 골라 `data.proposedPlan.train`에 넣습니다. 이를 위해 `POST /ai/plan-suggestions`에 출발지를 추가해 주세요.
   - `"origin": {"latitude": 37.4979, "longitude": 127.0276}` 또는 `"originStation": "SEOUL"` 중 하나. 둘 다 있으면 `origin`을 사용합니다.
   - `"departureTime": "08:00"`은 출발지에서 나설 수 있는 시각이며 생략하면 08:00입니다.
 - `data.proposedPlan.transportInfo`의 `status`와 `message`를 표시해 주세요. `APPLIED`(적용), `ORIGIN_REQUIRED`(출발지 필요), `NOT_NEEDED`(가까운 거리), `NO_MATCH`(맞는 편 없음), `OVER_BUDGET`(예산 초과), `UNAVAILABLE`(시간표 조회 실패)입니다. 어떤 상태여도 일정은 만들어집니다. 직접 고른 교통편이 있거나 대중교통이 아니면 `null`입니다.
-- `days[].items`에 식당과 카페가 함께 들어갑니다. `kind`는 `ATTRACTION`, `MEAL`, `CAFE`이고 하루 최대 6개입니다. 열차나 버스가 적용된 첫날에는 `startTime`, `endTime`이 들어갑니다.
-- 식당·카페의 `price`는 `perPerson`(1인 금액), `level`(`LOW`, `MID`, `HIGH`), `source`입니다. `source`가 `ESTIMATED`면 상호로 추정한 금액이므로 "추정"을 꼭 표시해 주세요. `MEAL`의 `estimatedCost`가 0인 이유는 기본 식비(`budgetEstimate.meals`)에 이미 들어 있기 때문입니다.
+- `days[].items`에 식당과 카페가 함께 들어갑니다. `kind`는 `ATTRACTION`, `MEAL`, `CAFE`, `EVENT`이고 하루 최대 7개입니다.
+- 식당·카페의 `price`는 `perPerson`(1인 금액), `level`(`LOW`, `MID`, `HIGH`), `source`입니다. `source`가 `GOOD_PRICE`가 아니면 "추정"을 꼭 표시해 주세요.
 - `reason`은 "찜한 장소예요." 같은 추천 이유이며 `null`일 수 있습니다.
 - `data.proposedPlan.lodgings`는 숙소 후보입니다. `checkIn`과 `nights`가 같은 숙소끼리 묶어 최대 3곳을 보여주세요. `pricePerNight`와 `totalPrice`는 전체 인원 요금이고, `priceSource`가 `TOUR_API`면 비수기 주중 최저가, `ESTIMATED`면 추정치입니다. `overBudget`이 `true`면 예산보다 비싼 곳입니다. 당일 여행이면 빈 배열이고, 이전 제안은 `null`일 수 있습니다.
 - 숙소는 후보만 제공하며 제안을 승인해도 일정에 저장되지 않습니다. 식당과 카페는 방문지로 함께 저장됩니다.
