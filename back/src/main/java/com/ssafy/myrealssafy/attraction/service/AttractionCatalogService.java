@@ -7,6 +7,7 @@ import com.ssafy.myrealssafy.attraction.dto.AttractionSummary;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.AttractionType;
 import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper.Region;
+import com.ssafy.myrealssafy.attraction.tour.TourAttractionSchedule;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
 import java.math.BigDecimal;
@@ -23,9 +24,11 @@ public class AttractionCatalogService {
     private static final int VISIT_RADIUS_METERS = 200;
 
     private final AttractionCatalogMapper mapper;
+    private final TourAttractionSchedule schedules;
 
-    public AttractionCatalogService(AttractionCatalogMapper mapper) {
+    public AttractionCatalogService(AttractionCatalogMapper mapper, TourAttractionSchedule schedules) {
         this.mapper = mapper;
+        this.schedules = schedules;
     }
 
     public List<Region> regions(Long parentRegionId) {
@@ -54,13 +57,12 @@ public class AttractionCatalogService {
         return new AttractionPage(content, page, size, total, totalPages, (long) page + 1 < totalPages);
     }
 
-    @Transactional(readOnly = true)
     public AttractionDetail detail(long attractionId, Long memberId) {
         var row = mapper.findDetail(attractionId, memberId);
         if (row == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ATTRACTION_NOT_FOUND", "관광지를 찾을 수 없습니다.");
         }
-        return AttractionDetail.from(row, mapper.findImageUrls(attractionId));
+        return AttractionDetail.from(row, mapper.findImageUrls(attractionId), schedules.find(row.contentId(), row.typeId()));
     }
 
     public NearbyPage nearby(double latitude, double longitude, int radius, Long typeId, int page, int size) {

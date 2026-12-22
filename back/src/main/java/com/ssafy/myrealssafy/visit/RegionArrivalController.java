@@ -31,6 +31,13 @@ class RegionArrivalController {
                 .body(ApiResponse.success(message, result));
     }
 
+    @PostMapping("/api/v1/visits/region-arrivals/availability")
+    ApiResponse<RegionArrivalService.Availability> availability(@AuthenticationPrincipal AccessSession session,
+            @Valid @RequestBody Request request) {
+        return ApiResponse.success("현재 지역의 랜드마크 확인 완료", arrivals.check(session.memberId(), request.latitude(),
+                request.longitude(), request.accuracy(), request.measuredAt()));
+    }
+
     record Request(@NotNull BigDecimal latitude, @NotNull BigDecimal longitude, @NotNull BigDecimal accuracy,
                    @NotNull Instant measuredAt) {}
 }

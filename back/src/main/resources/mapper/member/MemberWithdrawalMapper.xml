@@ -35,10 +35,8 @@
     </update>
 
     <update id="hideRecords">
-        UPDATE travel_records AS tr
-        JOIN visit_records AS vr ON tr.visit_id = vr.visit_id
-        SET tr.is_public = FALSE
-        WHERE vr.member_id = #{memberId} AND tr.is_public = TRUE
+        UPDATE travel_records SET is_public = FALSE
+        WHERE member_id = #{memberId} AND is_public = TRUE
     </update>
 
     <update id="hideHotPlaces">

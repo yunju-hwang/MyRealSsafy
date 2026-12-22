@@ -51,6 +51,14 @@ class TravelRecordController {
                 records.create(session.memberId(), visitId, request.title(), request.content(), request.visibility()));
     }
 
+    @PostMapping("/records")
+    @ResponseStatus(HttpStatus.CREATED)
+    ApiResponse<TravelRecordService.Detail> create(@AuthenticationPrincipal AccessSession session,
+            @Valid @RequestBody Create request) {
+        return ApiResponse.success("여행 일기 작성 완료",
+                records.create(session.memberId(), request.visitId(), request.title(), request.content(), request.visibility()));
+    }
+
     @GetMapping("/records")
     ApiResponse<TravelRecordService.Page> list(@AuthenticationPrincipal AccessSession session,
             @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
@@ -94,7 +102,7 @@ class TravelRecordController {
     }
 
     record Create(@NotBlank @Size(max = 150) String title, @NotBlank @Size(max = 10000) String content,
-                  Visibility visibility) {}
+                  Visibility visibility, @Positive Long visitId) {}
     record Patch(@Size(max = 150) String title, @Size(max = 10000) String content, Visibility visibility) {}
     record PhotoRequest(@NotBlank @Size(max = 500) String imageUrl, @PositiveOrZero Integer displayOrder) {}
 }

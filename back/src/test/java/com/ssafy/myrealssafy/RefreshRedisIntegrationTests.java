@@ -7,6 +7,7 @@ import com.ssafy.myrealssafy.auth.service.LoginService;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService;
 import com.ssafy.myrealssafy.auth.service.PasswordChangeService;
 import com.ssafy.myrealssafy.auth.service.SignupService;
+import com.ssafy.myrealssafy.auth.service.SignupEmailVerificationService;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import java.util.Base64;
@@ -20,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,6 +38,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @EnabledIfEnvironmentVariable(named = "RUN_AUTH_INTEGRATION_TESTS", matches = "true")
 @Transactional
 class RefreshRedisIntegrationTests {
+    private static final String EMAIL_CODE = "0123456789abcdef0123456789abcdef";
+
+    @MockitoBean
+    private SignupEmailVerificationService verification;
 
     @Autowired
     private SignupService signup;
@@ -80,7 +86,7 @@ class RefreshRedisIntegrationTests {
         String loginId = "refresh-" + UUID.randomUUID().toString().substring(0, 12);
         String password = "Example1234!";
         var member = signup.signup(new SignupRequest(
-                loginId, password, password, loginId + "@example.com", loginId, true));
+                loginId, password, password, loginId + "@example.com", loginId, true, EMAIL_CODE));
         String original = login.login(new LoginRequest(loginId, password)).refreshToken();
         String sessionId = json.readTree(Base64.getUrlDecoder().decode(original.split("\\.")[1]))
                 .get("sid").asString();
@@ -107,7 +113,7 @@ class RefreshRedisIntegrationTests {
         String loginId = "logout-" + UUID.randomUUID().toString().substring(0, 12);
         String password = "Example1234!";
         var member = signup.signup(new SignupRequest(
-                loginId, password, password, loginId + "@example.com", loginId, true));
+                loginId, password, password, loginId + "@example.com", loginId, true, EMAIL_CODE));
 
         var first = login.login(new LoginRequest(loginId, password));
         var second = login.login(new LoginRequest(loginId, password));
@@ -139,7 +145,7 @@ class RefreshRedisIntegrationTests {
         String oldPassword = "Example1234!";
         String newPassword = "Replacement1234!";
         var member = signup.signup(new SignupRequest(
-                loginId, oldPassword, oldPassword, loginId + "@example.com", loginId, true));
+                loginId, oldPassword, oldPassword, loginId + "@example.com", loginId, true, EMAIL_CODE));
 
         try {
             var first = login.login(new LoginRequest(loginId, oldPassword));
@@ -169,7 +175,7 @@ class RefreshRedisIntegrationTests {
         String loginId = "withdraw-" + UUID.randomUUID().toString().substring(0, 12);
         String password = "Example1234!";
         String email = loginId + "@example.com";
-        var result = signup.signup(new SignupRequest(loginId, password, password, email, loginId, true));
+        var result = signup.signup(new SignupRequest(loginId, password, password, email, loginId, true, EMAIL_CODE));
         long memberId = result.memberId();
 
         try {

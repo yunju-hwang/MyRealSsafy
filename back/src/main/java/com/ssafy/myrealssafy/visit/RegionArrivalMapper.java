@@ -19,11 +19,19 @@ interface RegionArrivalMapper {
     Claim findClaim(@Param("memberId") long memberId, @Param("regionCode") String regionCode);
 
     @Select("""
-            SELECT r.object_id FROM region_arrival_rewards r
+            SELECT r.region_code, r.region_name, o.object_id, o.name, o.image_url FROM region_arrival_rewards r
             JOIN island_objects o ON o.object_id = r.object_id AND o.is_active = TRUE
             WHERE r.region_code = #{regionCode}
             """)
-    Long findRewardObject(String regionCode);
+    AvailableReward findReward(String regionCode);
+
+    @Insert("""
+            INSERT INTO region_arrival_alerts (member_id, region_code) VALUES (#{memberId}, #{regionCode})
+            """)
+    void insertAlert(@Param("memberId") long memberId, @Param("regionCode") String regionCode);
+
+    @Select("SELECT EXISTS(SELECT 1 FROM region_arrival_alerts WHERE member_id = #{memberId} AND region_code = #{regionCode})")
+    boolean hasAlert(@Param("memberId") long memberId, @Param("regionCode") String regionCode);
 
     @Insert("INSERT INTO member_objects (member_id, object_id) VALUES (#{memberId}, #{objectId})")
     @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "member_object_id")
@@ -44,4 +52,5 @@ interface RegionArrivalMapper {
     }
 
     record Claim(String regionCode, String regionName, long memberObjectId, long objectId, String name, String imageUrl) {}
+    record AvailableReward(String regionCode, String regionName, long objectId, String name, String imageUrl) {}
 }

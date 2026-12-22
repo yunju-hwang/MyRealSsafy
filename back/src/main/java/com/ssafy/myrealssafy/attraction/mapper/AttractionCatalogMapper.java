@@ -56,7 +56,7 @@ public interface AttractionCatalogMapper {
     record DetailRow(long attractionId, String name, long regionId, String regionName, int typeId, String typeName,
                      String address, String detailAddress, BigDecimal latitude, BigDecimal longitude,
                      String description, String telephone, String homepageUrl, String environmentType,
-                     boolean bookmarked) {}
+                     boolean bookmarked, long contentId) {}
 
     record Region(long regionId, Long parentRegionId, String regionCode, String regionName, int regionLevel) {}
 

@@ -1,7 +1,10 @@
 package com.ssafy.myrealssafy.record;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,10 +26,27 @@ class TravelRecordServiceTests {
         when(mapper.lockVisitOwner(9)).thenReturn(11L);
         when(mapper.existsForVisit(9)).thenReturn(false, true);
         when(mapper.findByVisit(9)).thenReturn(row(false));
-        assertEquals(TravelRecordService.Visibility.PRIVATE, service.create(11, 9, " 일기 ", "산책", null).visibility());
+        assertEquals(TravelRecordService.Visibility.PRIVATE, service.create(11, 9L, " 일기 ", "산책", null).visibility());
         assertEquals(HttpStatus.CONFLICT,
-                assertThrows(ApiException.class, () -> service.create(11, 9, "일기", "산책", null)).status());
+                assertThrows(ApiException.class, () -> service.create(11, 9L, "일기", "산책", null)).status());
         verify(mapper).insert(9, "일기", "산책", false);
+    }
+
+    @Test
+    void createsPrivateRecordWithoutVisitOrAttraction() {
+        when(mapper.insertFree(any())).thenAnswer(call -> {
+            TravelRecordMapper.FreeInsert insert = call.getArgument(0);
+            assertEquals(11, insert.memberId);
+            insert.recordId = 3L;
+            return 1;
+        });
+        when(mapper.find(3)).thenReturn(new TravelRecordMapper.Row(3, null, 11, null, null,
+                "일기", "산책", false, Instant.EPOCH, Instant.EPOCH));
+        var detail = service.create(11, null, "일기", "산책", null);
+        assertNull(detail.visitId());
+        assertNull(detail.attractionId());
+        assertEquals(TravelRecordService.Visibility.PRIVATE, detail.visibility());
+        verify(mapper, never()).lockVisitOwner(anyLong());
     }
 
     @Test
@@ -58,7 +78,7 @@ class TravelRecordServiceTests {
     }
 
     private static TravelRecordMapper.Row row(boolean publicRecord) {
-        return new TravelRecordMapper.Row(3, 9, 11, 7, "해변", "일기", "산책", publicRecord,
+        return new TravelRecordMapper.Row(3, 9L, 11, 7L, "해변", "일기", "산책", publicRecord,
                 Instant.EPOCH, Instant.EPOCH);
     }
 }

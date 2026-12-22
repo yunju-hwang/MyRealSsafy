@@ -50,6 +50,7 @@
             <arg column="homepage_url" javaType="string"/>
             <arg column="indoor_type" javaType="string"/>
             <arg column="bookmarked" javaType="_boolean"/>
+            <arg column="content_id" javaType="_long"/>
         </constructor>
     </resultMap>
 
@@ -203,7 +204,7 @@
     <select id="findDetail" resultMap="detail">
         SELECT a.attraction_id, a.title, a.region_id, r.region_name, a.type_id, t.type_name,
             a.address, a.detail_address, a.latitude, a.longitude, a.description, a.telephone,
-            a.homepage_url, a.indoor_type, <include refid="bookmarkColumn"/>
+            a.homepage_url, a.indoor_type, <include refid="bookmarkColumn"/>, a.content_id
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
         JOIN attraction_types AS t ON t.type_id = a.type_id

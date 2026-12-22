@@ -97,12 +97,18 @@ public class SecurityConfig {
         var verifyVisit = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits");
         var verifyRegionArrival = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.POST, "/api/v1/visits/region-arrivals");
+        var checkRegionArrival = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/visits/region-arrivals/availability");
+        var createPlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/plans/{planId}/shares");
+        var acceptPlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/plans/shares/accept");
+        var revokePlanShare = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/plans/{planId}/shares/{shareId}");
         var saveIslandPlacements = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.PUT, "/api/v1/islands/me/placements");
         var updateIsland = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/islands/me");
         var addIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/islands/{islandId}/likes");
         var removeIslandLike = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/islands/{islandId}/likes");
         var draftRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records/draft");
+        var createFreeRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/records");
         var createRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records");
         var updateRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/records/{recordId}");
         var deleteRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/records/{recordId}");
@@ -144,7 +150,8 @@ public class SecurityConfig {
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
-                        verifyRegionArrival, draftRecord, createRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
+                        verifyRegionArrival, checkRegionArrival, createPlanShare, acceptPlanShare, revokePlanShare,
+                        draftRecord, createRecord, createFreeRecord, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,
                         uploadAiDocument, deleteAiDocument, readNotification, readAllNotifications, createNotice, editNotice, deleteNotice,
                         createObject, editObject, createRewardRule, editRewardRule,
@@ -174,7 +181,7 @@ public class SecurityConfig {
                                 "/api/v1/members/{memberId:[0-9]+}/island", "/api/v1/records/{recordId:[0-9]+}", "/api/v1/hot-places",
                                 "/api/v1/hot-places/{hotPlaceId:[0-9]+}", "/api/v1/posts", "/api/v1/posts/{postId:[0-9]+}",
                                 "/api/v1/posts/{postId:[0-9]+}/comments", "/api/v1/notices",
-                                "/api/v1/notices/{noticeId:[0-9]+}").permitAll()
+                                "/api/v1/notices/{noticeId:[0-9]+}", "/api/v1/plans/{planId:[0-9]+}").permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

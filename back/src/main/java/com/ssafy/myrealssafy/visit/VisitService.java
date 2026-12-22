@@ -201,11 +201,19 @@ public class VisitService {
 
     static void validatePosition(BigDecimal latitude, BigDecimal longitude, BigDecimal accuracy,
                                  Instant measuredAt, Instant now) {
+        validatePosition(latitude, longitude, accuracy, measuredAt, now, BigDecimal.valueOf(100));
+    }
+
+    static void validatePosition(BigDecimal latitude, BigDecimal longitude, BigDecimal accuracy,
+                                 Instant measuredAt, Instant now, BigDecimal maxAccuracy) {
         if (latitude.abs().compareTo(BigDecimal.valueOf(90)) > 0
                 || longitude.abs().compareTo(BigDecimal.valueOf(180)) > 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COORDINATE", "위도와 경도를 확인해 주세요.");
         }
-        if (accuracy.signum() <= 0 || accuracy.compareTo(BigDecimal.valueOf(100)) > 0) {
+        if (accuracy.signum() <= 0 || (maxAccuracy != null && accuracy.compareTo(maxAccuracy) > 0)) {
+            if (maxAccuracy == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_GPS_ACCURACY", "GPS 정확도 값이 올바르지 않습니다.");
+            }
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "GPS_ACCURACY_LOW", "GPS 정확도 100m 이하가 필요합니다.");
         }
         if (measuredAt.isAfter(now) || measuredAt.isBefore(now.minusSeconds(60))) {

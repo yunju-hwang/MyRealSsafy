@@ -13,6 +13,7 @@ import com.ssafy.myrealssafy.attraction.mapper.AttractionCatalogMapper;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService.Recommendation;
 import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.global.geo.GeoDistance;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Objects;
@@ -83,7 +85,7 @@ public class AiPlanSuggestionService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PLAN_DATE_RANGE",
                     "한 번에 최대 7일의 일정을 제안할 수 있습니다.");
         }
-        var candidates = recommendations.recommend(memberId, conditions.regionId(), null, 30);
+        var candidates = recommendations.recommend(memberId, conditions.regionId(), null, 60);
         if (candidates.size() < days) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_INSUFFICIENT_ATTRACTIONS",
                     "여행 날짜마다 배정할 관광지가 부족합니다.");
@@ -91,7 +93,7 @@ public class AiPlanSuggestionService {
 
         var input = new ModelInput((int) days, conditions.travelerCount(), conditions.budget(),
                 conditions.transportType(), conditions.preferences(), request.message(), null, candidates.stream().map(AiPlanSuggestionService::candidate).toList());
-        var scheduled = resolveSchedule(conditions.startDate(), (int) days, input.candidates(), generate(input));
+        var scheduled = compactSchedule(resolveSchedule(conditions.startDate(), (int) days, input.candidates(), generate(input)), input);
         var region = regions.stream().filter(r -> r.regionId() == conditions.regionId()).findFirst().orElseThrow();
         var proposal = new ProposedPlan(region.regionName() + " 여행", conditions.regionId(), conditions.startDate(),
                 conditions.endDate(), conditions.travelerCount(), conditions.budget(), conditions.transportType(), scheduled);
@@ -281,6 +283,8 @@ public class AiPlanSuggestionService {
                     자바 서버가 제공한 후보 ID만 사용해 여행 동선을 구성한다.
                     후보의 hubRank는 구·군 내 연계 방문 순위다. 취향과 날짜별 동선에 맞는 후보 중 낮은 hubRank의 중심 관광지를 우선 고려한다.
                     landmarkPriority가 있는 후보는 선택한 지역의 대표 명소다. 첫 방문이나 일반 여행에서는 조건과 동선에 맞는 대표 명소를 우선 포함한다.
+                    하루에는 가능한 한 같은 생활권의 관광지를 배정한다. 위도·경도를 비교하여 같은 날 먼 권역 이동을 피한다.
+                    예를 들어 부산 해운대 일대와 감천문화마을은 여러 날 일정에서 다른 날로 분리한다.
                     하루에 서로 먼 권역의 대표 명소를 억지로 묶지 않는다. 우선순위가 낮은 대표 명소나 가까운 관광지로 대체할 수 있다.
                     별도 요청이 없으면 방문 장소는 명소, 전시, 체험, 전통시장 위주로 구성한다. 편의점, 백화점, 숙소는 방문 장소로 선택하지 않는다.
                     JSON 배열의 각 원소는 날짜별 방문 순서대로 정렬된 ID 배열이다. 예: [[10,20],[30]]
@@ -330,6 +334,63 @@ public class AiPlanSuggestionService {
 
     private static ApiException invalidResponse() {
         return new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_INVALID", "AI 일정 응답이 후보 관광지 또는 날짜 조건과 일치하지 않습니다.");
+    }
+
+    private static List<Day> compactSchedule(List<Day> days, ModelInput input) {
+        double limit = switch (Objects.toString(input.transportType(), "")) {
+            case "WALK", "WALKING" -> 2_500;
+            case "CAR", "RENTAL_CAR" -> 10_000;
+            default -> 6_000;
+        };
+        String requested = Objects.toString(input.message(), "").replaceAll("\\s+", "");
+        var candidates = input.candidates().stream().collect(Collectors.toMap(Candidate::id, Function.identity()));
+        var used = days.stream().flatMap(day -> day.items().stream()).map(Item::attractionId).collect(Collectors.toSet());
+        var result = new ArrayList<Day>();
+        for (Day day : days) {
+            var stops = new ArrayList<>(day.items().stream().map(item -> candidates.get(item.attractionId())).toList());
+            var anchor = stops.get(0);
+            for (int index = 1; index < stops.size(); index++) {
+                var current = stops.get(index);
+                double separation = distance(anchor, current);
+                if (!Double.isFinite(separation) || separation <= limit
+                        || requested.contains(current.name().replaceAll("\\s+", ""))) continue;
+                var scheduledBefore = stops.subList(0, index);
+                var replacement = input.candidates().stream().filter(candidate -> !used.contains(candidate.id()))
+                        .filter(candidate -> distance(anchor, candidate) <= limit)
+                        .filter(candidate -> scheduledBefore.stream().filter(stop -> distance(anchor, stop) <= limit)
+                                .allMatch(stop -> distance(stop, candidate) <= limit))
+                        .min(Comparator.comparing((Candidate candidate) -> candidate.typeId() != current.typeId())
+                                .thenComparingDouble(candidate -> distance(anchor, candidate)));
+                if (replacement.isPresent()) {
+                    var nearby = replacement.get();
+                    stops.set(index, nearby);
+                    used.remove(current.id());
+                    used.add(nearby.id());
+                }
+            }
+            if (stops.size() == 3) {
+                var a = stops.get(0);
+                var b = stops.get(1);
+                var c = stops.get(2);
+                double ab = distance(a, b), ac = distance(a, c), bc = distance(b, c);
+                if (Double.isFinite(ab + ac + bc)) {
+                    if (ab > ac && ab > bc) java.util.Collections.swap(stops, 1, 2);
+                    else if (bc > ab && bc > ac) java.util.Collections.swap(stops, 0, 1);
+                }
+            }
+            var ordered = new ArrayList<Item>();
+            for (var stop : stops) ordered.add(new Item(stop.id(), stop.name(), ordered.size() + 1));
+            result.add(new Day(day.travelDate(), ordered));
+        }
+        return result;
+    }
+
+    private static double distance(Candidate from, Candidate to) {
+        if (from.latitude() == null || from.longitude() == null || to.latitude() == null || to.longitude() == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return GeoDistance.meters(from.latitude().doubleValue(), from.longitude().doubleValue(),
+                to.latitude().doubleValue(), to.longitude().doubleValue());
     }
 
     public record Request(@Positive Long conversationId, @Positive Long planId, @Positive Long regionId,

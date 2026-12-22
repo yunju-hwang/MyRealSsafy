@@ -85,26 +85,27 @@ public class TravelPlanService {
     }
 
     @Transactional(readOnly = true)
-    public Detail detail(long memberId, long planId) {
+    public Detail detail(Long memberId, long planId) {
         var plan = mapper.findPlan(planId);
         if (plan == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
         }
         // 공개 여부와 소유권을 확인한 뒤 일정과 경비를 읽는다.
-        boolean owner = mapper.isOwner(planId, memberId);
-        if (!plan.isPublic() && !owner) {
+        boolean owner = memberId != null && mapper.isOwner(planId, memberId);
+        String sharedRole = memberId == null || owner ? null : mapper.findSharedRole(planId, memberId);
+        if (!plan.isPublic() && !owner && sharedRole == null) {
             throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획을 볼 권한이 없습니다.");
         }
         var itemsByDay = mapper.findItems(planId).stream().collect(Collectors.groupingBy(Item::dayId));
         var days = mapper.findDays(planId).stream().map(day ->
                 new Day(day.dayId(), day.dayNumber(), day.travelDate(), day.memo(),
                         itemsByDay.getOrDefault(day.dayId(), List.of()))).toList();
-        return Detail.from(plan, days, mapper.sumExpenses(planId), owner);
+        return Detail.from(plan, days, mapper.sumExpenses(planId), owner, owner || "EDITOR".equals(sharedRole));
     }
 
     @Transactional
     public PlanVersion patch(long memberId, long planId, PlanPatchRequest request) {
-        var current = lockPlanVersion(memberId, planId, request.expectedVersion());
+        var current = lockPlanVersion(memberId, planId, request.expectedVersion(), request.isPublic() != null);
         if (request.title() != null && request.title().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "여행 제목을 입력해 주세요.");
         }
@@ -144,7 +145,7 @@ public class TravelPlanService {
 
     @Transactional
     public PlanVisibility changeVisibility(long memberId, long planId, PlanVisibilityRequest request) {
-        var current = lockPlanVersion(memberId, planId, request.expectedVersion());
+        var current = lockPlanVersion(memberId, planId, request.expectedVersion(), true);
         int updated = mapper.changeVisibility(planId, request.isPublic(), current.version());
         String detailPath = request.isPublic() ? "/api/v1/plans/" + planId : null;
         return new PlanVisibility(planId, request.isPublic(), current.version() + updated, detailPath);
@@ -318,7 +319,11 @@ public class TravelPlanService {
     }
 
     private TravelPlanMapper.PlanWriteState lockPlanVersion(long memberId, long planId, int expectedVersion) {
-        var current = lockOwnedPlan(memberId, planId);
+        return lockPlanVersion(memberId, planId, expectedVersion, false);
+    }
+
+    private TravelPlanMapper.PlanWriteState lockPlanVersion(long memberId, long planId, int expectedVersion, boolean ownerOnly) {
+        var current = lockPlanForChange(memberId, planId, ownerOnly);
         if (current.version() != expectedVersion) {
             throw versionConflict();
         }
@@ -326,12 +331,16 @@ public class TravelPlanService {
     }
 
     private TravelPlanMapper.PlanWriteState lockOwnedPlan(long memberId, long planId) {
+        return lockPlanForChange(memberId, planId, true);
+    }
+
+    private TravelPlanMapper.PlanWriteState lockPlanForChange(long memberId, long planId, boolean ownerOnly) {
         var plan = mapper.lockPlan(planId);
         if (plan == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
         }
-        if (plan.memberId() != memberId) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획의 소유자만 변경할 수 있습니다.");
+        if (plan.memberId() != memberId && (ownerOnly || !"EDITOR".equals(mapper.findSharedRole(planId, memberId)))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_FORBIDDEN", "여행 계획을 변경할 권한이 없습니다.");
         }
         return plan;
     }

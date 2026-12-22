@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
@@ -75,7 +76,7 @@ public class SignupEmailVerificationService {
     }
 
     private String codeKey(String email) {
-        return prefix + ":auth:signup-email:" + digest(email);
+        return prefix + ":auth:signup-email:" + digest(email.toLowerCase(Locale.ROOT));
     }
 
     private static String digest(String value) {

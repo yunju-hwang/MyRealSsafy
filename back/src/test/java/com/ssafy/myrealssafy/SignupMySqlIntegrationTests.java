@@ -2,6 +2,7 @@ package com.ssafy.myrealssafy;
 
 import com.ssafy.myrealssafy.auth.dto.SignupRequest;
 import com.ssafy.myrealssafy.auth.service.SignupService;
+import com.ssafy.myrealssafy.auth.service.SignupEmailVerificationService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -9,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +24,9 @@ class SignupMySqlIntegrationTests {
     @Autowired
     private SignupService signupService;
 
+    @MockitoBean
+    private SignupEmailVerificationService verification;
+
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -32,7 +37,7 @@ class SignupMySqlIntegrationTests {
         String loginId = "signup-" + suffix;
         var result = signupService.signup(new SignupRequest(
                 loginId, "Example1234!", "Example1234!",
-                loginId + "@example.com", loginId, true));
+                loginId + "@example.com", loginId, true, "0123456789abcdef0123456789abcdef"));
 
         assertEquals(loginId, jdbc.queryForObject(
                 "SELECT login_id FROM members WHERE member_id = ?", String.class, result.memberId()));

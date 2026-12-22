@@ -15,7 +15,14 @@ class TravelRecordService {
     TravelRecordService(TravelRecordMapper mapper) { this.mapper = mapper; }
 
     @Transactional
-    public Detail create(long memberId, long visitId, String title, String content, Visibility visibility) {
+    public Detail create(long memberId, Long visitId, String title, String content, Visibility visibility) {
+        if (visitId == null) {
+            var record = new TravelRecordMapper.FreeInsert(memberId, title.strip(), content, visibility == Visibility.PUBLIC);
+            if (mapper.insertFree(record) != 1 || record.recordId == null) {
+                throw new IllegalStateException("여행 일기를 저장하지 못했습니다.");
+            }
+            return detail(mapper.find(record.recordId), List.of());
+        }
         var owner = mapper.lockVisitOwner(visitId);
         if (owner == null) throw new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "방문 기록을 찾을 수 없습니다.");
         requireOwner(memberId, owner);
@@ -125,9 +132,9 @@ class TravelRecordService {
     private static ApiException missing() { return new ApiException(HttpStatus.NOT_FOUND, "RECORD_NOT_FOUND", "여행 일기를 찾을 수 없습니다."); }
 
     enum Visibility { PUBLIC, PRIVATE }
-    record Summary(long recordId, long visitId, long attractionId, String attractionName, String title,
+    record Summary(long recordId, Long visitId, Long attractionId, String attractionName, String title,
                    Visibility visibility, Instant createdAt, Instant updatedAt) {}
-    record Detail(long recordId, long visitId, long attractionId, String attractionName, String title, String content,
+    record Detail(long recordId, Long visitId, Long attractionId, String attractionName, String title, String content,
                   Visibility visibility, Instant createdAt, Instant updatedAt, List<TravelRecordMapper.Photo> photos) {}
     record Page(List<Summary> content, int page, int size, long totalElements, long totalPages, boolean hasNext) {}
 }
