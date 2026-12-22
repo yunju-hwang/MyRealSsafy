@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 
 final class PlannerCost {
-    private static final Pattern FREE_OUTDOOR = Pattern.compile("해수욕장|해변|산책로|산책길|문화마을|광장|둘레길|수변공원|시민공원");
+    private static final Pattern FREE_OUTDOOR = Pattern.compile("해수욕장|해변|산책로|산책길|문화마을|광장|둘레길|수변공원|시민공원|근린공원|이바구길|테마거리");
 
     private PlannerCost() {}
 
@@ -53,7 +53,7 @@ final class PlannerCost {
         boolean permits(long cost) { return dailyActivityLimit == null || cost <= dailyActivityLimit; }
 
         Estimate estimate(long activities) {
-            return new Estimate("KRW", meals, transport, lodging, activities, meals + transport + lodging + activities,
+            return new Estimate("KRW", meals, transport, lodging, activities, meals + transport + lodging + activities, null,
                     List.of("식비는 1인 하루 15,000원 기준", "숙박은 2인 1실, 1박 50,000원 기준",
                             "음식점 방문 활동비는 추가 간식·식음료 기준", "시설별 실시간 요금 대신 유형별 추정치 사용",
                             "출발지 왕복 교통비와 쇼핑·개인 지출 제외"));
@@ -61,5 +61,13 @@ final class PlannerCost {
     }
 
     public record Estimate(String currency, long meals, long transport, long lodging, long activities,
-                           long total, List<String> assumptions) {}
+                           long total, Long intercityFare, List<String> assumptions) {
+        Estimate withIntercityFare(Long fare) {
+            if (fare == null) return this;
+            var notes = new java.util.ArrayList<>(assumptions);
+            notes.removeIf(note -> note.startsWith("출발지 왕복"));
+            notes.add("조회한 편도 KTX 성인 운임 포함, 귀가 교통비와 개인 지출 제외");
+            return new Estimate(currency, meals, transport, lodging, activities, total + fare, fare, List.copyOf(notes));
+        }
+    }
 }

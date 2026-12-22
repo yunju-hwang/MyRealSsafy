@@ -49,8 +49,12 @@ public class AiSuggestionDecisionService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "새 여행 계획에는 expectedVersion이 필요하지 않습니다.");
         }
         var proposal = readValidProposal(row.proposedPlan());
+        var train = proposal.train();
+        String description = train == null ? null : "%s %s편 · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(
+                train.grade(), train.trainNumber(), stationName(train.origin()), train.departureAt(),
+                stationName(train.destination()), train.arrivalAt());
         var input = new PlanCreateRequest(proposal.title(), proposal.regionId(), proposal.startDate(), proposal.endDate(),
-                proposal.travelerCount(), proposal.budget(), null, proposal.transportType(), false);
+                proposal.travelerCount(), proposal.budget(), description, proposal.transportType(), false);
         var created = plans.create(memberId, input);
         var days = planMapper.findDays(created.planId());
         if (days.size() != proposal.days().size()) {
@@ -67,7 +71,7 @@ public class AiSuggestionDecisionService {
             }
             for (var item : proposedDay.items()) {
                 version = plans.addItem(memberId, created.planId(), day.dayId(),
-                        new PlanItemCreateRequest(item.attractionId(), item.visitOrder(), null, null, null,
+                        new PlanItemCreateRequest(item.attractionId(), item.visitOrder(), item.startTime(), item.endTime(), null,
                                 item.estimatedCost() == null ? null : java.math.BigDecimal.valueOf(item.estimatedCost()),
                                 null, version)).version();
             }
@@ -192,7 +196,8 @@ public class AiSuggestionDecisionService {
         for (int i = 0; i < proposal.days().size(); i++) {
             var day = proposal.days().get(i);
             if (day == null || !proposal.startDate().plusDays(i).equals(day.travelDate())
-                    || day.items() == null || day.items().isEmpty() || day.items().size() > 3) {
+                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null))
+                    || day.items().size() > 3) {
                 throw invalidProposal();
             }
             for (int position = 0; position < day.items().size(); position++) {
@@ -208,6 +213,10 @@ public class AiSuggestionDecisionService {
 
     private static ApiException invalidProposal() {
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_SUGGESTION_INVALID", "저장된 제안 일정을 적용할 수 없습니다.");
+    }
+
+    private static String stationName(com.ssafy.myrealssafy.transport.KtxTimetable.Station station) {
+        return station == com.ssafy.myrealssafy.transport.KtxTimetable.Station.SEOUL ? "서울역" : "부산역";
     }
 
     private static ApiException notPending() {

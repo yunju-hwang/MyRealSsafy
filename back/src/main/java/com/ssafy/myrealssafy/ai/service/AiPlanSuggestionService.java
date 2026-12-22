@@ -14,6 +14,8 @@ import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService;
 import com.ssafy.myrealssafy.attraction.service.AttractionRecommendationService.Recommendation;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import com.ssafy.myrealssafy.global.geo.GeoDistance;
+import com.ssafy.myrealssafy.transport.KtxTimetable;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -51,10 +53,13 @@ public class AiPlanSuggestionService {
     private final ObjectProvider<ChatModel> models;
     private final JsonMapper json;
     private final TransactionTemplate transactions;
+    private final KtxTimetable timetable;
+    private final KtxArrivalPlanner arrivalPlanner;
 
     public AiPlanSuggestionService(AiConversationMapper conversations, AiPlanSuggestionMapper suggestions,
             AttractionCatalogMapper catalog, AttractionRecommendationService recommendations,
-            ObjectProvider<ChatModel> models, JsonMapper json, PlatformTransactionManager transactionManager) {
+            ObjectProvider<ChatModel> models, JsonMapper json, PlatformTransactionManager transactionManager,
+            KtxTimetable timetable, KtxArrivalPlanner arrivalPlanner) {
         this.conversations = conversations;
         this.suggestions = suggestions;
         this.catalog = catalog;
@@ -62,6 +67,8 @@ public class AiPlanSuggestionService {
         this.models = models;
         this.json = json;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.timetable = timetable;
+        this.arrivalPlanner = arrivalPlanner;
     }
 
     public Result create(long memberId, Request request) {
@@ -86,7 +93,11 @@ public class AiPlanSuggestionService {
                     "한 번에 최대 7일의 일정을 제안할 수 있습니다.");
         }
         var themes = conditions.preferences() == null ? List.<String>of() : conditions.preferences();
-        var limit = PlannerCost.limit((int) days, conditions.travelerCount(), conditions.transportType(), conditions.budget());
+        var region = regions.stream().filter(r -> r.regionId() == conditions.regionId()).findFirst().orElseThrow();
+        var train = selectTrain(request.ktx(), region.regionCode(), conditions.startDate());
+        Long intercityFare = fare(train, conditions.travelerCount());
+        var localBudget = localBudget(conditions.budget(), train, intercityFare);
+        var limit = PlannerCost.limit((int) days, conditions.travelerCount(), conditions.transportType(), localBudget);
         var candidates = rankedCandidates(memberId, conditions.regionId(), themes, conditions.travelerCount(), limit);
         if (candidates.size() < days) {
             if (conditions.budget() != null) throw PlannerCost.insufficient();
@@ -94,12 +105,13 @@ public class AiPlanSuggestionService {
                     "여행 날짜마다 배정할 관광지가 부족합니다.");
         }
 
-        var input = new ModelInput((int) days, conditions.travelerCount(), conditions.budget(),
+        var input = new ModelInput((int) days, conditions.travelerCount(), localBudget,
                 conditions.transportType(), themes, request.message(), null, candidates, limit.dailyActivityLimit());
-        var scheduled = applyBudget(compactSchedule(resolveSchedule(conditions.startDate(), (int) days, candidates, generate(input)), input), limit);
-        var region = regions.stream().filter(r -> r.regionId() == conditions.regionId()).findFirst().orElseThrow();
+        var planned = compactSchedule(resolveSchedule(conditions.startDate(), (int) days, candidates, generate(input)), input);
+        var scheduled = applyBudget(scheduleArrival(planned, train, candidates, themes, conditions.travelerCount(), limit), limit);
         var proposal = new ProposedPlan(region.regionName() + " 여행", conditions.regionId(), conditions.startDate(),
-                conditions.endDate(), conditions.travelerCount(), conditions.budget(), conditions.transportType(), scheduled, estimate(scheduled, limit));
+                conditions.endDate(), conditions.travelerCount(), conditions.budget(), conditions.transportType(), scheduled,
+                estimate(scheduled, limit).withIntercityFare(intercityFare), train);
         Long conversationId = request.conversationId();
         if (conversationId == null) return saveProposal(memberId, null, proposal, REASON);
         // 모델 응답을 기다리는 동안 삭제된 대화에는 제안을 연결할 수 없다.
@@ -131,7 +143,9 @@ public class AiPlanSuggestionService {
         var originalOrder = original.days().stream()
                 .map(day -> day.items().stream().map(Item::attractionId).toList()).toList();
         var themes = conditions == null || conditions.preferences() == null ? List.<String>of() : conditions.preferences();
-        var limit = PlannerCost.limit((int) days, original.travelerCount(), original.transportType(), original.budget());
+        Long intercityFare = fare(original.train(), original.travelerCount());
+        var localBudget = localBudget(original.budget(), original.train(), intercityFare);
+        var limit = PlannerCost.limit((int) days, original.travelerCount(), original.transportType(), localBudget);
         var ranked = recommendations.recommend(memberId, original.regionId(), null, 30);
         var candidates = new LinkedHashMap<Long, Candidate>();
         ranked.forEach(item -> candidates.put(item.attractionId(), candidate(item, themes, original.travelerCount())));
@@ -155,11 +169,13 @@ public class AiPlanSuggestionService {
         }
         var candidateList = candidates.values().stream().filter(item -> limit.permits(item.estimatedCost())).toList();
         if (candidateList.size() < days) throw PlannerCost.insufficient();
-        var input = new ModelInput((int) days, original.travelerCount(), original.budget(), original.transportType(),
+        var input = new ModelInput((int) days, original.travelerCount(), localBudget, original.transportType(),
                 themes, message.strip(), originalOrder, candidateList, limit.dailyActivityLimit());
-        var updated = applyBudget(resolveSchedule(original.startDate(), (int) days, candidateList, generate(input)), limit);
+        var revised = resolveSchedule(original.startDate(), (int) days, candidateList, generate(input));
+        var updated = applyBudget(scheduleArrival(revised, original.train(), candidateList, themes, original.travelerCount(), limit), limit);
         var proposal = new ProposedPlan(original.title(), original.regionId(), original.startDate(), original.endDate(),
-                original.travelerCount(), original.budget(), original.transportType(), updated, estimate(updated, limit));
+                original.travelerCount(), original.budget(), original.transportType(), updated,
+                estimate(updated, limit).withIntercityFare(intercityFare), original.train());
 
         // 모델 응답을 기다리는 동안 원본이 처리됐는지 확인한 뒤 새 제안과 메시지를 함께 저장한다.
         return Objects.requireNonNull(transactions.execute(status -> {
@@ -441,9 +457,10 @@ public class AiPlanSuggestionService {
             for (var item : day.items()) {
                 if (!limit.permits(total + item.estimatedCost())) continue;
                 total += item.estimatedCost();
-                items.add(new Item(item.attractionId(), item.name(), items.size() + 1, item.estimatedCost()));
+                items.add(new Item(item.attractionId(), item.name(), items.size() + 1, item.estimatedCost(),
+                        item.startTime(), item.endTime(), item.kind()));
             }
-            if (items.isEmpty()) throw PlannerCost.insufficient();
+            if (items.isEmpty() && !day.items().isEmpty()) throw PlannerCost.insufficient();
             return new Day(day.travelDate(), items);
         }).toList();
     }
@@ -452,10 +469,43 @@ public class AiPlanSuggestionService {
         return limit.estimate(days.stream().flatMap(day -> day.items().stream()).mapToLong(Item::estimatedCost).sum());
     }
 
+    private KtxTimetable.Train selectTrain(KtxTimetable.Query query, String regionCode, LocalDate tripStart) {
+        if (query == null) return null;
+        if (!query.destination().regionCode.equals(regionCode)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "KTX_DESTINATION_MISMATCH", "열차 도착역과 여행 지역을 일치시켜 주세요.");
+        }
+        return timetable.recommend(query).stream().filter(train -> train.arrivalAt().toLocalDate().equals(tripStart)).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "KTX_NO_MATCHING_TRAIN",
+                        "요청 시각과 여행 시작일에 맞는 KTX 시간표가 없습니다."));
+    }
+
+    private List<Day> scheduleArrival(List<Day> days, KtxTimetable.Train train, List<Candidate> candidates, List<String> themes, int travelers,
+                                      PlannerCost.Limit limit) {
+        if (train == null) return days;
+        var laterStops = days.stream().skip(1).flatMap(day -> day.items().stream())
+                .map(Item::attractionId).collect(Collectors.toSet());
+        var landmarks = candidates.stream().filter(candidate -> candidate.landmarkPriority() != null)
+                .map(Candidate::id).collect(Collectors.toSet());
+        var adjusted = new ArrayList<>(days);
+        adjusted.set(0, arrivalPlanner.schedule(train, days.get(0), laterStops, landmarks, themes, travelers, limit));
+        return List.copyOf(adjusted);
+    }
+
+    private static Long fare(KtxTimetable.Train train, int travelers) {
+        return train == null || train.adultFare() == null ? null : train.adultFare() * travelers;
+    }
+
+    private static BigDecimal localBudget(BigDecimal budget, KtxTimetable.Train train, Long fare) {
+        if (budget == null || train == null) return budget;
+        if (fare == null) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "KTX_FARE_UNAVAILABLE",
+                "열차 요금이 제공되지 않아 예산 적합성을 확인할 수 없습니다.");
+        return budget.subtract(BigDecimal.valueOf(fare));
+    }
+
     public record Request(@Positive Long conversationId, @Positive Long planId, @Positive Long regionId,
                           LocalDate startDate, LocalDate endDate,
                           Integer travelerCount, BigDecimal budget, String transportType, List<String> preferences,
-                          @Size(max = 10000) String message) {}
+                          @Size(max = 10000) String message, @Valid KtxTimetable.Query ktx) {}
     private record Candidate(long id, String name, int typeId, BigDecimal latitude, BigDecimal longitude,
                              Integer hubRank, Integer landmarkPriority, int preferenceScore, long estimatedCost) {}
     private record ModelInput(int days, int travelers, BigDecimal budget, String transportType, List<String> preferences,
@@ -466,8 +516,14 @@ public class AiPlanSuggestionService {
     public record Result(long suggestionId, Long planId, String triggerType, String status, Integer baseVersion,
                          String reason, ProposedPlan proposedPlan, List<Source> sources) {}
     public record ProposedPlan(String title, long regionId, LocalDate startDate, LocalDate endDate, int travelerCount,
-                               BigDecimal budget, String transportType, List<Day> days, PlannerCost.Estimate budgetEstimate) {}
+                               BigDecimal budget, String transportType, List<Day> days, PlannerCost.Estimate budgetEstimate,
+                               KtxTimetable.Train train) {}
     public record Day(LocalDate travelDate, List<Item> items) {}
-    public record Item(long attractionId, String name, int visitOrder, Long estimatedCost) {}
+    public record Item(long attractionId, String name, int visitOrder, Long estimatedCost,
+                       java.time.LocalTime startTime, java.time.LocalTime endTime, String kind) {
+        public Item(long attractionId, String name, int visitOrder, Long estimatedCost) {
+            this(attractionId, name, visitOrder, estimatedCost, null, null, null);
+        }
+    }
     public record Source(String type, long resourceId, String title) {}
 }
