@@ -63,6 +63,14 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
+### 서울역↔부산역 KTX와 도착일 동선
+
+- 로그인 후 `GET /transport/ktx?origin=SEOUL&destination=BUSAN&date=YYYY-MM-DD&time=11:00&mode=ARRIVE_BY`를 호출해 주세요. 역 값은 `SEOUL`, `BUSAN`, 날짜·시간은 한국 시간입니다. `DEPART_AFTER`는 지정 시간 이후 빠른 출발편, `ARRIVE_BY`는 지정 시간 안에 도착하는 편 중 늦게 도착하는 순으로 최대 10건을 반환합니다. 날짜는 열차 출발일입니다.
+- `data[]`의 `trainNumber`, `grade`, `origin`, `destination`, `departureAt`, `arrivalAt`, `adultFare`로 결과를 표시합니다. `adultFare`는 성인 편도 운임이며 `null`이면 확인 불가입니다. 조회 결과가 비어 있으면 시간·날짜를 바꿔 다시 검색할 수 있게 해 주세요. 시간표는 예약 가능 좌석을 의미하지 않습니다.
+- `POST /ai/plan-suggestions`의 기존 본문에 `"ktx": {"origin":"SEOUL","destination":"BUSAN","date":"YYYY-MM-DD","time":"11:00","mode":"ARRIVE_BY"}`를 추가하면 그 조건의 첫 번째 추천편을 적용합니다. `regionId`에는 도착지 시·도의 실제 ID, `startDate`에는 열차 도착일을 넣어 주세요. 적용한 열차는 `data.proposedPlan.train`에 들어 있습니다.
+- 도착일 `days[0].items`에는 가능한 명소·식당·카페가 `kind` (`ATTRACTION`, `MEAL`, `CAFE`)와 `startTime`, `endTime`으로 내려옵니다. 시간이 부족하거나 가까운 후보가 없으면 일부 항목 또는 도착일 관광이 생략될 수 있습니다. 표시 시각은 도착 후 이동을 고려한 제안이며 영업시간이나 예약 가능 여부를 보증하지 않습니다.
+- `budgetEstimate.intercityFare`는 인원수만큼의 편도 성인 운임입니다. `KTX_API_NOT_CONFIGURED`는 서버에 TAGO 열차정보 활용 승인 인증키 `TAGO_TRAIN_API_KEY`가 필요한 상태입니다. `KTX_NO_MATCHING_TRAIN`이면 검색 조건을, `KTX_DESTINATION_MISMATCH`면 도착역과 여행 지역을 확인하게 해 주세요.
+
 ## 로컬 사진 업로드와 Markdown 일기
 
 - 로그인 후 `POST /media/images`에 `multipart/form-data`의 `file`(JPEG, PNG, GIF, 최대 5MB)과 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`)를 보내 주세요. 기존 JSON 요청 헬퍼가 본문을 직렬화한다면 파일 업로드는 `FormData`를 직접 전달하고 `Content-Type`은 브라우저가 설정하게 두세요.
