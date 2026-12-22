@@ -20,12 +20,14 @@ public record TourAttraction(long contentId, int typeId, String title, String di
         long id = Long.parseLong(field(item, "contentid", 19));
         int type = Integer.parseInt(field(item, "contenttypeid", 3));
         String title = field(item, "title", 255);
-        String district = field(item, "lDongSignguCd", 3);
+        boolean sejong = "36110".equals(province);
+        String district = field(item, "lDongSignguCd", sejong ? 5 : 3);
         require(id > 0, "contentid");
         require(TYPES.containsKey(type), "contenttypeid");
         require(!title.isEmpty(), "title");
-        require(province.equals(field(item, "lDongRegnCd", 2)), "lDongRegnCd");
-        require(district.matches("[0-9]{3}|"), "lDongSignguCd");
+        require(province.equals(field(item, "lDongRegnCd", sejong ? 5 : 2)), "lDongRegnCd");
+        require(district.matches(sejong ? "36110|" : "[0-9]{3}|"), "lDongSignguCd");
+        if (sejong) district = "";
         BigDecimal latitude = coordinate(item, "mapy", 90);
         BigDecimal longitude = coordinate(item, "mapx", 180);
         if (latitude.signum() == 0 && longitude.signum() == 0) {

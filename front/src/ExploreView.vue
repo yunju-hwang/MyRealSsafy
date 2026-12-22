@@ -44,6 +44,14 @@ const sortOptions = [
 
 const regions = ref([])
 const types = ref([])
+const sortSelection = computed({
+  get: () => type.value ? `type:${type.value}` : sort.value,
+  set: value => {
+    const selectedType = types.value.find(item => `type:${item.typeId}` === value)
+    type.value = selectedType?.typeId ?? ''
+    sort.value = selectedType ? '' : value
+  },
+})
 const results = ref([])
 const total = ref(0)
 const page = ref(0)
@@ -184,18 +192,18 @@ async function loadFilters() {
 }
 onMounted(loadFilters)
 
-watch([keyword, region, type, order], () => { page.value = 0 }, { flush: 'sync' })
-watch([keyword, region, type, page, retry, order], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
+watch([keyword, region, type, sort], () => { page.value = 0 }, { flush: 'sync' })
+watch([keyword, region, type, page, retry, sort], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
   let active = true
   loading.value = true
   searchError.value = ''
   results.value = []
   const timer = setTimeout(async () => {
-    const params = new URLSearchParams({ page: currentPage, size: 12 })
+    const params = new URLSearchParams({ page: currentPage, size: 24 })
     if (query.trim()) params.set('keyword', query.trim())
     if (regionId) params.set('regionId', regionId)
     if (typeId) params.set('typeId', typeId)
-    if (sortOrder !== 'name,asc') params.set('sort', sortOrder)
+    params.set('sort', sortOrder || 'popularity,desc')
     try {
       const data = await api('/attractions?' + params)
       if (!active) return
@@ -434,7 +442,7 @@ function selectSubRegion(sub) {
 }
 
 function selectType(typeId) {
-  type.value = type.value === typeId ? '' : typeId
+  sortSelection.value = type.value === typeId ? '' : `type:${typeId}`
   sidebarOpen.value = false
 }
 

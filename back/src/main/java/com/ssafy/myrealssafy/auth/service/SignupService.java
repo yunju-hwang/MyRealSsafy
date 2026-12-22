@@ -36,6 +36,9 @@ public class SignupService {
     // 섬 저장에 실패하면 먼저 저장한 회원도 같은 트랜잭션에서 롤백된다.
     @Transactional
     public SignupResponse signup(SignupRequest request) {
+        if (request.emailVerificationCode() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "EMAIL_VERIFICATION_REQUIRED", "이메일을 인증해 주세요.");
+        }
         if (!request.password().equals(request.passwordConfirm())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "비밀번호 확인이 일치하지 않습니다.");
         }
@@ -60,12 +63,9 @@ public class SignupService {
             throw duplicateMember(exception);
         }
 
-        if (request.emailVerificationCode() != null) {
-            // 중복 회원 정보는 먼저 검사하고, 인증에 실패하면 가입 전체를 롤백한다.
-            verification.verify(request.email(), request.emailVerificationCode());
-            if (mapper.markEmailVerified(memberId) != 1) {
-                throw new IllegalStateException("이메일 인증 상태를 저장하지 못했습니다.");
-            }
+        verification.verify(request.email(), request.emailVerificationCode());
+        if (mapper.markEmailVerified(memberId) != 1) {
+            throw new IllegalStateException("이메일 인증 상태를 저장하지 못했습니다.");
         }
 
         Map<String, Object> island = new HashMap<>(Map.of(

@@ -642,8 +642,10 @@ GET /api/v1/attractions
 | keyword | String | N | 관광지명 및 주소 검색 |
 | environmentType | String | N | 실내외 분류 |
 | page | Integer | N | 페이지 |
-| size | Integer | N | 조회 개수 |
-| sort | String | N | 정렬 |
+| size | Integer | N | 조회 개수, 기본 24개 |
+| sort | String | N | 기본 `popularity,desc`. `name,asc`와 `name,desc`도 지원 |
+
+전국 인기순은 시도별 인기순을 구한 뒤 각 지역의 1위, 2위 순으로 번갈아 표시한다. 지역을 선택하면 대표 명소를 먼저 표시한다. 검색어를 입력하면 이름이 정확히 일치하는 관광지를 우선한다.
 
 #### 요청 예시
 

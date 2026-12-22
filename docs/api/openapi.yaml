@@ -1690,13 +1690,21 @@
             "$ref": "#/components/parameters/PageParam"
           },
           {
-            "$ref": "#/components/parameters/SizeParam"
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 24
+            }
           },
           {
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "관광지 이름 정렬",
+            "description": "기본 인기순. 전국은 시도별 결과를 교차 배치하고 지역을 선택하면 대표 명소를 우선합니다. 검색어와 정확히 일치하는 이름을 먼저 표시합니다.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1704,7 +1712,7 @@
                 "name,desc",
                 "popularity,desc"
               ],
-              "default": "name,asc"
+              "default": "popularity,desc"
             }
           },
           {
