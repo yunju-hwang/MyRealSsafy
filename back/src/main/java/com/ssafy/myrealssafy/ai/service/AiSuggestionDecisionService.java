@@ -200,7 +200,7 @@ public class AiSuggestionDecisionService {
             var day = proposal.days().get(i);
             if (day == null || !proposal.startDate().plusDays(i).equals(day.travelDate())
                     || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null))
-                    || day.items().size() > 3) {
+                    || day.items().size() > PlannerPlaces.MAX_ITEMS) {
                 throw invalidProposal();
             }
             for (int position = 0; position < day.items().size(); position++) {

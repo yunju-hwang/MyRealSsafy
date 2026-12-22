@@ -44,6 +44,8 @@ public interface AttractionCatalogMapper {
     List<RecommendationRow> findRecommendations(@Param("regionId") Long regionId, @Param("typeId") Integer typeId,
             @Param("scores") Map<Integer, Integer> scores, @Param("size") int size);
 
+    List<RecommendationRow> findBookmarkedRecommendations(@Param("memberId") long memberId, @Param("regionId") long regionId);
+
     record RecommendationRow(long attractionId, String name, int typeId, String address,
                              BigDecimal latitude, BigDecimal longitude, int score, long popularity,
                              Integer hubRank, Integer landmarkPriority, String environmentType) {

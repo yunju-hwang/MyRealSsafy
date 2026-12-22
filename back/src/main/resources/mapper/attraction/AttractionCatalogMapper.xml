@@ -279,6 +279,20 @@
         </constructor>
     </resultMap>
 
+    <select id="findBookmarkedRecommendations" resultMap="recommendation">
+        SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude, 0 AS score, 0 AS popularity,
+            hub.hub_rank, highlight.display_order AS landmark_priority, a.indoor_type
+        FROM bookmarks AS b
+        JOIN attractions AS a ON a.attraction_id = b.attraction_id
+        JOIN regions AS r ON r.region_id = a.region_id
+        <include refid="latestHubRankJoin"/>
+        <include refid="regionalHighlightJoin"/>
+        WHERE b.member_id = #{memberId} AND a.is_active = TRUE
+            AND (r.region_id = #{regionId} OR r.parent_region_id = #{regionId})
+        ORDER BY b.created_at DESC, b.bookmark_id DESC
+        LIMIT 50
+    </select>
+
     <select id="findRecommendations" resultMap="recommendation">
         SELECT a.attraction_id, a.title, a.type_id, a.address, a.latitude, a.longitude,
             <choose>

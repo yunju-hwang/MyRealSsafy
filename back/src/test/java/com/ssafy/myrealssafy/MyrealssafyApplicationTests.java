@@ -734,7 +734,7 @@ class MyrealssafyApplicationTests {
                         """));
         when(catalogMapper.findRegions(null)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.Region(26, null, "26", "부산", 1)));
-        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 60)).thenReturn(java.util.List.of(
+        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 200)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.RecommendationRow(42, "해운대해수욕장", 12, null,
                         new java.math.BigDecimal("35.159"), new java.math.BigDecimal("129.161"), 0, 0),
                 new AttractionCatalogMapper.RecommendationRow(43, "감천문화마을", 12, null,
@@ -782,7 +782,7 @@ class MyrealssafyApplicationTests {
                 """);
         when(aiSuggestions.findRevisionSource(101, 501, 701, false)).thenReturn(source);
         when(aiSuggestions.findRevisionSource(101, 501, 701, true)).thenReturn(source);
-        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 30)).thenReturn(java.util.List.of(
+        when(catalogMapper.findRecommendations(26L, null, java.util.Map.of(), 200)).thenReturn(java.util.List.of(
                 new AttractionCatalogMapper.RecommendationRow(42, "원본", 12, null,
                         java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, 0, 0),
                 new AttractionCatalogMapper.RecommendationRow(43, "수정", 12, null,

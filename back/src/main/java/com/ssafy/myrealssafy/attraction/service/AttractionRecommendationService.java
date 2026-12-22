@@ -51,6 +51,14 @@ public class AttractionRecommendationService {
         }).toList();
     }
 
+    /** 회원이 선택한 지역에서 찜한 장소를 최근 순으로 돌려준다. */
+    @Transactional(readOnly = true)
+    public List<Recommendation> bookmarked(long memberId, long regionId) {
+        return catalog.findBookmarkedRecommendations(memberId, regionId).stream().map(row -> new Recommendation(row.attractionId(),
+                row.name(), row.typeId(), row.address(), row.latitude(), row.longitude(), row.score(), "찜한 장소예요.",
+                row.hubRank(), row.landmarkPriority(), row.environmentType())).toList();
+    }
+
     private static List<Integer> matchedTypes(TravelPreference preference) {
         if ("FOOD".equals(preference.type())) {
             return List.of(39);
