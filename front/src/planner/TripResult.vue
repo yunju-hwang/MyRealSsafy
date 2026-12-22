@@ -24,10 +24,43 @@ const notice = ref('')
 const detailOpen = ref(false)
 const detailAttractionId = ref('')
 const detailFallbackPlace = ref(null)
+const proposalKindMeta = {
+  ATTRACTION: { label: '명소', symbol: '🏛️', badge: 'os-badge--blue' },
+  MEAL: { label: '식사', symbol: '🍽️', badge: 'os-badge--sun' },
+  CAFE: { label: '카페', symbol: '☕', badge: 'os-badge--lime' },
+}
+const ktxStationNames = { SEOUL: '서울역', BUSAN: '부산역' }
+const formatClock = value => {
+  const match = String(value || '').match(/(\d{2}:\d{2})/)
+  return match ? match[1] : String(value || '')
+}
+const formatDateTime = value => {
+  const raw = String(value || '')
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/)
+  return match ? `${match[1]} ${match[2]}` : raw
+}
+const stationLabel = code => ktxStationNames[code] || code || ''
+
+const proposalTrain = computed(() => props.proposal?.proposedPlan?.train || null)
+const budgetEstimate = computed(() => props.proposal?.proposedPlan?.budgetEstimate || null)
+
 const days = computed(() => props.proposal
-  ? props.proposal.proposedPlan.days.map(day => ({
+  ? props.proposal.proposedPlan.days.map((day, dIdx) => ({
     date: day.travelDate,
-    stops: day.items.map(item => ({ id: String(item.attractionId), name: item.name, kind: '관광' })),
+    stops: (day.items || []).map((item, iIdx) => {
+      const meta = proposalKindMeta[item.kind]
+      return {
+        id: item.attractionId != null ? String(item.attractionId) : `item-${dIdx}-${iIdx}`,
+        attractionId: item.attractionId ?? null,
+        name: item.name,
+        startTime: item.startTime || '',
+        endTime: item.endTime || '',
+        rawKind: item.kind || '',
+        kind: meta?.label || '관광',
+        kindBadge: meta?.badge || 'os-badge--blue',
+        kindSymbol: meta?.symbol || '',
+      }
+    }),
   }))
   : itinerary.value)
 
@@ -107,8 +140,10 @@ watch([() => props.proposal, active], async ([proposal, day], _, onCleanup) => {
   if (!proposal || !day.stops.length) return
   let current = true
   onCleanup(() => { current = false })
+  const validStops = day.stops.filter(stop => /^[1-9]\d*$/.test(String(stop.id)))
+  if (!validStops.length) return
   mapStatus.value = '관광지 위치를 불러오는 중이에요.'
-  const results = await Promise.allSettled(day.stops.map(stop => api('/attractions/' + stop.id)))
+  const results = await Promise.allSettled(validStops.map(stop => api('/attractions/' + stop.id)))
   if (!current) return
   const placesWithCoords = results.flatMap(result =>
     result.status === 'fulfilled' && Number.isFinite(result.value?.latitude) && Number.isFinite(result.value?.longitude)
@@ -245,6 +280,31 @@ function reasonFor(stop) {
       </div>
     </section>
 
+    <!-- KTX Train Info Banner (Actual Timetable applied to AI Plan) -->
+    <section v-if="proposalTrain" class="res-train-banner" aria-label="적용된 KTX 열차 정보">
+      <div class="res-train-banner__main">
+        <div class="res-train-banner__badges">
+          <span class="os-badge os-badge--lime">실제 KTX 시간표</span>
+          <span v-if="proposalTrain.grade" class="os-badge os-badge--blue">{{ proposalTrain.grade }}</span>
+          <strong v-if="proposalTrain.trainNumber" class="os-mono">{{ proposalTrain.trainNumber }}</strong>
+        </div>
+        <div class="res-train-banner__route os-mono">
+          <strong>{{ stationLabel(proposalTrain.origin) || '출발역' }}</strong>
+          <span>{{ formatDateTime(proposalTrain.departureAt) }}</span>
+          <span class="res-train-arrow" aria-hidden="true">→</span>
+          <strong>{{ stationLabel(proposalTrain.destination) || '도착역' }}</strong>
+          <span>{{ formatDateTime(proposalTrain.arrivalAt) }}</span>
+        </div>
+        <p class="os-meta res-train-banner__note">
+          열차는 실제 시간표이며, 명소·식당·카페 방문 시각은 추천 시간입니다. 늦게 도착하거나 가까운 후보가 부족하면 일부 항목이 생략될 수 있어요.
+        </p>
+      </div>
+      <div v-if="proposalTrain.adultFare != null" class="res-train-banner__fare os-mono">
+        <small class="os-meta">성인 편도 운임</small>
+        <strong>{{ money(proposalTrain.adultFare) }}</strong>
+      </div>
+    </section>
+
     <!-- Day Folder Tabs -->
     <div class="os-tabs tp-days" role="tablist" aria-label="여행 일차">
       <button
@@ -333,12 +393,16 @@ function reasonFor(stop) {
                   <OsIcon name="drag" :size="14" />
                 </button>
                 <span class="res-stop-idx os-mono">{{ String(index + 1).padStart(2, '0') }}</span>
-                <ChoiceArt :symbol="symbols[stop.kind] || '📍'" :tone="index" />
+                <ChoiceArt :symbol="stop.kindSymbol || symbols[stop.kind] || '📍'" :tone="index" />
               </div>
 
               <div v-if="proposal" class="res-stop-copy">
                 <div class="res-stop-meta-line">
-                  <small class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
+                  <span v-if="stop.rawKind" class="os-badge" :class="stop.kindBadge">{{ stop.kind }}</span>
+                  <span v-if="stop.startTime || stop.endTime" class="os-badge os-mono res-time-badge">
+                    {{ formatClock(stop.startTime) }}–{{ formatClock(stop.endTime) }}
+                  </span>
+                  <small v-else class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
                   <span v-if="isStopChanged(dayIndex, stop.id)" class="os-badge os-badge--lime res-new-badge">수정 반영</span>
                 </div>
                 <h3>{{ stop.name }}</h3>
@@ -398,6 +462,24 @@ function reasonFor(stop) {
           </p>
           <p v-if="mapStatus" class="os-alert os-alert--info res-map-status" role="status">{{ mapStatus }}</p>
           <TravelMap v-model="selectedStop" :stops="mapStops" :map-label="proposal ? '관광지 위치 개략도' : undefined" route />
+        </fieldset>
+
+        <fieldset v-if="proposal && budgetEstimate" class="os-group res-budget-estimate">
+          <legend>예상 여행 비용 (KTX 운임 포함)</legend>
+          <dl class="res-budget-dl">
+            <div v-if="budgetEstimate.intercityFare != null">
+              <dt>KTX 편도 운임 ({{ proposal.proposedPlan.travelerCount || trip.people }}명 전체)</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.intercityFare) }}</dd>
+            </div>
+            <div v-if="budgetEstimate.total != null" class="res-budget-total">
+              <dt>전체 추정 비용 (운임 포함)</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.total) }}</dd>
+            </div>
+          </dl>
+          <p class="os-meta">열차는 실제 시간표·운임이며, 명소·식당·카페 방문 시각과 현지 비용은 추천 추정치입니다.</p>
+          <p v-if="trip.budget != null && budgetEstimate.total != null && budgetEstimate.total > trip.budget" class="os-alert">
+            전체 추정 비용이 설정한 예산({{ money(trip.budget) }})을 초과합니다.
+          </p>
         </fieldset>
 
         <fieldset v-if="proposal && trip.budget != null" class="os-group">
@@ -534,6 +616,104 @@ function reasonFor(stop) {
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
+}
+
+.res-train-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--os-sky-300);
+  background: linear-gradient(135deg, #eef7ff 0%, #f5ffdf 100%);
+}
+
+.res-train-banner__main {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.res-train-banner__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.res-train-banner__route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--os-text-md);
+  color: var(--os-ink);
+}
+
+.res-train-arrow {
+  color: var(--os-blue-600);
+  font-weight: 800;
+}
+
+.res-train-banner__note {
+  font-size: 11.5px;
+}
+
+.res-train-banner__fare {
+  display: grid;
+  justify-items: end;
+  padding: 8px 12px;
+  border: 1px solid var(--os-sky-300);
+  border-radius: var(--os-radius);
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.res-train-banner__fare strong {
+  font-size: var(--os-text-lg);
+  color: var(--os-blue-700);
+}
+
+.res-time-badge {
+  background: var(--os-sky-50);
+  border-color: var(--os-sky-300);
+  color: var(--os-blue-700);
+}
+
+.res-budget-dl {
+  margin: 0 0 8px;
+  display: grid;
+  gap: 7px;
+}
+
+.res-budget-dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--os-text-sm);
+}
+
+.res-budget-dl dt {
+  color: var(--os-ink-2);
+}
+
+.res-budget-dl dd {
+  margin: 0;
+  font-weight: 700;
+  color: var(--os-ink);
+}
+
+.res-budget-total {
+  padding-top: 7px;
+  border-top: 1px dashed var(--os-line);
+}
+
+.res-budget-total dd {
+  font-size: var(--os-text-lg);
+  color: var(--os-blue-700);
 }
 
 .tp-days {

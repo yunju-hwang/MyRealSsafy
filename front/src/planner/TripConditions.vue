@@ -1,5 +1,7 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { api } from '../api'
+import { useAuth } from '../stores/auth'
 import { questions, regions, requests, dateKey, plusDays } from './data'
 import { durationLabel, money } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
@@ -11,6 +13,7 @@ import OsIcon from '../os/OsIcon.vue'
 const props = defineProps({ profile: { type: Object, required: true }, uid: { type: String, default: 'tp' }, showBack: Boolean })
 const trip = defineModel({ type: Object, required: true })
 const emit = defineEmits(['back', 'generate'])
+const auth = useAuth()
 
 const mode = ref('cards')
 const showAll = ref(false)
@@ -114,11 +117,172 @@ const dateText = computed(() => trip.value.dateMode === '미정' ? '날짜 미�
 
 const wizardProgress = computed(() => Math.round(((activeStep.value + 1) / stepMeta.length) * 100))
 
+const ktxStations = [
+  { code: 'SEOUL', label: '서울역', region: '서울' },
+  { code: 'BUSAN', label: '부산역', region: '부산' },
+]
+const ktxStationLabel = code => ktxStations.find(s => s.code === code)?.label || code
+const ktxStationRegion = code => ktxStations.find(s => s.code === code)?.region || ''
+
+const ktxResults = ref([])
+const ktxSearched = ref(false)
+const ktxLoading = ref(false)
+const ktxError = ref('')
+
+function ensureKtxState() {
+  if (!trip.value.ktx) {
+    trip.value.ktx = {
+      enabled: false,
+      origin: 'SEOUL',
+      destination: 'BUSAN',
+      date: trip.value.start || dateKey(new Date()),
+      time: '11:00',
+      mode: 'ARRIVE_BY',
+      recommendedArrivalDate: '',
+    }
+  }
+  return trip.value.ktx
+}
+ensureKtxState()
+
+watch(() => trip.value.start, nextStart => {
+  const ktx = ensureKtxState()
+  if (nextStart && !ktx.date) ktx.date = nextStart
+})
+
+watch(() => trip.value.region, nextRegion => {
+  const ktx = ensureKtxState()
+  if (!ktx.enabled) {
+    if (nextRegion === '서울') {
+      ktx.origin = 'BUSAN'
+      ktx.destination = 'SEOUL'
+    } else if (nextRegion === '부산') {
+      ktx.origin = 'SEOUL'
+      ktx.destination = 'BUSAN'
+    }
+  }
+})
+
+function setKtxOrigin(code) {
+  const ktx = ensureKtxState()
+  ktx.origin = code
+  ktx.destination = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function setKtxDestination(code) {
+  const ktx = ensureKtxState()
+  ktx.destination = code
+  ktx.origin = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function swapKtxStations() {
+  const ktx = ensureKtxState()
+  const prevOrigin = ktx.origin
+  ktx.origin = ktx.destination
+  ktx.destination = prevOrigin
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function toggleKtxEnabled(checked) {
+  clearTimeout(autoAdvanceTimer)
+  const ktx = ensureKtxState()
+  ktx.enabled = checked
+  if (checked) {
+    if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
+    if (!trip.value.region) {
+      trip.value.region = ktxStationRegion(ktx.destination)
+    }
+  }
+}
+
+function syncRegionToKtxDestination() {
+  const ktx = ensureKtxState()
+  const targetRegion = ktxStationRegion(ktx.destination)
+  if (targetRegion) trip.value.region = targetRegion
+}
+
+function extractDatePart(dateTimeStr = '') {
+  const match = String(dateTimeStr || '').match(/^(\d{4}-\d{2}-\d{2})/)
+  return match ? match[1] : ''
+}
+
+function formatKtxClock(dateTimeStr = '') {
+  const raw = String(dateTimeStr || '')
+  const match = raw.match(/(\d{2}:\d{2})/)
+  return match ? match[1] : raw
+}
+
+async function searchKtxTimetable() {
+  clearTimeout(autoAdvanceTimer)
+  const ktx = ensureKtxState()
+  if (ktxLoading.value) return
+  if (ktx.origin === ktx.destination) {
+    ktxError.value = '출발역과 도착역은 서로 다르게 선택해 주세요.'
+    return
+  }
+  const date = ktx.date || trip.value.start || dateKey(new Date())
+  const time = ktx.time || '11:00'
+  ktx.date = date
+  ktx.time = time
+  ktxLoading.value = true
+  ktxError.value = ''
+  ktxSearched.value = false
+  try {
+    const params = new URLSearchParams({
+      origin: ktx.origin,
+      destination: ktx.destination,
+      date,
+      time,
+      mode: ktx.mode || 'ARRIVE_BY',
+    })
+    const data = await (auth.member
+      ? auth.request('/transport/ktx?' + params)
+      : api('/transport/ktx?' + params))
+    const list = Array.isArray(data) ? data.slice(0, 10) : []
+    ktxResults.value = list
+    ktxSearched.value = true
+    if (list.length) {
+      ktx.recommendedArrivalDate = extractDatePart(list[0].arrivalAt) || date
+      ktx.enabled = true
+    } else {
+      ktx.recommendedArrivalDate = ''
+    }
+  } catch (cause) {
+    ktxResults.value = []
+    ktxSearched.value = true
+    ktx.recommendedArrivalDate = ''
+    ktxError.value = cause?.status === 401
+      ? '로그인 후 KTX 시간표를 조회할 수 있어요.'
+      : (cause.message || 'KTX 시간표를 불러오지 못했어요.')
+  } finally {
+    ktxLoading.value = false
+  }
+}
+
+const ktxRegionMismatch = computed(() => {
+  const ktx = trip.value.ktx
+  if (!ktx?.enabled || !trip.value.region) return false
+  return ktxStationRegion(ktx.destination) !== trip.value.region
+})
+
 function stepValueSummary(id) {
   if (id === 'region') return trip.value.region || '미선택'
   if (id === 'date') return trip.value.start && trip.value.end ? `${durationLabel(trip.value.days)}` : trip.value.start ? '종료일 선택 중' : '날짜 미정'
   if (id === 'companion') return `${trip.value.companion} · ${trip.value.people}명`
-  if (id === 'transport') return trip.value.transport
+  if (id === 'transport') {
+    const ktx = trip.value.ktx
+    return ktx?.enabled
+      ? `${trip.value.transport} · KTX(${ktxStationLabel(ktx.origin)}→${ktxStationLabel(ktx.destination)})`
+      : trip.value.transport
+  }
   if (id === 'budget') return trip.value.budget === null ? '미정' : money(trip.value.budget)
   if (id === 'requests') return trip.value.tags.length ? `${trip.value.tags[0]}${trip.value.tags.length > 1 ? ` +${trip.value.tags.length - 1}` : ''}` : '선택 없음'
   return '준비 완료'
@@ -282,7 +446,9 @@ function changePeople(amount) {
 
 function selectTransport(name) {
   trip.value.transport = name
-  advanceAfterSelection('transport')
+  if (!trip.value.ktx?.enabled) {
+    advanceAfterSelection('transport')
+  }
 }
 
 function selectBudget(amount) {
@@ -691,7 +857,7 @@ onBeforeUnmount(() => {
             </div>
           </header>
 
-          <div class="wiz-pane-body">
+          <div class="wiz-pane-body wiz-stack">
             <div class="wiz-option-grid">
               <button
                 v-for="([name, symbol], index) in transports"
@@ -708,6 +874,159 @@ onBeforeUnmount(() => {
                 </span>
               </button>
             </div>
+
+            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options -->
+            <fieldset v-if="activeStep === 3" class="os-group wiz-ktx-group">
+              <legend>KTX 시간표 조회 · 도착 시간 맞춤 일정</legend>
+              <div class="wiz-ktx-top">
+                <label class="os-check wiz-ktx-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="Boolean(trip.ktx?.enabled)"
+                    @change="toggleKtxEnabled($event.target.checked)"
+                  >
+                  <span>KTX 도착 시간에 맞춰 첫날 일정 자동 생성하기</span>
+                </label>
+                <span class="os-badge os-badge--blue">서울역 ↔ 부산역</span>
+              </div>
+
+              <div v-if="ktxRegionMismatch" class="os-alert wiz-ktx-warn" role="status">
+                <span>
+                  선택한 여행 지역(<strong>{{ trip.region }}</strong>)과 KTX 도착역(<strong>{{ ktxStationLabel(trip.ktx.destination) }}</strong>)이 달라요.
+                </span>
+                <button type="button" class="os-btn os-btn--sm" @click="syncRegionToKtxDestination">
+                  여행 지역을 {{ ktxStationRegion(trip.ktx.destination) }}(으)로 맞추기
+                </button>
+              </div>
+
+              <div class="wiz-ktx-form">
+                <div class="wiz-ktx-stations">
+                  <label class="os-field">
+                    <span>출발역</span>
+                    <select
+                      class="os-select"
+                      aria-label="KTX 출발역"
+                      :value="trip.ktx?.origin || 'SEOUL'"
+                      @change="setKtxOrigin($event.target.value)"
+                    >
+                      <option v-for="st in ktxStations" :key="'o-' + st.code" :value="st.code">
+                        {{ st.label }} ({{ st.code }})
+                      </option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    class="os-btn os-btn--sm wiz-ktx-swap"
+                    title="출발역·도착역 바꾸기"
+                    aria-label="출발역과 도착역 바꾸기"
+                    @click="swapKtxStations"
+                  >⇄</button>
+
+                  <label class="os-field">
+                    <span>도착역</span>
+                    <select
+                      class="os-select"
+                      aria-label="KTX 도착역"
+                      :value="trip.ktx?.destination || 'BUSAN'"
+                      @change="setKtxDestination($event.target.value)"
+                    >
+                      <option v-for="st in ktxStations" :key="'d-' + st.code" :value="st.code">
+                        {{ st.label }} ({{ st.code }})
+                      </option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="wiz-ktx-time-grid">
+                  <label class="os-field">
+                    <span>열차 출발일</span>
+                    <input
+                      v-model="trip.ktx.date"
+                      class="os-input os-mono"
+                      type="date"
+                      aria-label="KTX 열차 출발일"
+                    >
+                  </label>
+                  <label class="os-field">
+                    <span>기준 시각 (한국 시간)</span>
+                    <input
+                      v-model="trip.ktx.time"
+                      class="os-input os-mono"
+                      type="time"
+                      aria-label="KTX 기준 시각"
+                    >
+                  </label>
+                  <div class="os-field">
+                    <span>시간 기준</span>
+                    <div class="wiz-ktx-mode" role="group" aria-label="KTX 시간 기준">
+                      <button
+                        type="button"
+                        class="os-chip"
+                        :aria-pressed="trip.ktx?.mode === 'ARRIVE_BY'"
+                        @click="trip.ktx.mode = 'ARRIVE_BY'"
+                      >이 시간까지 도착</button>
+                      <button
+                        type="button"
+                        class="os-chip"
+                        :aria-pressed="trip.ktx?.mode === 'DEPART_AFTER'"
+                        @click="trip.ktx.mode = 'DEPART_AFTER'"
+                      >이 시간 이후 출발</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wiz-ktx-search-bar">
+                  <button
+                    type="button"
+                    class="os-btn os-btn--primary os-btn--sm"
+                    :disabled="ktxLoading"
+                    @click="searchKtxTimetable"
+                  >
+                    <OsIcon name="search" :size="13" />
+                    <span>{{ ktxLoading ? 'KTX 시간표 조회 중…' : 'KTX 시간표 조회' }}</span>
+                  </button>
+                  <span class="os-meta">조회 결과 중 첫 번째 추천편이 AI 일정에 자동 적용됩니다.</span>
+                </div>
+              </div>
+
+              <p v-if="ktxError" class="os-alert" role="alert">{{ ktxError }}</p>
+
+              <div v-if="ktxSearched && !ktxLoading && !ktxError && !ktxResults.length" class="os-well wiz-ktx-empty" role="status">
+                <p>조건에 맞는 KTX 열차가 없어요. 출발일이나 기준 시각을 바꿔 다시 검색해 주세요.</p>
+                <button type="button" class="os-btn os-btn--sm" @click="searchKtxTimetable">다시 조회</button>
+              </div>
+
+              <div v-else-if="ktxResults.length" class="wiz-ktx-results">
+                <div class="wiz-ktx-results__head">
+                  <span class="os-kicker">KTX TIMETABLE · 최대 10편</span>
+                  <span class="os-meta os-mono">{{ ktxResults.length }}편 조회됨 · 성인 편도 운임 기준</span>
+                </div>
+                <ul class="wiz-ktx-list" aria-label="KTX 시간표 목록">
+                  <li
+                    v-for="(train, idx) in ktxResults"
+                    :key="`${train.trainNumber}-${train.departureAt}-${idx}`"
+                    class="wiz-ktx-row"
+                    :class="{ 'is-recommended': idx === 0 }"
+                  >
+                    <div class="wiz-ktx-train">
+                      <span v-if="idx === 0" class="os-badge os-badge--lime">추천편</span>
+                      <span class="os-badge os-badge--blue">{{ train.grade }}</span>
+                      <strong class="os-mono">{{ train.trainNumber }}</strong>
+                    </div>
+                    <div class="wiz-ktx-times os-mono">
+                      <span>{{ formatKtxClock(train.departureAt) }}</span>
+                      <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                      <span>{{ formatKtxClock(train.arrivalAt) }}</span>
+                    </div>
+                    <div class="wiz-ktx-fare os-mono">
+                      <strong>{{ money(train.adultFare) }}</strong>
+                      <small class="os-meta">성인 편도</small>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </fieldset>
           </div>
         </section>
 
@@ -869,7 +1188,13 @@ onBeforeUnmount(() => {
               </a>
               <a class="wiz-review-row" :href="'#' + uid + '-transport'" @click.prevent="jumpTo('transport')">
                 <span class="wiz-review-key">이동 수단</span>
-                <strong>{{ trip.transport }}</strong>
+                <strong>
+                  {{ trip.transport }}
+                  <template v-if="trip.ktx?.enabled">
+                    · KTX {{ ktxStationLabel(trip.ktx.origin) }} → {{ ktxStationLabel(trip.ktx.destination) }}
+                    ({{ trip.ktx.date || trip.start }} {{ trip.ktx.time }} {{ trip.ktx.mode === 'DEPART_AFTER' ? '이후 출발' : '까지 도착' }})
+                  </template>
+                </strong>
                 <span class="os-meta">수정</span>
               </a>
               <a class="wiz-review-row" :href="'#' + uid + '-budget'" @click.prevent="jumpTo('budget')">
@@ -1468,6 +1793,169 @@ onBeforeUnmount(() => {
 
 .wiz-cal-wrap {
   margin-top: 12px;
+}
+
+/* KTX Timetable Panel */
+.wiz-ktx-group {
+  display: grid;
+  gap: 12px;
+}
+
+.wiz-ktx-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-toggle {
+  font-weight: 700;
+  color: var(--os-ink);
+}
+
+.wiz-ktx-warn {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-form {
+  display: grid;
+  gap: 10px;
+}
+
+.wiz-ktx-stations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.wiz-ktx-swap {
+  min-height: 34px;
+  padding: 0 10px;
+  font-weight: 800;
+}
+
+.wiz-ktx-time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.wiz-ktx-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiz-ktx-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  font-size: var(--os-text-sm);
+  color: var(--os-ink-2);
+}
+
+.wiz-ktx-results {
+  display: grid;
+  gap: 8px;
+}
+
+.wiz-ktx-results__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  max-height: 290px;
+  overflow: auto;
+}
+
+.wiz-ktx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  font-size: var(--os-text-sm);
+}
+
+.wiz-ktx-row.is-recommended {
+  border-color: var(--os-lime-border);
+  background: linear-gradient(135deg, rgba(247, 255, 200, 0.55) 0%, rgba(235, 248, 255, 0.8) 100%);
+  box-shadow: inset 3px 0 0 #66b828;
+}
+
+.wiz-ktx-train {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--os-ink);
+}
+
+.wiz-ktx-arrow {
+  color: var(--os-blue-500);
+}
+
+.wiz-ktx-fare {
+  display: grid;
+  justify-items: end;
+  line-height: 1.2;
+}
+
+.wiz-ktx-fare strong {
+  color: var(--os-blue-700);
+}
+
+@media (max-width: 720px) {
+  .wiz-ktx-stations {
+    grid-template-columns: 1fr;
+  }
+  .wiz-ktx-swap {
+    justify-self: center;
+  }
+  .wiz-ktx-time-grid {
+    grid-template-columns: 1fr;
+  }
+  .wiz-ktx-row {
+    grid-template-columns: 1fr auto;
+  }
+  .wiz-ktx-fare {
+    grid-column: 1 / -1;
+    justify-items: start;
+    grid-auto-flow: column;
+    gap: 6px;
+  }
 }
 
 .wiz-date-toolbar {

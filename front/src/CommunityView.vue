@@ -187,17 +187,17 @@ watch([() => detail.value?.post?.planId, () => auth.member?.memberId], async ([p
   attachedPlanDayIdx.value = 0
   attachedMapStops.value = []
   attachedSelectedStop.value = ''
-  if (!planId || import.meta.env.MODE === 'test') return
-  if (memberId == null) {
-    attachedPlanError.value = '로그인하면 첨부된 여행 일정 지도를 확인할 수 있어요.'
-    return
-  }
+  if (!planId) return
   attachedPlanLoading.value = true
   try {
-    const result = await auth.request('/plans/' + planId)
+    const result = await (memberId == null ? api('/plans/' + planId) : auth.request('/plans/' + planId))
     if (active) attachedPlan.value = result
   } catch (error) {
-    if (active) attachedPlanError.value = error.message || '첨부된 여행 일정을 불러오지 못했어요.'
+    if (active) {
+      attachedPlanError.value = error?.status === 403
+        ? '이 일정을 볼 권한이 없어요.'
+        : (error.message || '첨부된 여행 일정을 불러오지 못했어요.')
+    }
   } finally {
     if (active) attachedPlanLoading.value = false
   }
@@ -414,6 +414,15 @@ function webUrl(value) {
   try { return ['http:', 'https:'].includes(new URL(value).protocol) } catch { return false }
 }
 
+function isSafeImageUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw || raw.length > 500 || /[\s<>"'`]/.test(raw)) return false
+  if (raw.startsWith('/')) {
+    return !raw.startsWith('//') && !raw.includes('..')
+  }
+  return webUrl(raw)
+}
+
 function parseBlogBlocks(rawContent) {
   const lines = String(rawContent || '').split('\n')
   const blocks = []
@@ -432,10 +441,12 @@ function parseBlogBlocks(rawContent) {
       flushBullets()
       continue
     }
-    const imgMatch = line.match(/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)\s*$/)
-    if (imgMatch && webUrl(imgMatch[2])) {
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (imgMatch) {
       flushBullets()
-      blocks.push({ type: 'image', caption: imgMatch[1], url: imgMatch[2] })
+      if (isSafeImageUrl(imgMatch[2])) {
+        blocks.push({ type: 'image', caption: imgMatch[1], url: imgMatch[2] })
+      }
       continue
     }
     if (/^---+$/.test(line.trim())) {
@@ -472,7 +483,7 @@ function parseBlogBlocks(rawContent) {
 const renderedPostBlocks = computed(() => parseBlogBlocks(detail.value?.post?.content || ''))
 
 const extraGalleryImages = computed(() => {
-  const all = (detail.value?.imageUrls || []).filter(webUrl)
+  const all = (detail.value?.imageUrls || []).filter(isSafeImageUrl)
   const inlineUrls = new Set(renderedPostBlocks.value.filter(b => b.type === 'image').map(b => b.url))
   return all.filter(url => !inlineUrls.has(url))
 })
@@ -741,9 +752,6 @@ function formatDate(value) {
             </div>
             <div v-else-if="attachedPlanError" class="cm-attached-plan__notice">
               <p class="os-meta">{{ attachedPlanError }}</p>
-              <button v-if="!auth.member" type="button" class="os-btn os-btn--primary os-btn--sm" @click="login()">
-                로그인하고 일정 지도 보기
-              </button>
             </div>
             <div v-else-if="attachedPlan?.days?.length" class="cm-attached-plan__body">
               <div class="os-tabs cm-attached-plan__tabs" role="tablist" aria-label="첨부 일정 일차">

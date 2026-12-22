@@ -16,8 +16,7 @@ const auth = useAuth()
 const keyword = ref(String(route.query.keyword || ''))
 const region = ref('')
 const type = ref('')
-const sort = ref('popularity,desc')
-const sortPreset = ref('popular')
+const sort = ref('')
 const selectedId = ref('')
 const modalAttractionId = ref('')
 const detailModalOpen = ref(false)
@@ -44,12 +43,31 @@ const sortOptions = [
 
 const regions = ref([])
 const types = ref([])
+const sortTypeOptions = computed(() => {
+  if (types.value.length) {
+    return types.value.map(item => ({ value: `type:${item.typeId}`, label: item.typeName }))
+  }
+  return sortOptions
+    .filter(opt => opt.key !== 'popular')
+    .map(opt => ({ value: `type:${opt.fallbackId}`, label: opt.label }))
+})
+
 const sortSelection = computed({
   get: () => type.value ? `type:${type.value}` : sort.value,
   set: value => {
     const selectedType = types.value.find(item => `type:${item.typeId}` === value)
-    type.value = selectedType?.typeId ?? ''
-    sort.value = selectedType ? '' : value
+    if (selectedType) {
+      type.value = selectedType.typeId
+      sort.value = ''
+      return
+    }
+    if (String(value).startsWith('type:')) {
+      type.value = Number(String(value).slice(5)) || ''
+      sort.value = ''
+      return
+    }
+    type.value = ''
+    sort.value = value
   },
 })
 const results = ref([])
@@ -66,6 +84,8 @@ const rewardPreview = ref(null)
 const festivalMatch = ref(null)
 const bookmarkBusy = ref(false)
 const bookmarkError = ref('')
+const bookmarkedIds = ref(new Set())
+const togglingBookmarkIds = ref(new Set())
 const bookmarksData = ref(null)
 const bookmarksPage = ref(0)
 const bookmarksLoading = ref(false)
@@ -92,36 +112,6 @@ const subRegionsByParent = computed(() => {
 })
 const typeNames = computed(() => new Map(types.value.map(item => [item.typeId, item.typeName])))
 const order = computed(() => sort.value || 'popularity,desc')
-
-function resolveTypeIdForOption(option) {
-  if (!option || option.key === 'popular') return ''
-  const matched = types.value.find(item =>
-    option.patterns.some(pattern => String(item.typeName || '').includes(pattern)),
-  )
-  if (matched) return matched.typeId
-  const byFallback = types.value.find(item => Number(item.typeId) === option.fallbackId)
-  return byFallback ? byFallback.typeId : (option.fallbackId ?? '')
-}
-
-function handleSortPresetChange(key) {
-  sortPreset.value = key
-  sort.value = 'popularity,desc'
-  if (key === 'popular') {
-    type.value = ''
-    return
-  }
-  const option = sortOptions.find(opt => opt.key === key)
-  type.value = resolveTypeIdForOption(option)
-}
-
-watch(type, nextType => {
-  if (!nextType) {
-    sortPreset.value = 'popular'
-    return
-  }
-  const matchedOption = sortOptions.find(opt => opt.key !== 'popular' && String(resolveTypeIdForOption(opt)) === String(nextType))
-  if (matchedOption) sortPreset.value = matchedOption.key
-})
 
 const ymd = date => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(date)
 
@@ -244,6 +234,9 @@ watch([selectedId, () => auth.member?.memberId], async ([id, memberId], _, onCle
     const data = await (memberId == null ? api('/attractions/' + id) : auth.request('/attractions/' + id))
     if (!active) return
     detail.value = data
+    if (data?.attractionId != null && typeof data.bookmarked === 'boolean') {
+      setBookmarkedId(data.attractionId, data.bookmarked)
+    }
     if (memberId != null && import.meta.env.MODE !== 'test') {
       auth.request(`/attractions/${id}/reward`).then(r => { if (active) rewardPreview.value = r }).catch(() => {})
     }
@@ -275,6 +268,72 @@ watch([selectedId, () => auth.member?.memberId], async ([id, memberId], _, onCle
   }
 }, { immediate: true })
 
+async function syncBookmarkedIds() {
+  if (!auth.member || import.meta.env.MODE === 'test') {
+    bookmarkedIds.value = new Set()
+    return
+  }
+  try {
+    const collected = new Set()
+    let p = 0
+    let res
+    do {
+      res = await auth.request(`/bookmarks?page=${p++}&size=100`)
+      for (const item of res?.content || []) {
+        if (item?.attractionId != null) collected.add(String(item.attractionId))
+      }
+    } while (res?.hasNext && p < 5)
+    bookmarkedIds.value = collected
+  } catch {
+    // Keep existing state on network error
+  }
+}
+
+function setBookmarkedId(attractionId, bookmarked) {
+  const id = String(attractionId || '')
+  if (!id) return
+  const next = new Set(bookmarkedIds.value)
+  if (bookmarked) next.add(id)
+  else next.delete(id)
+  bookmarkedIds.value = next
+}
+
+function isPlaceBookmarked(place) {
+  if (!place) return false
+  return bookmarkedIds.value.has(String(place.id ?? place.attractionId))
+}
+
+async function toggleRowBookmark(place) {
+  if (!place) return
+  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
+  const id = String(place.id ?? place.attractionId)
+  if (!id || togglingBookmarkIds.value.has(id)) return
+
+  const wasBookmarked = bookmarkedIds.value.has(id)
+  const nextBusy = new Set(togglingBookmarkIds.value)
+  nextBusy.add(id)
+  togglingBookmarkIds.value = nextBusy
+  setBookmarkedId(id, !wasBookmarked)
+  bookmarkError.value = ''
+
+  try {
+    await auth.request(`/attractions/${id}/bookmark`, { method: wasBookmarked ? 'DELETE' : 'POST' })
+    if (detail.value && String(detail.value.attractionId) === id) {
+      detail.value = { ...detail.value, bookmarked: !wasBookmarked }
+    }
+    if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
+      loadBookmarks(bookmarksPage.value)
+    }
+  } catch (error) {
+    setBookmarkedId(id, wasBookmarked)
+    bookmarkError.value = error.message || '북마크를 변경하지 못했어요.'
+  } finally {
+    const cleaned = new Set(togglingBookmarkIds.value)
+    cleaned.delete(id)
+    togglingBookmarkIds.value = cleaned
+  }
+}
+
 async function loadBookmarks(index = 0) {
   if (!auth.member) {
     bookmarksData.value = null
@@ -286,6 +345,9 @@ async function loadBookmarks(index = 0) {
     const res = await auth.request(`/bookmarks?page=${index}&size=10`)
     bookmarksData.value = res
     bookmarksPage.value = index
+    for (const item of res?.content || []) {
+      if (item?.attractionId != null) setBookmarkedId(item.attractionId, true)
+    }
   } catch (error) {
     bookmarksError.value = error.message || '북마크 목록을 불러오지 못했어요.'
   } finally {
@@ -294,12 +356,16 @@ async function loadBookmarks(index = 0) {
 }
 
 watch(() => auth.member?.memberId, memberId => {
-  if (memberId != null && (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value)) {
-    loadBookmarks(0)
-  } else if (memberId == null) {
+  if (memberId != null) {
+    syncBookmarkedIds()
+    if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
+      loadBookmarks(0)
+    }
+  } else {
     bookmarksData.value = null
+    bookmarkedIds.value = new Set()
   }
-})
+}, { immediate: true })
 
 async function openBookmarksPanel() {
   if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
@@ -316,6 +382,7 @@ async function removeBookmarkFromPanel(attractionId) {
   bookmarkBusy.value = true
   try {
     await auth.request(`/attractions/${attractionId}/bookmark`, { method: 'DELETE' })
+    setBookmarkedId(attractionId, false)
     if (detail.value && String(detail.value.attractionId) === String(attractionId)) {
       detail.value = { ...detail.value, bookmarked: false }
     }
@@ -335,6 +402,7 @@ async function toggleBookmark() {
   bookmarkError.value = ''
   try {
     await auth.request(`/attractions/${current.attractionId}/bookmark`, { method: current.bookmarked ? 'DELETE' : 'POST' })
+    setBookmarkedId(current.attractionId, !current.bookmarked)
     if (detail.value === current) detail.value = { ...current, bookmarked: !current.bookmarked }
     if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
       loadBookmarks(bookmarksPage.value)
@@ -347,6 +415,7 @@ async function toggleBookmark() {
 }
 
 function handleModalBookmarkChanged({ attractionId, bookmarked }) {
+  setBookmarkedId(attractionId, bookmarked)
   if (detail.value && String(detail.value.attractionId) === String(attractionId)) {
     detail.value = { ...detail.value, bookmarked }
   }
@@ -450,8 +519,7 @@ function reset() {
   keyword.value = ''
   region.value = ''
   type.value = ''
-  sort.value = 'popularity,desc'
-  sortPreset.value = 'popular'
+  sort.value = ''
   selectedId.value = ''
   expandedProvinceId.value = null
 }
@@ -550,12 +618,13 @@ function reset() {
       <label class="explore__sort-wrap">
         <span class="os-meta">정렬</span>
         <select
-          :value="sortPreset"
+          v-model="sortSelection"
           class="os-select explore__sort"
           aria-label="정렬"
-          @change="handleSortPresetChange($event.target.value)"
         >
-          <option v-for="opt in sortOptions" :key="opt.key" :value="opt.key">
+          <option value="">인기순</option>
+          <option value="name,asc">이름순</option>
+          <option v-for="opt in sortTypeOptions" :key="opt.value" :value="opt.value">
             {{ opt.label }}
           </option>
         </select>
@@ -722,6 +791,13 @@ function reset() {
                 <th scope="col">이름</th>
                 <th scope="col" class="explore__col-type">유형</th>
                 <th scope="col" class="explore__col-addr">주소</th>
+                <th scope="col" class="explore__col-bm" aria-label="북마크">
+                  <span class="explore__bm-col-head" title="북마크">
+                    <svg viewBox="0 0 24 24" class="explore__star-svg" aria-hidden="true">
+                      <path d="M12 3.2l2.75 5.57 6.15.9-4.45 4.34 1.05 6.12L12 17.24l-5.5 2.89 1.05-6.12-4.45-4.34 6.15-.9L12 3.2z" />
+                    </svg>
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -753,6 +829,22 @@ function reset() {
                   <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
                 </td>
                 <td class="explore__col-addr os-muted">{{ place.address || '—' }}</td>
+                <td class="explore__col-bm" @click.stop>
+                  <button
+                    type="button"
+                    class="explore__row-star"
+                    :class="{ 'is-bookmarked': isPlaceBookmarked(place) }"
+                    :disabled="togglingBookmarkIds.has(place.id)"
+                    :aria-pressed="isPlaceBookmarked(place)"
+                    :aria-label="`${place.name} ${isPlaceBookmarked(place) ? '북마크 해제' : '북마크 추가'}`"
+                    :title="isPlaceBookmarked(place) ? '북마크 해제' : '북마크 추가'"
+                    @click.stop="toggleRowBookmark(place)"
+                  >
+                    <svg viewBox="0 0 24 24" class="explore__star-svg" aria-hidden="true">
+                      <path d="M12 3.2l2.75 5.57 6.15.9-4.45 4.34 1.05 6.12L12 17.24l-5.5 2.89 1.05-6.12-4.45-4.34 6.15-.9L12 3.2z" />
+                    </svg>
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -760,15 +852,32 @@ function reset() {
         <!-- View 2: Large Icons Grid -->
         <div v-else-if="viewMode === 'icons'" class="explore__scroll explore__grid-wrap">
           <div class="explore__grid">
-            <button
+            <div
               v-for="place in results"
               :key="place.id"
-              type="button"
               class="explore__tile"
               :class="{ 'is-selected': selectedId === place.id }"
+              role="button"
+              tabindex="0"
               :aria-pressed="selectedId === place.id"
               @click="selectPlace(place)"
+              @keydown.enter.prevent="selectPlace(place)"
+              @keydown.space.prevent="selectPlace(place)"
             >
+              <button
+                type="button"
+                class="explore__row-star explore__tile-star"
+                :class="{ 'is-bookmarked': isPlaceBookmarked(place) }"
+                :disabled="togglingBookmarkIds.has(place.id)"
+                :aria-pressed="isPlaceBookmarked(place)"
+                :aria-label="`${place.name} ${isPlaceBookmarked(place) ? '북마크 해제' : '북마크 추가'}`"
+                :title="isPlaceBookmarked(place) ? '북마크 해제' : '북마크 추가'"
+                @click.stop="toggleRowBookmark(place)"
+              >
+                <svg viewBox="0 0 24 24" class="explore__star-svg" aria-hidden="true">
+                  <path d="M12 3.2l2.75 5.57 6.15.9-4.45 4.34 1.05 6.12L12 17.24l-5.5 2.89 1.05-6.12-4.45-4.34 6.15-.9L12 3.2z" />
+                </svg>
+              </button>
               <span class="explore__tile-media">
                 <img v-if="place.thumbnailUrl" :src="place.thumbnailUrl" alt="" loading="lazy">
                 <span v-else class="explore__tile-fallback" aria-hidden="true">
@@ -780,7 +889,7 @@ function reset() {
                 <strong class="explore__tile-name">{{ place.name }}</strong>
                 <small class="explore__tile-addr">{{ place.address || '주소 정보 없음' }}</small>
               </span>
-            </button>
+            </div>
           </div>
         </div>
 
@@ -2014,6 +2123,86 @@ button.explore__crumb:hover {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Per-place Bookmark Star Column & Tile Overlay */
+.explore__col-bm {
+  width: 48px;
+  text-align: center !important;
+  padding-inline: 6px !important;
+}
+
+.explore__bm-col-head {
+  display: inline-grid;
+  place-items: center;
+  color: #64748b;
+}
+
+.explore__bm-col-head .explore__star-svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+}
+
+.explore__row-star {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #94a3b8;
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.explore__row-star:hover:not(:disabled) {
+  color: #92b816;
+  background: transparent;
+  border: 0;
+  transform: scale(1.14);
+}
+
+.explore__row-star.is-bookmarked {
+  color: var(--os-lime, #e9ff6e);
+}
+
+.explore__row-star .explore__star-svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linejoin: round;
+  transition: fill 160ms ease, stroke 160ms ease, filter 160ms ease;
+}
+
+.explore__row-star.is-bookmarked .explore__star-svg {
+  fill: var(--os-lime, #e9ff6e);
+  stroke: #8eb314;
+  filter: drop-shadow(0 0 2px rgba(206, 242, 46, 0.28));
+}
+
+.explore__tile {
+  position: relative;
+  cursor: pointer;
+}
+
+.explore__tile-star {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.explore__tile-star .explore__star-svg {
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.45));
 }
 
 /* Responsive: tablet & mobile */

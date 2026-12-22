@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import { api } from '../api'
-import { analyze, initConditions, normalizeAnswers, questions, regions } from './data'
+import { analyze, initConditions, normalizeAnswers, plusDays, questions, regions } from './data'
 import { copy, durationLabel } from './itinerary'
 import { readLocal, savedTrips, writeLocal } from './storage'
 import ChoiceArt from './ChoiceArt.vue'
@@ -365,14 +365,36 @@ async function generate(regenerate = false) {
     if (!preferences.length) {
       preferences.push(...(plannerReply.value?.savedPreferences || []).map(item => item.value).filter(Boolean))
     }
-    const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body: {
-      conversationId: id, regionId: conditionRegion.value?.label === current.region ? conditionRegion.value.id : region.regionId,
-      startDate: current.start, endDate: current.end,
-      travelerCount: current.people, budget: current.budget,
+    const ktxEnabled = Boolean(current.ktx?.enabled)
+    const ktxPayload = ktxEnabled
+      ? {
+          origin: current.ktx.origin || 'SEOUL',
+          destination: current.ktx.destination || 'BUSAN',
+          date: current.ktx.date || current.start,
+          time: current.ktx.time || '11:00',
+          mode: current.ktx.mode || 'ARRIVE_BY',
+        }
+      : null
+    const effectiveStartDate = ktxEnabled
+      ? (current.ktx.recommendedArrivalDate || ktxPayload.date || current.start)
+      : current.start
+    const effectiveEndDate = current.end && current.end >= effectiveStartDate
+      ? current.end
+      : plusDays(effectiveStartDate, Math.max(0, (current.days || 1) - 1))
+
+    const body = {
+      conversationId: id,
+      regionId: conditionRegion.value?.label === current.region ? conditionRegion.value.id : region.regionId,
+      startDate: effectiveStartDate,
+      endDate: effectiveEndDate,
+      travelerCount: current.people,
+      budget: current.budget,
       transportType: transportCodes[current.transport] || null,
       preferences: preferences.length ? preferences.slice(0, 20) : null,
       message: current.notes?.trim() || null,
-    } })
+      ...(ktxPayload ? { ktx: ktxPayload } : {}),
+    }
+    const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body })
     if (attempt !== generation) return
     proposal.value = result
     previousProposal.value = null
@@ -383,7 +405,13 @@ async function generate(regenerate = false) {
   } catch (error) {
     if (attempt !== generation) return
     go(regenerate ? 'result' : 'conditions')
-    notice.value = error.message || 'AI 여행 일정을 생성하지 못했어요.'
+    if (error?.code === 'KTX_NO_MATCHING_TRAIN') {
+      notice.value = '선택한 날짜와 시간에 맞는 KTX 열차가 없어요. KTX 출발일과 기준 시각을 다시 선택해 주세요.'
+    } else if (error?.code === 'KTX_DESTINATION_MISMATCH') {
+      notice.value = 'KTX 도착역과 선택한 여행 지역이 일치하지 않아요. 도착역과 여행 지역을 맞춰 주세요.'
+    } else {
+      notice.value = error.message || 'AI 여행 일정을 생성하지 못했어요.'
+    }
   }
 }
 function persistLatest() {

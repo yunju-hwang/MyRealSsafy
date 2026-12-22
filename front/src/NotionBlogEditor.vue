@@ -1,6 +1,13 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import OsIcon from './os/OsIcon.vue'
+import { useAuth } from './stores/auth'
+
+const auth = useAuth()
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif'])
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|gif)$/i
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -38,6 +45,15 @@ function isWebUrl(value) {
   }
 }
 
+function isSafeImageUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw || raw.length > 500 || /[\s<>"'`]/.test(raw)) return false
+  if (raw.startsWith('/')) {
+    return !raw.startsWith('//') && !raw.includes('..')
+  }
+  return isWebUrl(raw)
+}
+
 function parseToBlocks(content, imagesText) {
   const lines = String(content || '').split('\n')
   const parsed = []
@@ -47,8 +63,8 @@ function parseToBlocks(content, imagesText) {
     const line = rawLine.trimEnd()
     if (!line.trim()) continue
 
-    const imgMatch = line.match(/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)\s*$/)
-    if (imgMatch) {
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (imgMatch && isSafeImageUrl(imgMatch[2])) {
       inlineUrls.add(imgMatch[2])
       parsed.push(makeBlock('image', '', { caption: imgMatch[1], url: imgMatch[2] }))
       continue
@@ -80,7 +96,7 @@ function parseToBlocks(content, imagesText) {
   const extraUrls = String(imagesText || '')
     .split('\n')
     .map(u => u.trim())
-    .filter(u => isWebUrl(u) && !inlineUrls.has(u))
+    .filter(u => isSafeImageUrl(u) && !inlineUrls.has(u))
   for (const url of extraUrls) {
     parsed.push(makeBlock('image', '', { url }))
   }
@@ -91,8 +107,46 @@ function parseToBlocks(content, imagesText) {
 const blocks = ref(parseToBlocks(props.modelValue, props.imagesValue))
 const activeBlockId = ref(blocks.value[0]?.id || '')
 const slashMenuBlockId = ref('')
+const uploading = ref(false)
+const uploadError = ref('')
+const quickFileInput = ref(null)
+const pendingUploadBlockId = ref('')
+const blocksPaneRef = ref(null)
+const bodyHeight = ref(280)
+const isResizingBody = ref(false)
+let resizeStartY = 0
+let resizeOriginHeight = 280
 const blockInputs = new Map()
 let internalSync = false
+
+function onResizePointerMove(event) {
+  if (!isResizingBody.value) return
+  const next = resizeOriginHeight + (event.clientY - resizeStartY)
+  bodyHeight.value = Math.round(Math.max(150, Math.min(920, next)))
+}
+
+function stopBodyResize() {
+  if (!isResizingBody.value) return
+  isResizingBody.value = false
+  window.removeEventListener('pointermove', onResizePointerMove)
+  window.removeEventListener('pointerup', stopBodyResize)
+  window.removeEventListener('pointercancel', stopBodyResize)
+}
+
+function startBodyResize(event) {
+  if (props.disabled) return
+  event.preventDefault()
+  isResizingBody.value = true
+  resizeStartY = event.clientY
+  resizeOriginHeight = blocksPaneRef.value?.getBoundingClientRect().height || bodyHeight.value
+  window.addEventListener('pointermove', onResizePointerMove)
+  window.addEventListener('pointerup', stopBodyResize)
+  window.addEventListener('pointercancel', stopBodyResize)
+}
+
+function resetBodyHeight() {
+  bodyHeight.value = 280
+}
 
 function setInputRef(id, el) {
   if (el) blockInputs.set(id, el)
@@ -117,8 +171,8 @@ function serializeBlocks(list) {
       if (blk.text.trim()) contentLines.push(`- ${blk.text.trim()}`)
     } else if (blk.type === 'image') {
       const url = String(blk.url || '').trim()
-      if (url) {
-        const cap = String(blk.caption || '').replace(/[\[\]]/g, '').trim()
+      if (url && isSafeImageUrl(url)) {
+        const cap = String(blk.caption || '').replace(/[\[\]]/g, '').trim() || '사진 설명'
         contentLines.push(`![${cap}](${url})`)
         if (isWebUrl(url) && !seen.has(url) && imageUrls.length < 10) {
           seen.add(url)
@@ -133,6 +187,76 @@ function serializeBlocks(list) {
   return {
     content: contentLines.join('\n\n'),
     images: imageUrls.join('\n'),
+  }
+}
+
+function triggerFileUpload(targetBlockId = '') {
+  if (props.disabled || uploading.value) return
+  uploadError.value = ''
+  pendingUploadBlockId.value = targetBlockId
+  quickFileInput.value?.click()
+}
+
+function validateImageFile(file) {
+  if (!file) return '업로드할 사진 파일을 선택해 주세요.'
+  const typeOk = file.type ? ALLOWED_IMAGE_TYPES.has(file.type) : ALLOWED_IMAGE_EXT.test(file.name || '')
+  if (!typeOk) return 'JPEG, PNG, GIF 형식의 이미지 파일만 업로드할 수 있어요.'
+  if (file.size > MAX_IMAGE_BYTES) return '이미지 파일 크기는 최대 5MB까지 업로드할 수 있어요.'
+  return ''
+}
+
+async function handleImageFileSelected(event) {
+  const input = event.target
+  const file = input?.files?.[0]
+  if (input) input.value = ''
+  if (!file) return
+
+  const validationError = validateImageFile(file)
+  if (validationError) {
+    uploadError.value = validationError
+    return
+  }
+
+  uploading.value = true
+  uploadError.value = ''
+  try {
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('visibility', 'PUBLIC')
+    const data = await auth.request('/media/images', { method: 'POST', body: formData })
+    const uploadedUrl = String(data?.url || '').trim()
+    if (!isSafeImageUrl(uploadedUrl)) {
+      throw new Error('올바르지 않은 이미지 주소가 반환되었습니다.')
+    }
+
+    const defaultCaption = String(file.name || '').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '').trim() || '사진 설명'
+    const target = pendingUploadBlockId.value
+      ? blocks.value.find(b => b.id === pendingUploadBlockId.value)
+      : null
+
+    if (target) {
+      target.type = 'image'
+      target.url = uploadedUrl
+      if (!target.caption.trim()) target.caption = defaultCaption
+      focusBlock(target.id)
+    } else {
+      const idx = blocks.value.findIndex(b => b.id === activeBlockId.value)
+      const targetIdx = idx >= 0 ? idx : blocks.value.length - 1
+      const current = blocks.value[targetIdx]
+      if (current && current.type === 'paragraph' && !current.text.trim()) {
+        current.type = 'image'
+        current.url = uploadedUrl
+        current.caption = defaultCaption
+        focusBlock(current.id)
+      } else {
+        insertBlockAfter(targetIdx, 'image', { url: uploadedUrl, caption: defaultCaption })
+      }
+    }
+  } catch (cause) {
+    uploadError.value = cause.message || '사진 업로드에 실패했어요.'
+  } finally {
+    uploading.value = false
+    pendingUploadBlockId.value = ''
   }
 }
 
@@ -273,7 +397,10 @@ function onDocClick(event) {
 }
 
 onMounted(() => document.addEventListener('click', onDocClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+  stopBodyResize()
+})
 </script>
 
 <template>
@@ -282,18 +409,41 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
     <div class="nb-toolbar" role="toolbar" aria-label="블록 추가 도구">
       <span class="os-kicker nb-toolbar__label">BLOCKS</span>
       <button
+        type="button"
+        class="os-btn os-btn--lime os-btn--sm nb-tool-btn"
+        :disabled="disabled || uploading"
+        title="JPEG·PNG·GIF 최대 5MB 사진 업로드"
+        @click="triggerFileUpload()"
+      >
+        <OsIcon name="plus" :size="12" />
+        <span>{{ uploading ? '업로드 중…' : '사진 파일 업로드' }}</span>
+      </button>
+      <button
         v-for="item in blockMenuItems"
         :key="item.type"
         type="button"
         class="os-btn os-btn--sm nb-tool-btn"
-        :disabled="disabled"
+        :disabled="disabled || uploading"
         :title="item.hint"
         @click="appendBlock(item.type)"
       >
         <OsIcon :name="item.icon" :size="12" />
         <span>{{ item.label }}</span>
       </button>
+      <input
+        ref="quickFileInput"
+        type="file"
+        class="sr-only"
+        accept="image/jpeg,image/png,image/gif,.jpg,.jpeg,.png,.gif"
+        aria-label="게시글 사진 파일 선택"
+        @change="handleImageFileSelected"
+      >
     </div>
+
+    <p v-if="uploadError" class="os-alert" role="alert">
+      <OsIcon name="info" :size="14" />
+      <span>{{ uploadError }}</span>
+    </p>
 
     <!-- Clean Notion Page Canvas -->
     <div class="nb-page os-well">
@@ -314,8 +464,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         Enter로 새 블록을 만들고, 빈 줄에 <code>/</code>를 입력하거나 위 버튼으로 소제목·사진·팁 박스를 자유롭게 배치해 보세요.
       </p>
 
-      <!-- Interactive Blocks List -->
-      <div class="nb-blocks">
+      <!-- Interactive Blocks List (Vertically Resizable) -->
+      <div
+        ref="blocksPaneRef"
+        class="nb-blocks"
+        :style="{ height: bodyHeight + 'px' }"
+      >
         <div
           v-for="(blk, index) in blocks"
           :key="blk.id"
@@ -407,32 +561,44 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 
             <!-- Image Block -->
             <div v-else-if="blk.type === 'image'" class="nb-image-box">
+              <div class="nb-image-upload-row">
+                <button
+                  type="button"
+                  class="os-btn os-btn--sm os-btn--lime"
+                  :disabled="disabled || uploading"
+                  @click="triggerFileUpload(blk.id)"
+                >
+                  <OsIcon name="plus" :size="12" />
+                  <span>{{ uploading && pendingUploadBlockId === blk.id ? '사진 업로드 중…' : '파일 선택 업로드' }}</span>
+                </button>
+                <span class="os-meta nb-image-limit">JPEG · PNG · GIF · 최대 5MB</span>
+              </div>
               <div class="nb-image-inputs">
                 <input
                   :ref="el => setInputRef(blk.id, el)"
                   v-model="blk.url"
-                  type="url"
+                  type="text"
                   maxlength="500"
                   class="os-input nb-image-url"
-                  :readonly="disabled"
-                  placeholder="사진 이미지 주소 붙여넣기 (https://...)"
+                  :readonly="disabled || uploading"
+                  placeholder="사진 업로드 또는 이미지 주소 입력 (https://...)"
                 >
                 <input
                   v-model="blk.caption"
                   type="text"
                   maxlength="120"
                   class="os-input nb-image-caption"
-                  :readonly="disabled"
-                  placeholder="사진 설명 / 캡션 (선택)"
+                  :readonly="disabled || uploading"
+                  placeholder="사진 설명 (예: 해운대 노을)"
                 >
               </div>
-              <figure v-if="isWebUrl(blk.url)" class="nb-image-preview">
-                <img :src="blk.url.trim()" :alt="blk.caption || '첨부 사진 미리보기'" loading="lazy">
+              <figure v-if="isSafeImageUrl(blk.url)" class="nb-image-preview">
+                <img :src="blk.url.trim()" :alt="blk.caption || '사진 설명'" loading="lazy">
                 <figcaption v-if="blk.caption">{{ blk.caption }}</figcaption>
               </figure>
               <div v-else class="nb-image-empty">
                 <OsIcon name="explorer" :size="24" />
-                <span>이미지 URL(https://...)을 입력하면 블로그처럼 사진이 바로 미리보기 됩니다.</span>
+                <span>사진 파일을 선택해 업로드하거나 안전한 이미지 주소를 입력하면 바로 미리보기 됩니다.</span>
               </div>
             </div>
 
@@ -477,8 +643,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('paragraph')">
           + 문단 추가
         </button>
-        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('image')">
-          + 사진 추가
+        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled || uploading" @click="triggerFileUpload()">
+          + 사진 파일 올리기
         </button>
         <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('heading')">
           + 소제목
@@ -486,6 +652,20 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('callout')">
           + 여행 팁
         </button>
+      </div>
+
+      <!-- Vertical Drag Resize Handle -->
+      <div
+        class="nb-resize-handle"
+        :class="{ 'is-resizing': isResizingBody }"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="본문 입력 영역 높이 조절 (위아래로 드래그)"
+        title="위아래로 끌어당겨 본문 높이를 조절하세요 (더블클릭 시 기본 크기)"
+        @pointerdown="startBodyResize"
+        @dblclick="resetBodyHeight"
+      >
+        <span class="nb-resize-grip" aria-hidden="true" />
       </div>
     </div>
   </div>
@@ -562,8 +742,46 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 }
 
 .nb-blocks {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+  min-height: 150px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.nb-resize-handle {
+  display: grid;
+  place-items: center;
+  height: 18px;
+  margin: 2px -20px -14px;
+  border-top: 1px solid var(--os-line-soft);
+  border-radius: 0 0 var(--os-radius) var(--os-radius);
+  background: linear-gradient(180deg, #fafdff 0%, #eef6ff 100%);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background var(--os-fast), border-color var(--os-fast);
+}
+
+.nb-resize-handle:hover,
+.nb-resize-handle.is-resizing {
+  background: linear-gradient(180deg, #eef7ff 0%, #dceeff 100%);
+  border-top-color: var(--os-blue-400);
+}
+
+.nb-resize-grip {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--os-sky-300);
+  transition: background var(--os-fast), width var(--os-fast);
+}
+
+.nb-resize-handle:hover .nb-resize-grip,
+.nb-resize-handle.is-resizing .nb-resize-grip {
+  width: 60px;
+  background: var(--os-blue-500);
 }
 
 .nb-block {
@@ -727,6 +945,18 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   border: 1px dashed var(--os-line-strong);
   border-radius: 8px;
   background: var(--os-sky-25);
+}
+
+.nb-image-upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nb-image-limit {
+  font-size: 11px;
 }
 
 .nb-image-inputs {

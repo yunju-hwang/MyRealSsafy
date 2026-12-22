@@ -23,11 +23,22 @@ export const regions=['서울','부산','대구','인천','광주','대전','울
 export const mapPositions=[[100,55],[170,192],[141,147],[73,60],[81,172],[104,120],[176,163],[92,101],[105,76],[151,43],[131,97],[70,119],[91,148],[70,198],[161,119],[131,177],[83,226]]
 export const requests=['여유로운 일정','맛집 위주','이동 최소화','비 오는 날 대비','유명 관광지 필수','숨은 명소 탐방','랜드마크 수집','숙소 주변 중심','사진 명소 중심','야간 관광','반려동물 동반','아이와 함께하기']
 export type Answers=Record<number,string[]>
-export type Conditions={region:string,days:number,start:string,end:string,startTime:string,endTime:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string}
+export type KtxStation = 'SEOUL' | 'BUSAN'
+export type KtxMode = 'ARRIVE_BY' | 'DEPART_AFTER'
+export type KtxOptions = {
+  enabled: boolean
+  origin: KtxStation
+  destination: KtxStation
+  date: string
+  time: string
+  mode: KtxMode
+  recommendedArrivalDate: string
+}
+export type Conditions={region:string,days:number,start:string,end:string,startTime:string,endTime:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string,ktx?:KtxOptions}
 export type Stop={id:string,name:string,description:string,kind:string,minutes:number,cost:number,x:number,y:number,realIndex?:number}
 export type Day={stops:Stop[],rain:boolean}
 export type PlannerTrip={title:string,stops:string[],days:number,itinerary:Day[],conditions:Conditions}
-export const initConditions=(answers:Answers):Conditions=>({region:'',days:1,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'직접 선택',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:''})
+export const initConditions=(answers:Answers):Conditions=>({region:'',days:1,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'직접 선택',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:'',ktx:{enabled:false,origin:'SEOUL',destination:'BUSAN',date:'',time:'11:00',mode:'ARRIVE_BY',recommendedArrivalDate:''}})
 export function analyze(answers:Answers){
  const a=normalizeAnswers(answers)
  const have=(q:number,...values:string[])=>values.filter(v=>a[q]?.includes(v)).length
