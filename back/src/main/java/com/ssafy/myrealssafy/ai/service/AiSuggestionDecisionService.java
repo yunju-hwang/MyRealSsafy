@@ -67,7 +67,8 @@ public class AiSuggestionDecisionService {
             }
             for (var item : proposedDay.items()) {
                 version = plans.addItem(memberId, created.planId(), day.dayId(),
-                        new PlanItemCreateRequest(item.attractionId(), item.visitOrder(), null, null, null, null,
+                        new PlanItemCreateRequest(item.attractionId(), item.visitOrder(), null, null, null,
+                                item.estimatedCost() == null ? null : java.math.BigDecimal.valueOf(item.estimatedCost()),
                                 null, version)).version();
             }
         }

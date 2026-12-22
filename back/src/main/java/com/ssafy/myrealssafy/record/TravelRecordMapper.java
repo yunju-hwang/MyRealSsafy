@@ -1,5 +1,6 @@
 package com.ssafy.myrealssafy.record;
 
+import com.ssafy.myrealssafy.record.TravelRecordService.ContentFormat;
 import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Delete;
@@ -14,7 +15,7 @@ import org.apache.ibatis.annotations.Update;
 interface TravelRecordMapper {
     String COLUMNS = """
             SELECT r.record_id, r.visit_id, r.member_id, v.attraction_id, a.title AS attraction_name,
-                   r.title, r.content, r.is_public, r.created_at, r.updated_at
+                   r.title, r.content, r.content_format, r.is_public, r.created_at, r.updated_at
             FROM travel_records r LEFT JOIN visit_records v ON v.visit_id = r.visit_id
             LEFT JOIN attractions a ON a.attraction_id = v.attraction_id
             JOIN members m ON m.member_id = r.member_id
@@ -37,16 +38,16 @@ interface TravelRecordMapper {
     boolean existsForVisit(long visitId);
 
     @Insert("""
-            INSERT INTO travel_records (visit_id, member_id, title, content, is_public)
-            SELECT visit_id, member_id, #{title}, #{content}, #{publicRecord}
+            INSERT INTO travel_records (visit_id, member_id, title, content, is_public, content_format)
+            SELECT visit_id, member_id, #{title}, #{content}, #{publicRecord}, #{contentFormat}
             FROM visit_records WHERE visit_id = #{visitId}
             """)
     int insert(@Param("visitId") long visitId, @Param("title") String title, @Param("content") String content,
-               @Param("publicRecord") boolean publicRecord);
+               @Param("publicRecord") boolean publicRecord, @Param("contentFormat") ContentFormat contentFormat);
 
     @Insert("""
-            INSERT INTO travel_records (member_id, title, content, is_public)
-            VALUES (#{memberId}, #{title}, #{content}, #{publicRecord})
+            INSERT INTO travel_records (member_id, title, content, is_public, content_format)
+            VALUES (#{memberId}, #{title}, #{content}, #{publicRecord}, #{contentFormat})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "recordId", keyColumn = "record_id")
     int insertFree(FreeInsert row);
@@ -85,13 +86,14 @@ interface TravelRecordMapper {
             <set>
               <if test="title != null">title = #{title},</if>
               <if test="content != null">content = #{content},</if>
+              <if test="contentFormat != null">content_format = #{contentFormat},</if>
               <if test="publicRecord != null">is_public = #{publicRecord},</if>
             </set>
             WHERE record_id = #{recordId} AND deleted_at IS NULL
             </script>
             """)
     void update(@Param("recordId") long recordId, @Param("title") String title, @Param("content") String content,
-                @Param("publicRecord") Boolean publicRecord);
+                @Param("publicRecord") Boolean publicRecord, @Param("contentFormat") ContentFormat contentFormat);
 
     @Update("UPDATE travel_records SET deleted_at = CURRENT_TIMESTAMP WHERE record_id = #{recordId}")
     void softDelete(long recordId);
@@ -113,7 +115,7 @@ interface TravelRecordMapper {
     void deletePhotos(long recordId);
 
     record Row(long recordId, Long visitId, long memberId, Long attractionId, String attractionName, String title,
-               String content, boolean isPublic, Instant createdAt, Instant updatedAt) {}
+               String content, ContentFormat contentFormat, boolean isPublic, Instant createdAt, Instant updatedAt) {}
     record Photo(long photoId, String imageUrl, int displayOrder) {}
 
     class FreeInsert {
@@ -122,12 +124,14 @@ interface TravelRecordMapper {
         public final String title;
         public final String content;
         public final boolean publicRecord;
+        public final ContentFormat contentFormat;
 
-        FreeInsert(long memberId, String title, String content, boolean publicRecord) {
+        FreeInsert(long memberId, String title, String content, boolean publicRecord, ContentFormat contentFormat) {
             this.memberId = memberId;
             this.title = title;
             this.content = content;
             this.publicRecord = publicRecord;
+            this.contentFormat = contentFormat;
         }
     }
 

@@ -43,4 +43,24 @@
 - 로그인 후 `POST /records`에 `title`, `content`, 선택값 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`), 선택값 `visitId`를 보내 주세요. 방문과 연결하지 않으면 `visitId`를 생략합니다. 응답은 `201`이고 자유 일기의 `visitId`, `attractionId`, `attractionName`은 `null`입니다.
 - 서버에 저장한 자유 일기는 `GET /records`, `GET /records/{recordId}`, `PATCH /records/{recordId}`, `DELETE /records/{recordId}`를 공통으로 사용합니다. 기존 `POST /visits/{visitId}/records`도 사용할 수 있습니다.
 
-새 로컬 DB에는 `back/database/migrations`의 `008`부터 `011`까지 순서대로 적용해 주세요.
+## 카카오·네이버 로그인
+
+- `GET /auth/social/{provider}/authorize?termsAgreed=true`를 `credentials: 'include'`로 호출한 뒤 `data.authorizationUrl`로 브라우저를 이동시켜 주세요. 성공 콜백은 백엔드가 처리하고 `/login?social=success`로 돌려보냅니다. 기존 세션 복구 흐름을 사용해 주세요.
+- 로컬 OAuth 콜백은 카카오 `http://localhost:8081/api/v1/auth/social/KAKAO/callback`, 네이버 `http://localhost:8081/api/v1/auth/social/NAVER/callback`입니다. 브라우저 로그인 시작에도 `localhost`를 일관되게 쓰고, 개발자센터의 콜백과 백엔드 `.env`의 URL을 문자 단위로 맞춰 주세요.
+- 8081의 현재 설정으로 실제 인가 화면을 열면 카카오 `KOE004`(카카오 로그인 활성화 필요), 네이버 `207`(TRIPBIT 서비스 설정 오류)가 반환됩니다. 앱 관리자가 카카오 로그인을 활성화하고 인가 URI를 해당 REST API 키에 등록해야 합니다. 네이버는 애플리케이션의 웹 서비스 URL·Callback URL과 개발 상태의 테스트 계정 권한을 확인해 주세요. 코드에서는 잘못된 로컬 설정을 `SOCIAL_PROVIDER_NOT_CONFIGURED`로 표시합니다.
+
+## AI 여행 플래너 예산·취향
+
+- `POST /ai/plan-suggestions`에 전체 여행 `budget`(원), `travelerCount`, `transportType`, `preferences`(선택한 취향이나 저장 취향)를 보내 주세요. 기존 `regionId`, 날짜, `conversationId` 흐름은 동일합니다.
+- `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
+- `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
+
+## 로컬 사진 업로드와 Markdown 일기
+
+- 로그인 후 `POST /media/images`에 `multipart/form-data`의 `file`(JPEG, PNG, GIF, 최대 5MB)과 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`)를 보내 주세요. 기존 JSON 요청 헬퍼가 본문을 직렬화한다면 파일 업로드는 `FormData`를 직접 전달하고 `Content-Type`은 브라우저가 설정하게 두세요.
+- `201` 응답의 `data.url`이 파일 주소입니다. 공개 커뮤니티 글·공개 일기는 `PUBLIC`을 선택하고 사진 주소를 Markdown 이미지(`![설명](주소)`)로 삽입하거나, 일기 사진 목록에 붙일 때는 기존 `POST /records/{recordId}/photos`의 `imageUrl`로 전달해 주세요. 기존 파일 주소가 `/api/v1`로 시작하므로 API 주소에 `/api/v1`을 중복해서 붙이지 마세요.
+- 비공개 일기는 `PRIVATE`을 사용해 주세요. 비공개 이미지는 Bearer 토큰을 붙여 `fetch`한 뒤 Blob URL로 표시하고, 화면을 닫을 때 `URL.revokeObjectURL`로 정리하세요. 일기의 공개 여부를 바꿔도 기존 파일 권한은 그대로 유지되므로, 공개 전환 시 공개로 업로드한 이미지로 교체해야 합니다.
+- 일기를 저장·수정할 때 `content`에 Markdown 원문, `contentFormat: "MARKDOWN"`을 보내 주세요. `PLAIN_TEXT`는 줄바꿈을 유지한 텍스트로 표시하고, `MARKDOWN`만 제목·리스트·인용·체크리스트·이미지를 렌더링해 주세요. 렌더러의 원시 HTML은 끄고 링크·이미지 주소는 검증해 주세요. 게시글 이미지 표시에는 기존 게시글 본문의 Markdown 이미지 문법을 사용할 수 있습니다.
+- 사진 파일은 백엔드 실행 디렉터리의 `.data/media`에 저장됩니다. 배포 환경에서는 `MEDIA_STORAGE_DIRECTORY`를 영구 저장 위치로 지정해야 합니다.
+
+새 로컬 DB에는 `back/database/migrations`의 `008`부터 `012`까지 순서대로 적용해 주세요.

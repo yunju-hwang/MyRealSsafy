@@ -3,6 +3,7 @@ package com.ssafy.myrealssafy.record;
 import com.ssafy.myrealssafy.auth.service.LoginTokenService.AccessSession;
 import com.ssafy.myrealssafy.global.api.ApiResponse;
 import com.ssafy.myrealssafy.record.TravelRecordService.Visibility;
+import com.ssafy.myrealssafy.record.TravelRecordService.ContentFormat;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -48,7 +49,7 @@ class TravelRecordController {
     ApiResponse<TravelRecordService.Detail> create(@AuthenticationPrincipal AccessSession session,
             @PathVariable("visitId") @Positive long visitId, @Valid @RequestBody Create request) {
         return ApiResponse.success("여행 일기 작성 완료",
-                records.create(session.memberId(), visitId, request.title(), request.content(), request.visibility()));
+                records.create(session.memberId(), visitId, request.title(), request.content(), request.visibility(), request.contentFormat()));
     }
 
     @PostMapping("/records")
@@ -56,7 +57,7 @@ class TravelRecordController {
     ApiResponse<TravelRecordService.Detail> create(@AuthenticationPrincipal AccessSession session,
             @Valid @RequestBody Create request) {
         return ApiResponse.success("여행 일기 작성 완료",
-                records.create(session.memberId(), request.visitId(), request.title(), request.content(), request.visibility()));
+                records.create(session.memberId(), request.visitId(), request.title(), request.content(), request.visibility(), request.contentFormat()));
     }
 
     @GetMapping("/records")
@@ -77,7 +78,7 @@ class TravelRecordController {
     ApiResponse<TravelRecordService.Detail> update(@AuthenticationPrincipal AccessSession session,
             @PathVariable("recordId") @Positive long recordId, @Valid @RequestBody Patch request) {
         return ApiResponse.success("여행 일기 수정 완료",
-                records.update(session.memberId(), recordId, request.title(), request.content(), request.visibility()));
+                records.update(session.memberId(), recordId, request.title(), request.content(), request.visibility(), request.contentFormat()));
     }
 
     @DeleteMapping("/records/{recordId}")
@@ -102,7 +103,7 @@ class TravelRecordController {
     }
 
     record Create(@NotBlank @Size(max = 150) String title, @NotBlank @Size(max = 10000) String content,
-                  Visibility visibility, @Positive Long visitId) {}
-    record Patch(@Size(max = 150) String title, @Size(max = 10000) String content, Visibility visibility) {}
+                  Visibility visibility, @Positive Long visitId, ContentFormat contentFormat) {}
+    record Patch(@Size(max = 150) String title, @Size(max = 10000) String content, Visibility visibility, ContentFormat contentFormat) {}
     record PhotoRequest(@NotBlank @Size(max = 500) String imageUrl, @PositiveOrZero Integer displayOrder) {}
 }
