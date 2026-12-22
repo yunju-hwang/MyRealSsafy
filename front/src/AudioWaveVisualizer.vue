@@ -50,16 +50,16 @@ function drawFrame(now) {
 
   const isAurora = mode.value === 'aurora'
 
-  // Deep calm cosmic midnight backdrop
+  // Sleek smoked silver-obsidian DAP OLED display backdrop
   const bg = ctx.createLinearGradient(0, 0, w, h)
   if (isAurora) {
-    bg.addColorStop(0, '#05081d')
-    bg.addColorStop(0.5, '#0a1236')
-    bg.addColorStop(1, '#05081d')
+    bg.addColorStop(0, '#141820')
+    bg.addColorStop(0.5, '#1e2532')
+    bg.addColorStop(1, '#141820')
   } else {
-    bg.addColorStop(0, '#0b081f')
-    bg.addColorStop(0.5, '#150f34')
-    bg.addColorStop(1, '#090b24')
+    bg.addColorStop(0, '#181922')
+    bg.addColorStop(0.5, '#252635')
+    bg.addColorStop(1, '#171921')
   }
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, w, h)
@@ -328,14 +328,13 @@ onBeforeUnmount(() => {
 .aw-stage {
   position: relative;
   height: 84px;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(114, 224, 255, 0.34);
-  background: radial-gradient(ellipse at 50% 54%, #101a4a 0%, #05081d 76%);
+  border: 1.5px solid #cbd5e1;
+  background: radial-gradient(ellipse at 50% 54%, #1f2736 0%, #12161e 78%);
   box-shadow:
-    inset 0 0 20px rgba(46, 242, 213, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 6px 16px -8px rgba(4, 9, 32, 0.65);
+    inset 0 2px 10px rgba(0, 0, 0, 0.55),
+    0 1px 0 #ffffff;
 }
 
 .aw-canvas {
@@ -423,13 +422,13 @@ onBeforeUnmount(() => {
 .aw-pill--play {
   min-width: 24px;
   padding: 0 6px;
-  background: rgba(233, 255, 110, 0.92);
-  border-color: #d9f94d;
-  color: #112247;
+  background: linear-gradient(180deg, #ffffff 0%, #dce3ec 100%);
+  border-color: #cbd5e1;
+  color: #1e293b;
 }
 
 .aw-pill--play:hover {
-  background: #e9ff6e;
-  color: #112247;
+  background: #ffffff;
+  color: #0f172a;
 }
 </style>

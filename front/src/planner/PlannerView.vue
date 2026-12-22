@@ -7,6 +7,7 @@ import { analyze, initConditions, normalizeAnswers, plusDays, questions, regions
 import { copy, durationLabel } from './itinerary'
 import { readLocal, savedTrips, writeLocal } from './storage'
 import ChoiceArt from './ChoiceArt.vue'
+import PersonaDesktopResult from './PersonaDesktopResult.vue'
 import TripConditions from './TripConditions.vue'
 import TripResult from './TripResult.vue'
 import OsIcon from '../os/OsIcon.vue'
@@ -54,7 +55,6 @@ const proposalVersions = ref([])
 const notice = ref('')
 const savedId = ref(null)
 const saved = ref(false)
-const profileTab = ref(0)
 let generation = 0
 let advanceTimer
 let loadingWasResult = false
@@ -92,34 +92,6 @@ const symbols = [
   ['🍚', '🍽️', '🍢', '🥘', '🍰', '🥂', '🥙', '🧺', '🌽'],
   ['🍜', '🛏️', '🗺️', '🥾', '🌿', '📷', '🪙', '🚆', '🤝'],
 ]
-const scores = ['힐링', '미식', '모험', '계획성', '절약']
-const personaCharacters = {
-  '여유로운 낭만 수집가': { code: 'ROMANCE · 01', art: 'collage/cat-clay.png', gradient: 'linear-gradient(135deg, #2157d8 0%, #3790f5 52%, #68d8ff 100%)' },
-  '발길 닿는 대로 방랑자': { code: 'DRIFTER · 02', art: 'collage/cat-clay.png', gradient: 'linear-gradient(135deg, #1d5ed6 0%, #2ca3ec 54%, #5de3da 100%)' },
-  '위장이 이끄는 여행가': { code: 'GOURMET · 03', art: 'collage/cat-clay.png', gradient: 'linear-gradient(135deg, #2758dc 0%, #4884f8 52%, #67cbff 100%)' },
-  '오늘만 사는 부르주아': { code: 'LUXURY · 04', art: 'collage/astronaut-clay.png', gradient: 'linear-gradient(135deg, #274fd1 0%, #4d7af4 52%, #7cc4ff 100%)' },
-  '호기심 가득한 모험가': { code: 'EXPLORER · 05', art: 'collage/astronaut-clay.png', gradient: 'linear-gradient(135deg, #1b63d9 0%, #29a6f2 52%, #64e7df 100%)' },
-  '전국 도감 정복자': { code: 'COLLECTOR · 06', art: 'collage/rocket-clay.png', gradient: 'linear-gradient(135deg, #1e52d2 0%, #348bf4 54%, #6ad4ff 100%)' },
-  '셔터를 멈출 수 없는 여행가': { code: 'SHUTTER · 07', art: 'collage/cat-clay.png', gradient: 'linear-gradient(135deg, #225dda 0%, #3f96f8 52%, #7ad8ff 100%)' },
-  '분 단위 여행 설계자': { code: 'PLANNER · 08', art: 'collage/astronaut-clay.png', gradient: 'linear-gradient(135deg, #1d50d8 0%, #3282f2 54%, #5ccbfa 100%)' },
-  '지갑 지킴이 탐험대': { code: 'SMART · 09', art: 'collage/rocket-clay.png', gradient: 'linear-gradient(135deg, #1968ce 0%, #2ea8e8 54%, #72e6cf 100%)' },
-}
-const personaCardMeta = computed(() => personaCharacters[profile.value?.name] || personaCharacters['호기심 가득한 모험가'])
-const personaAvatarSrc = computed(() => import.meta.env.BASE_URL + personaCardMeta.value.art)
-const profileTabs = [
-  { num: '01', label: '나의 여행 카드' },
-  { num: '02', label: '취향 분석 그래프' },
-  { num: '03', label: '추천 여행지' },
-]
-function stepProfileTab(delta) {
-  profileTab.value = (profileTab.value + delta + profileTabs.length) % profileTabs.length
-}
-const topScoreTrait = computed(() => {
-  const values = profile.value?.scores || []
-  const max = Math.max(...values, 0)
-  const index = values.indexOf(max)
-  return index >= 0 ? { label: scores[index], score: max } : null
-})
 const regionCodes = { 서울: '11', 부산: '26', 대구: '27', 인천: '28', 광주: '12', 대전: '30', 울산: '31',
   세종: '36110', 경기: '41', 강원: '51', 충북: '43', 충남: '44', 전북: '52', 전남: '12', 경북: '47', 경남: '48', 제주: '50' }
 const transportCodes = { 대중교통: 'PUBLIC_TRANSPORT', 자가용: 'CAR', 렌터카: 'CAR', 도보: 'WALK', 자전거: 'BICYCLE' }
@@ -237,18 +209,6 @@ async function rejectProposal() {
     plannerBusy.value = false
   }
 }
-const typeSymbols = {
-  '여유로운 낭만 수집가': '🌿', '위장이 이끄는 여행가': '🍜', '지갑 지킴이 탐험대': '🪙',
-  '오늘만 사는 부르주아': '💎', '분 단위 여행 설계자': '🗓️', '발길 닿는 대로 방랑자': '🧭',
-  '전국 도감 정복자': '🗼', '셔터를 멈출 수 없는 여행가': '📸', '호기심 가득한 모험가': '🥾',
-}
-const typeDescriptions = {
-  '오늘만 사는 부르주아': '오래 기억할 한 끼와 한 장면에는 흔쾌히 예산을 쓰는 여행자예요.',
-  '발길 닿는 대로 방랑자': '지도에 없던 골목이 여행의 가장 좋은 장면이 되곤 해요.',
-  '전국 도감 정복자': '도시마다 꼭 하나씩, 돌아와서도 꺼내 볼 랜드마크를 모아요.',
-  '셔터를 멈출 수 없는 여행가': '빛이 좋으면 예정에 없던 길도 한참 걸을 수 있어요.',
-}
-
 const toolbarModeLabel = computed(() => {
   if (stage.value === 'quiz') return '성향 진단 프로그램'
   if (stage.value === 'profile') return '여행 성향 진단서'
@@ -259,7 +219,6 @@ const toolbarModeLabel = computed(() => {
 
 function go(next) {
   if ((next === 'welcome' || next === 'intro') && !trip.value) trip.value = initConditions(answers.value)
-  if (next === 'profile') profileTab.value = 0
   stage.value = next
   notice.value = ''
   nextTick(() => {
@@ -488,9 +447,20 @@ onBeforeUnmount(() => {
       <div class="os-toolbar__spacer"></div>
 
       <div class="planner-toolbar-actions">
-        <RouterLink v-if="testOnly" class="os-btn os-btn--sm" to="/planner">AI 여행 플래너 열기</RouterLink>
+        <template v-if="testOnly">
+          <button
+            v-if="stage !== 'profile'"
+            type="button"
+            class="os-btn os-btn--sm os-btn--primary"
+            @click="savedProfile ? (answers = copy(savedProfile), go('profile')) : (answeredCount > 0 ? go('profile') : (notice = '아직 저장된 여행 유형이 없어요. 아래 진단 문항을 완료하면 바로 확인할 수 있어요.'))"
+          >
+            내 여행 유형 보기
+          </button>
+          <button v-else type="button" class="os-btn os-btn--sm os-btn--ghost" @click="startQuiz(true)">다시 진단하기</button>
+          <RouterLink class="os-btn os-btn--sm" to="/planner">AI 여행 플래너 열기</RouterLink>
+        </template>
         <template v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading' && stage !== 'result'">
-          <button v-if="savedProfile" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="answers = copy(savedProfile); go('profile')">내 유형 보기</button>
+          <button v-if="savedProfile" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="answers = copy(savedProfile); go('profile')">내 여행 유형 보기</button>
           <RouterLink v-if="latestWasEdited" class="os-btn os-btn--sm os-btn--ghost" to="/trips">최근 일정</RouterLink>
           <button v-else-if="latest && (!latest.saved || latestSavedTrip)" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="openLatest">최근 일정</button>
           <RouterLink class="os-btn os-btn--sm os-btn--ghost" to="/trips">내 여행 정보</RouterLink>
@@ -562,204 +532,19 @@ onBeforeUnmount(() => {
       </footer>
     </div>
 
-    <!-- STAGE: PROFILE (성향 진단 결과 · 카드 비율 EXPLORER PASS + 액션 카드) -->
+    <!-- STAGE: PROFILE (성향 진단 결과 · Y2K 레트로 데스크탑 캐릭터 쇼케이스) -->
     <div v-else-if="stage === 'profile'" class="profile-shell">
-      <nav class="pass-tabs" role="tablist" aria-label="성향 결과 보기 탭">
-        <button
-          v-for="(tab, idx) in profileTabs"
-          :key="tab.num"
-          type="button"
-          role="tab"
-          class="pass-tab"
-          :class="{ 'is-active': profileTab === idx }"
-          :aria-selected="profileTab === idx"
-          @click="profileTab = idx"
-        >
-          <span class="pass-tab__num os-mono">{{ tab.num }}</span>
-          <span>{{ tab.label }}</span>
-        </button>
-      </nav>
-
-      <div class="profile-stage">
-        <!-- Left/Center: Credit-Card Ratio Explorer Pass Carousel -->
-        <div class="pass-carousel">
-          <button
-            type="button"
-            class="pass-arrow"
-            aria-label="이전 결과 카드"
-            @click="stepProfileTab(-1)"
-          >
-            <OsIcon name="back" :size="15" />
-          </button>
-
-          <article
-            class="pass-card"
-            :style="{ background: personaCardMeta.gradient }"
-            aria-label="나의 여행 성향 패스 카드"
-          >
-            <div class="pass-card__rings" aria-hidden="true" />
-
-            <!-- Card Top Bar: Gold IC Chip + Brand + Code + NFC -->
-            <header class="pass-card__top">
-              <div class="pass-card__brand">
-                <svg class="pass-chip" viewBox="0 0 38 28" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="pass-chip-gold" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#f7e3a1" />
-                      <stop offset="50%" stop-color="#e2be67" />
-                      <stop offset="100%" stop-color="#c99b3b" />
-                    </linearGradient>
-                  </defs>
-                  <rect x="1" y="1" width="36" height="26" rx="5" fill="url(#pass-chip-gold)" stroke="#9a7426" stroke-width="1" />
-                  <path d="M13 1v26M25 1v26M1 10h12M25 10h12M1 18h12M25 18h12" stroke="#8e691e" stroke-opacity="0.55" stroke-width="1" fill="none" />
-                </svg>
-                <span class="pass-card__title"><strong>TRIPBIT</strong> EXPLORER PASS</span>
-              </div>
-              <div class="pass-card__code-wrap">
-                <span class="pass-card__code os-mono">{{ personaCardMeta.code }}</span>
-                <svg class="pass-nfc" viewBox="0 0 18 18" aria-hidden="true">
-                  <path d="M5.5 6.5a4 4 0 0 1 0 5M8.5 4.5a6.8 6.8 0 0 1 0 9M11.5 2.5a9.6 9.6 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                </svg>
-              </div>
-            </header>
-
-            <!-- TAB 0: 01 나의 여행 카드 -->
-            <template v-if="profileTab === 0">
-              <div class="pass-card__main">
-                <div class="pass-avatar">
-                  <img :src="personaAvatarSrc" :alt="profile.name" draggable="false">
-                  <span class="pass-avatar__badge" aria-hidden="true">{{ typeSymbols[profile.name] || '✦' }}</span>
-                </div>
-
-                <div class="pass-info">
-                  <span class="pass-kicker">MY TRAVEL PERSONA</span>
-                  <h1>{{ profile.name }}</h1>
-                  <p class="pass-style">{{ profile.style }}</p>
-                  <p class="pass-desc">{{ typeDescriptions[profile.name] || profile.description }}</p>
-                  <div v-if="profile.tags.length" class="pass-tags">
-                    <span v-for="tag in profile.tags.slice(0, 4)" :key="tag" class="pass-tag">#{{ tag }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <dl class="pass-footer">
-                <div>
-                  <dt>선호 장소</dt>
-                  <dd>{{ answers[4]?.join(' · ') || '자유 탐험' }}</dd>
-                </div>
-                <div>
-                  <dt>기대 활동</dt>
-                  <dd>{{ answers[1]?.join(' · ') || '맞춤 여정' }}</dd>
-                </div>
-                <div class="pass-footer__right">
-                  <dt>ISSUED</dt>
-                  <dd class="os-mono">ORBIT · 2026</dd>
-                </div>
-              </dl>
-            </template>
-
-            <!-- TAB 1: 02 취향 분석 그래프 -->
-            <template v-else-if="profileTab === 1">
-              <div class="pass-subview">
-                <div class="pass-subview__head">
-                  <div>
-                    <span class="pass-kicker">TRAIT ANALYTICS</span>
-                    <h2 class="pass-subview__title">{{ profile.name }} · 5대 성향 지수</h2>
-                  </div>
-                  <span v-if="topScoreTrait" class="pass-pill-accent os-mono">
-                    TOP · {{ topScoreTrait.label }} {{ topScoreTrait.score }}%
-                  </span>
-                </div>
-
-                <div class="pass-scores">
-                  <div v-for="(score, index) in profile.scores" :key="scores[index]" class="pass-score-row">
-                    <strong class="pass-score-name">{{ scores[index] }}</strong>
-                    <div
-                      class="pass-meter"
-                      role="meter"
-                      :aria-label="scores[index]"
-                      aria-valuemin="0"
-                      aria-valuemax="100"
-                      :aria-valuenow="score"
-                    >
-                      <span :style="{ width: Math.max(6, score) + '%' }" />
-                    </div>
-                    <span class="pass-score-pct os-mono">{{ score }}%</span>
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <!-- TAB 2: 03 추천 여행지 -->
-            <template v-else>
-              <div class="pass-subview">
-                <div class="pass-subview__head">
-                  <div>
-                    <span class="pass-kicker">RECOMMENDED DESTINATIONS</span>
-                    <h2 class="pass-subview__title">{{ profile.name }} 맞춤 추천 여행지</h2>
-                  </div>
-                </div>
-
-                <div class="pass-rec-grid">
-                  <article v-for="region in profile.recommended" :key="region" class="pass-rec-card">
-                    <div class="pass-rec-media" :class="{ 'is-artwork': isArtworkImage(region) }">
-                      <img v-if="destinationImage(region)" :src="destinationImage(region)" :alt="region" draggable="false">
-                    </div>
-                    <div class="pass-rec-body">
-                      <strong>{{ region }}</strong>
-                      <button type="button" class="pass-rec-btn" @click="startTrip(region)">계획하기 →</button>
-                    </div>
-                  </article>
-                </div>
-              </div>
-            </template>
-          </article>
-
-          <button
-            type="button"
-            class="pass-arrow"
-            aria-label="다음 결과 카드"
-            @click="stepProfileTab(1)"
-          >
-            <OsIcon name="forward" :size="15" />
-          </button>
-        </div>
-
-        <!-- Right Action Card (TRIPBIT OS Mini Glass Panel) -->
-        <aside class="pass-actions-card" aria-label="결과 작업 메뉴">
-          <div class="pass-actions-card__bar" aria-hidden="true">
-            <span class="pass-actions-card__dots">
-              <i class="is-coral" /><i class="is-lime" /><i class="is-aqua" />
-            </span>
-            <span class="os-mono pass-actions-card__kicker">PASS MENU</span>
-          </div>
-
-          <div class="pass-actions-card__body">
-            <button type="button" class="pass-primary-cta" @click="startTrip()">
-              내 취향으로 여행 계획하기 →
-            </button>
-
-            <div class="pass-action-list">
-              <button type="button" class="pass-action-item" @click="startQuiz()">
-                <OsIcon name="back" :size="14" />
-                <span>이전 · 취향 수정</span>
-              </button>
-              <button type="button" class="pass-action-item" @click="startQuiz(true)">
-                <OsIcon name="refresh" :size="14" />
-                <span>다시 테스트하기</span>
-              </button>
-              <button type="button" class="pass-action-item" @click="saveProfile">
-                <OsIcon name="download" :size="14" />
-                <span>결과 저장하기</span>
-              </button>
-              <button type="button" class="pass-action-item" @click="share">
-                <OsIcon name="share" :size="14" />
-                <span>결과 공유하기</span>
-              </button>
-            </div>
-          </div>
-        </aside>
-      </div>
+      <PersonaDesktopResult
+        :profile="profile"
+        :answers="answers"
+        mode="planner"
+        heading-tag="h1"
+        @plan="startTrip"
+        @edit-quiz="startQuiz()"
+        @retake="startQuiz(true)"
+        @save="saveProfile"
+        @share="share"
+      />
     </div>
 
     <!-- STAGE: LOADING (OS Subwindow Dialog) -->
@@ -1114,594 +899,17 @@ onBeforeUnmount(() => {
   background: var(--os-sky-50);
 }
 
-/* ─── PROFILE (TRIPBIT OS EXPLORER PASS 카드 UI) ─── */
+/* ─── PROFILE (흰색 바탕 + 가운데 아날로그 TV 카드 단독 배치) ─── */
 .profile-shell {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 22px;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 24px 20px 32px;
-  background:
-    radial-gradient(circle at 16% 18%, rgba(126, 232, 255, 0.34) 0%, transparent 42%),
-    radial-gradient(circle at 86% 20%, rgba(233, 255, 110, 0.28) 0%, transparent 38%),
-    radial-gradient(circle at 52% 90%, rgba(86, 152, 255, 0.18) 0%, transparent 48%),
-    radial-gradient(rgba(47, 105, 228, 0.08) 1px, transparent 1px),
-    linear-gradient(180deg, #eff7ff 0%, #f8fcff 54%, #eaf4ff 100%);
-  background-size: auto, auto, auto, 22px 22px, auto;
-}
-
-.pass-tabs {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.pass-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px 8px 11px;
-  border: 1.5px solid var(--os-line-strong);
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(228, 242, 255, 0.9) 100%);
-  color: var(--os-blue-700);
-  font-size: 13px;
-  font-weight: 700;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 12px -6px rgba(24, 58, 138, 0.22);
-  transition: background var(--os-fast), color var(--os-fast), border-color var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
-}
-
-.pass-tab:hover {
-  border-color: var(--os-blue-500);
-  background: linear-gradient(180deg, #ffffff 0%, #e4f2ff 100%);
-  transform: translateY(-1px);
-}
-
-.pass-tab.is-active {
-  border-color: var(--os-blue-700);
-  background: linear-gradient(135deg, #275ee0 0%, #3a92f6 56%, #56cffc 100%);
-  color: #ffffff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 10px 22px -10px rgba(47, 105, 228, 0.65);
-}
-
-.pass-tab__num {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--os-sky-100);
-  color: var(--os-blue-700);
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.pass-tab.is-active .pass-tab__num {
-  background: var(--os-lime);
-  color: var(--os-ink);
-}
-
-.profile-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  width: min(940px, 100%);
-}
-
-.pass-carousel {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: 1;
-  min-width: 0;
-  justify-content: center;
-}
-
-.pass-arrow {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1.5px solid var(--os-line-strong);
-  background: linear-gradient(180deg, #ffffff 0%, #e5f1ff 100%);
-  color: var(--os-blue-700);
-  display: grid;
-  place-items: center;
-  flex: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 14px -6px rgba(24, 58, 138, 0.25);
-  transition: background var(--os-fast), color var(--os-fast), border-color var(--os-fast), transform var(--os-fast);
-}
-
-.pass-arrow:hover {
-  border-color: var(--os-lime-border);
-  background: var(--os-btn-lime-gloss);
-  color: var(--os-ink);
-  transform: scale(1.07);
-}
-
-/* Credit-card / Explorer Pass Aspect Ratio (1.586:1) */
-.pass-card {
-  position: relative;
-  width: min(560px, 100%);
-  aspect-ratio: 1.586 / 1;
-  min-height: 332px;
-  padding: 20px 24px 18px;
-  border-radius: 20px;
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  overflow: hidden;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.68),
-    inset 0 -1px 0 rgba(233, 255, 110, 0.3),
-    0 24px 44px -18px rgba(33, 81, 196, 0.45),
-    0 8px 18px -10px rgba(33, 81, 196, 0.28);
-}
-
-.pass-card__rings {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(128deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 38%, transparent 56%),
-    radial-gradient(circle at 18% 20%, rgba(255, 255, 255, 0.22) 0%, transparent 44%),
-    radial-gradient(circle at 88% 82%, rgba(233, 255, 110, 0.28) 0%, transparent 46%);
-}
-
-.pass-card__rings::after {
-  content: '';
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  right: -76px;
-  top: -66px;
-  border-radius: 50%;
-  border: 1.5px dashed rgba(255, 255, 255, 0.28);
-}
-
-.pass-card__top,
-.pass-card__main,
-.pass-footer,
-.pass-subview {
-  position: relative;
-  z-index: 1;
-}
-
-.pass-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.pass-card__brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.pass-chip {
-  width: 36px;
-  height: 26px;
-  flex: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
-}
-
-.pass-card__title {
-  font-size: 11.5px;
-  letter-spacing: 0.13em;
-  color: rgba(235, 246, 255, 0.88);
-  font-weight: 600;
-}
-
-.pass-card__title strong {
-  color: #ffffff;
-  font-weight: 800;
-  margin-right: 4px;
-}
-
-.pass-card__code-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: rgba(230, 243, 255, 0.85);
-}
-
-.pass-card__code {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.pass-nfc {
-  width: 16px;
-  height: 16px;
-  opacity: 0.78;
-}
-
-.pass-card__main {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex: 1;
-  min-height: 0;
-}
-
-.pass-avatar {
-  position: relative;
-  width: 116px;
-  height: 116px;
-  flex: none;
-  display: grid;
-  place-items: center;
-}
-
-.pass-avatar img {
-  width: 112px;
-  height: 112px;
-  object-fit: contain;
-  filter: drop-shadow(0 12px 18px rgba(8, 22, 46, 0.44));
-}
-
-.pass-avatar__badge {
-  position: absolute;
-  right: 2px;
-  bottom: 4px;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: rgba(20, 41, 74, 0.88);
-  border: 1.5px solid rgba(255, 255, 255, 0.45);
-  font-size: 14px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
-}
-
-.pass-info {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  flex: 1;
-}
-
-.pass-kicker {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: var(--os-lime);
-  text-shadow: 0 1px 4px rgba(17, 34, 71, 0.3);
-}
-
-.pass-info h1 {
-  font-size: clamp(20px, 2.5vw, 26px);
-  font-weight: 850;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-  line-height: 1.2;
-  word-break: keep-all;
-  text-shadow: 0 2px 10px rgba(16, 40, 96, 0.28);
-}
-
-.pass-style {
-  font-size: 13px;
-  font-weight: 700;
-  color: #f4ffbd;
-}
-
-.pass-desc {
-  font-size: 12px;
-  line-height: 1.5;
-  color: rgba(242, 250, 255, 0.92);
-  word-break: keep-all;
-}
-
-.pass-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 3px;
-}
-
-.pass-tag {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.36);
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.pass-footer {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 12px;
-  margin: 0;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.28);
-}
-
-.pass-footer dt {
-  font-size: 10px;
-  color: rgba(226, 245, 255, 0.84);
-  font-weight: 600;
-}
-
-.pass-footer dd {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #ffffff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pass-footer__right {
-  text-align: right;
-}
-
-/* Subviews inside the same Card Ratio Frame */
-.pass-subview {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  flex: 1;
-  min-height: 0;
-}
-
-.pass-subview__head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.pass-subview__title {
-  margin-top: 3px;
-  font-size: 18px;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-.pass-pill-accent {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(233, 255, 110, 0.2);
-  border: 1px solid rgba(233, 255, 110, 0.55);
-  color: #f3ff9c;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.pass-scores {
-  display: grid;
-  gap: 11px;
-  margin: auto 0;
-}
-
-.pass-score-row {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 42px;
-  align-items: center;
-  gap: 10px;
-}
-
-.pass-score-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #eef7ff;
-}
-
-.pass-meter {
-  height: 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-
-.pass-meter > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #6ee7ff 0%, #93c5fd 55%, #e9ff6e 100%);
-  transition: width 360ms ease;
-}
-
-.pass-score-pct {
-  text-align: right;
-  font-size: 12px;
-  font-weight: 700;
-  color: #c8ecff;
-}
-
-.pass-rec-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  flex: 1;
-  align-items: stretch;
-}
-
-.pass-rec-card {
-  display: flex;
-  flex-direction: column;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(8px);
-}
-
-.pass-rec-media {
-  flex: 1;
-  min-height: 98px;
-  background: rgba(15, 31, 61, 0.35);
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-}
-
-.pass-rec-media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.pass-rec-media.is-artwork img {
-  width: 68px;
-  height: 68px;
-  object-fit: contain;
-}
-
-.pass-rec-body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 8px 10px;
-  background: rgba(11, 25, 52, 0.42);
-}
-
-.pass-rec-body strong {
-  font-size: 13px;
-  color: #ffffff;
-}
-
-.pass-rec-btn {
-  padding: 4px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.pass-rec-btn:hover {
-  background: #e9ff6e;
-  border-color: #e9ff6e;
-  color: #112247;
-}
-
-/* Right Action Card (TRIPBIT OS Mini Glass Window) */
-.pass-actions-card {
-  width: 236px;
-  flex: none;
-  border: 1.5px solid var(--os-line-strong);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(235, 246, 255, 0.92) 100%);
-  backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 16px 32px -14px rgba(33, 81, 196, 0.28);
-  overflow: hidden;
-  display: grid;
-}
-
-.pass-actions-card__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 26px;
-  padding: 0 10px;
-  background: var(--os-titlebar-bg);
-  border-bottom: 1px solid var(--os-blue-700);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-}
-
-.pass-actions-card__dots {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.pass-actions-card__dots i {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-}
-
-.pass-actions-card__dots .is-coral { background: #ff8ea5; }
-.pass-actions-card__dots .is-lime { background: #e9ff6e; }
-.pass-actions-card__dots .is-aqua { background: #7ce8ff; }
-
-.pass-actions-card__kicker {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.92);
-}
-
-.pass-actions-card__body {
-  padding: 14px 13px 12px;
-  display: grid;
-  gap: 10px;
-}
-
-.pass-primary-cta {
-  width: 100%;
-  min-height: 42px;
-  padding: 0 14px;
-  border: 1.5px solid var(--os-lime-border);
-  border-radius: 10px;
-  background: var(--os-btn-lime-gloss);
-  color: var(--os-ink);
-  font-size: 13px;
-  font-weight: 800;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 18px -8px rgba(140, 178, 22, 0.55);
-  transition: filter var(--os-fast), transform var(--os-fast);
-}
-
-.pass-primary-cta:hover {
-  filter: brightness(1.03);
-  transform: translateY(-1px);
-}
-
-.pass-action-list {
-  display: grid;
-  gap: 3px;
-}
-
-.pass-action-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--os-ink-2);
-  font-size: 12.5px;
-  font-weight: 650;
-  text-align: left;
-  transition: background var(--os-fast), color var(--os-fast), border-color var(--os-fast);
-}
-
-.pass-action-item:hover {
-  border-color: var(--os-sky-200);
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--os-blue-700);
+  padding: 28px 20px 34px;
+  background: #ffffff;
 }
 
 /* ─── LOADING (OS Dialog) ─── */
@@ -1765,13 +973,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 900px) {
-  .profile-stage {
-    flex-direction: column;
-    gap: 16px;
-  }
-  .pass-actions-card {
-    width: min(560px, 100%);
-  }
   .quiz-choices {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1779,45 +980,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 600px) {
   .profile-shell {
-    padding: 16px 12px 24px;
+    padding: 12px 10px 22px;
     justify-content: flex-start;
-  }
-  .pass-carousel {
-    gap: 6px;
-    width: 100%;
-  }
-  .pass-arrow {
-    width: 30px;
-    height: 30px;
-  }
-  .pass-card {
-    aspect-ratio: auto;
-    min-height: 320px;
-    padding: 16px;
-    border-radius: 16px;
-  }
-  .pass-card__main {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-  .pass-avatar {
-    width: 82px;
-    height: 82px;
-  }
-  .pass-avatar img {
-    width: 78px;
-    height: 78px;
-  }
-  .pass-footer {
-    grid-template-columns: 1fr 1fr;
-  }
-  .pass-footer__right {
-    grid-column: 1 / -1;
-    text-align: left;
-  }
-  .pass-rec-grid {
-    grid-template-columns: 1fr;
   }
   .quiz-choices {
     grid-template-columns: 1fr;

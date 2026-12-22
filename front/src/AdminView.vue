@@ -86,34 +86,35 @@ function csv() {
       </button>
     </div>
 
-    <div class="os-content mon-ops-wrap">
-      <AdminOperations/>
-    </div>
+    <div class="mon-scroll-body">
+      <div class="mon-ops-wrap">
+        <AdminOperations/>
+      </div>
 
-    <div class="mon-kpi-strip" role="region" aria-label="핵심 지표">
-      <div class="mon-kpi">
-        <span class="mon-kpi__label">기간 내 페이지 조회</span>
-        <strong class="mon-kpi__value os-mono">{{ number(total) }}회</strong>
-        <span class="mon-kpi__meta">{{ delta }}</span>
+      <div class="mon-kpi-strip" role="region" aria-label="핵심 지표">
+        <div class="mon-kpi">
+          <span class="mon-kpi__label">기간 내 페이지 조회</span>
+          <strong class="mon-kpi__value os-mono">{{ number(total) }}회</strong>
+          <span class="mon-kpi__meta">{{ delta }}</span>
+        </div>
+        <div class="mon-kpi">
+          <span class="mon-kpi__label">오늘의 조회</span>
+          <strong class="mon-kpi__value os-mono">{{ number(series.at(-1)?.visits || 0) }}회</strong>
+          <span class="mon-kpi__meta os-mono">{{ analyticsToday() }}</span>
+        </div>
+        <div class="mon-kpi">
+          <span class="mon-kpi__label">일평균 조회</span>
+          <strong class="mon-kpi__value os-mono">{{ number(Math.round(total / period)) }}회</strong>
+          <span class="mon-kpi__meta">최근 {{ period }}일 기준</span>
+        </div>
+        <div class="mon-kpi">
+          <span class="mon-kpi__label">가장 많이 본 화면</span>
+          <strong class="mon-kpi__value">{{ best?.visits ? best.name : '집계 대기' }}</strong>
+          <span class="mon-kpi__meta os-mono">{{ number(best?.visits || 0) }}회</span>
+        </div>
       </div>
-      <div class="mon-kpi">
-        <span class="mon-kpi__label">오늘의 조회</span>
-        <strong class="mon-kpi__value os-mono">{{ number(series.at(-1)?.visits || 0) }}회</strong>
-        <span class="mon-kpi__meta os-mono">{{ analyticsToday() }}</span>
-      </div>
-      <div class="mon-kpi">
-        <span class="mon-kpi__label">일평균 조회</span>
-        <strong class="mon-kpi__value os-mono">{{ number(Math.round(total / period)) }}회</strong>
-        <span class="mon-kpi__meta">최근 {{ period }}일 기준</span>
-      </div>
-      <div class="mon-kpi">
-        <span class="mon-kpi__label">가장 많이 본 화면</span>
-        <strong class="mon-kpi__value">{{ best?.visits ? best.name : '집계 대기' }}</strong>
-        <span class="mon-kpi__meta os-mono">{{ number(best?.visits || 0) }}회</span>
-      </div>
-    </div>
 
-    <div class="os-content mon-body">
+      <div class="mon-body">
       <div class="mon-grid">
         <div class="mon-left">
           <section class="os-well mon-chart-well" aria-label="일별 방문 추이">
@@ -220,13 +221,33 @@ function csv() {
           </ol>
         </section>
       </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.mon-app {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
 .mon-toolbar {
+  flex: none;
   gap: 8px;
+}
+
+.mon-scroll-body {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+}
+
+.mon-ops-wrap {
+  padding: 14px 14px 12px;
+  border-bottom: 1px solid var(--os-line);
 }
 
 .mon-heading {
@@ -355,8 +376,7 @@ function csv() {
 }
 
 .mon-table-scroll {
-  max-height: 220px;
-  overflow: auto;
+  overflow-x: auto;
 }
 
 .is-selected-row td {

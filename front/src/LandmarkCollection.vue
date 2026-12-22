@@ -8,7 +8,7 @@ import { collectionCatalog, collectionSlot, collectionVisitPoints, landmarkLayou
 import { readLocal, writeLocal } from './planner/storage'
 import { fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
 import { useAuth } from './stores/auth'
-import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
+import { checkVisit, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 
 const boardSize = 10
 const figureSize = 2
@@ -40,21 +40,18 @@ const auth = getActivePinia() ? useAuth() : null
 const route = useRoute()
 const router = useRouter()
 
-const demo = ref(false)
 const localRewards = ref(readRewards(visitRewardsKey))
 const serverInventory = ref([])
 const serverRewards = ref(new Set())
-const demoRewards = ref(readRewards(demoRewardsKey))
 const mapPlacements = ref(readLocal(landmarkLayoutKey, {}) || {})
-const realRewards = computed(() => auth?.member ? serverRewards.value : localRewards.value)
+const collected = computed(() => auth?.member ? serverRewards.value : localRewards.value)
 const displayedOnMap = computed(() => {
   const names = new Set(Object.values(mapPlacements.value))
   return new Set(landmarks.filter(item =>
-    realRewards.value.has(item.id) && (names.has(item.name) || names.has(legacyNames.get(item.id))),
+    collected.value.has(item.id) && (names.has(item.name) || names.has(legacyNames.get(item.id))),
   ).map(item => item.id))
 })
 
-const collected = computed(() => demo.value ? demoRewards.value : realRewards.value)
 const isCollected = item => collected.value.has(item.id)
 const selected = ref(landmarks.find(isCollected) ?? null)
 const selectedSlot = computed(() => slots.find(slot => slot.landmark?.id === selected.value?.id) ?? null)
@@ -108,12 +105,6 @@ function selectLandmark(item) {
   }
 }
 
-function toggleDemo() {
-  cancelVisit()
-  demo.value = !demo.value
-  if (!selected.value && demo.value) selected.value = landmarks.find(item => !isCollected(item)) ?? landmarks[0]
-}
-
 function placeOnMapLayout(item, layoutStorageKey) {
   const current = { ...(readLocal(layoutStorageKey, {}) || {}) }
   for (const [slot, name] of Object.entries(current)) {
@@ -139,23 +130,14 @@ function saveReward(item, key) {
     status.value = '이 브라우저에 수집 기록을 저장하지 못했어요. 다시 시도해 주세요.'
     return
   }
-  if (key === demoRewardsKey) {
-    demoRewards.value = rewards
-    placeOnMapLayout(item, 'tripbit.observatory.demo-layout.v1')
-  } else {
-    localRewards.value = rewards
-    placeOnMapLayout(item, landmarkLayoutKey)
-  }
-  status.value = key === demoRewardsKey ? '체험 수집을 완료했어요.' : '방문 인증을 마치고 수집했어요.'
-}
-
-function collectDemo() {
-  if (demo.value && selected.value && !isCollected(selected.value)) saveReward(selected.value, demoRewardsKey)
+  localRewards.value = rewards
+  placeOnMapLayout(item, landmarkLayoutKey)
+  status.value = '방문 인증을 마치고 수집했어요.'
 }
 
 function verifyLocation() {
   const item = selected.value
-  if (!item || demo.value || checking.value || isCollected(item)) return
+  if (!item || checking.value || isCollected(item)) return
   if (!auth?.member && import.meta.env.MODE !== 'test') {
     status.value = '로그인 후 지역 도착 인증을 이용할 수 있어요.'
     router?.push?.({ path: '/login', query: { next: route?.fullPath || '/collection' } })
@@ -214,7 +196,6 @@ function verifyLocation() {
 
 function refreshRewards(event) {
   if (event.key === visitRewardsKey || event.key === null) localRewards.value = readRewards(visitRewardsKey)
-  if (event.key === demoRewardsKey || event.key === null) demoRewards.value = readRewards(demoRewardsKey)
   if (event.key === landmarkLayoutKey || event.key === null) mapPlacements.value = readLocal(landmarkLayoutKey, {}) || {}
 }
 
@@ -243,17 +224,6 @@ onUnmounted(() => {
       </div>
 
       <span class="os-toolbar__spacer"></span>
-
-      <button
-        type="button"
-        class="os-btn os-btn--sm clay-collection-demo"
-        :class="{ 'is-demo-active': demo }"
-        :aria-pressed="demo"
-        @click="toggleDemo"
-      >
-        <OsIcon name="sparkle" :size="14" />
-        {{ demo ? '체험 모드 ON' : '체험 모드' }}
-      </button>
 
       <RouterLink
         class="os-btn os-btn--sm os-btn--primary clay-collection-map-link"
@@ -332,9 +302,9 @@ onUnmounted(() => {
               <span v-if="selectedSlot" class="os-badge os-mono">{{ selectedSlot.coordinates }}</span>
               <span
                 class="os-badge"
-                :class="isCollected(selected) ? (demo ? 'os-badge--sun' : 'os-badge--green') : ''"
+                :class="isCollected(selected) ? 'os-badge--green' : ''"
               >
-                {{ isCollected(selected) ? (demo ? '체험 수집 완료' : '수집 완료') : '미수집' }}
+                {{ isCollected(selected) ? '수집 완료' : '미수집' }}
               </span>
             </div>
             <div class="inspector-preview__art">
@@ -379,19 +349,9 @@ onUnmounted(() => {
 
           <fieldset class="os-group inspector-group">
             <legend>방문 인증</legend>
-            <p v-if="demo" class="os-alert os-alert--info inspector-note">
-              <OsIcon name="info" :size="15" />
-              <span>체험 기록은 실제 방문 기록과 따로 저장돼요.</span>
-            </p>
 
             <template v-if="!isCollected(selected)">
-              <button
-                v-if="demo"
-                type="button"
-                class="os-btn os-btn--primary os-btn--block clay-collection-action"
-                @click="collectDemo"
-              >체험 수집</button>
-              <template v-else-if="visitPoints[selected.id]">
+              <template v-if="visitPoints[selected.id]">
                 <p class="os-meta inspector-help">
                   {{ visitPoints[selected.id].name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 GPS 방문 인증을 할 수 있어요.
                 </p>
@@ -409,7 +369,7 @@ onUnmounted(() => {
 
             <p v-else class="os-alert os-alert--ok inspector-note">
               <OsIcon name="check" :size="15" />
-              <span>{{ demo ? '체험 보관함에 등록된 랜드마크예요.' : '방문 인증이 완료된 수집품이에요.' }}</span>
+              <span>방문 인증이 완료된 수집품이에요.</span>
             </p>
 
             <p v-if="status" class="os-alert os-alert--info inspector-status" role="status">{{ status }}</p>
@@ -427,10 +387,10 @@ onUnmounted(() => {
     <!-- Bottom Status Bar -->
     <footer class="os-statusbar">
       <span class="clay-collection-count">
-        {{ demo ? '체험 수집' : '수집 완료' }}
+        수집 완료
         <strong class="os-mono">{{ collectedCount }} / {{ landmarks.length }}</strong>
       </span>
-      <span>{{ demo ? '모드: 체험 (별도 저장)' : '모드: GPS 방문 인증 (' + visitRadius + 'm)' }}</span>
+      <span>모드: GPS 방문 인증 ({{ visitRadius }}m)</span>
       <span v-if="selected && selectedSlot" class="statusbar-selected os-mono">
         {{ selectedSlot.coordinates }} · {{ selected.name }}
       </span>
@@ -457,12 +417,6 @@ onUnmounted(() => {
   font-size: var(--os-text-xs);
   font-weight: 700;
   color: var(--os-blue-700);
-}
-
-.clay-collection-demo.is-demo-active {
-  background: var(--os-sun-soft);
-  border-color: var(--os-sun);
-  color: #784c00;
 }
 
 .cabinet-workspace {

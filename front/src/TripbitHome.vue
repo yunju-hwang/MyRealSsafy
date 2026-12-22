@@ -1,9 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
-import { apps } from './os/apps'
-import { useOsTheme, wallpaperThemes } from './os/theme'
+import { useOsTheme } from './os/theme'
 import { readLocal, savedTrips } from './planner/storage'
 import { visitRewardsKey } from './visitDemo'
 import { REGION_LANDMARK_MAP } from './collectionGeography'
@@ -87,6 +86,146 @@ const hasMoved = computed(() =>
   Object.values(cards).some(c => c.x !== 0 || c.y !== 0),
 )
 
+/* ─── Lock-Screen Live Clock, Current Location & Weather ─── */
+const KOREAN_CITIES = [
+  { name: '서울특별시', lat: 37.5665, lon: 126.9780 },
+  { name: '부산광역시', lat: 35.1796, lon: 129.0756 },
+  { name: '인천광역시', lat: 37.4563, lon: 126.7052 },
+  { name: '대구광역시', lat: 35.8714, lon: 128.6014 },
+  { name: '대전광역시', lat: 36.3504, lon: 127.3845 },
+  { name: '광주광역시', lat: 35.1595, lon: 126.8526 },
+  { name: '울산광역시', lat: 35.5384, lon: 129.3114 },
+  { name: '세종특별자치시', lat: 36.4800, lon: 127.2890 },
+  { name: '수원시', lat: 37.2636, lon: 127.0286 },
+  { name: '강릉시', lat: 37.7519, lon: 128.8761 },
+  { name: '춘천시', lat: 37.8813, lon: 127.7298 },
+  { name: '전주시', lat: 35.8242, lon: 127.1480 },
+  { name: '경주시', lat: 35.8562, lon: 129.2247 },
+  { name: '여수시', lat: 34.7604, lon: 127.6622 },
+  { name: '청주시', lat: 36.6424, lon: 127.4890 },
+  { name: '천안시', lat: 36.8151, lon: 127.1139 },
+  { name: '창원시', lat: 35.2279, lon: 128.6811 },
+  { name: '포항시', lat: 36.0190, lon: 129.3435 },
+  { name: '제주특별자치도', lat: 33.4996, lon: 126.5312 },
+]
+
+function nearestCityName(lat, lon) {
+  let best = KOREAN_CITIES[0]
+  let bestDist = Infinity
+  for (const city of KOREAN_CITIES) {
+    const d = (city.lat - lat) ** 2 + (city.lon - lon) ** 2
+    if (d < bestDist) {
+      bestDist = d
+      best = city
+    }
+  }
+  return best.name
+}
+
+function describeBackendWeather(condition) {
+  const key = String(condition || '').toLowerCase()
+  if (key.includes('clear')) return { label: '맑음', kind: 'clear', tone: 'clear' }
+  if (key.includes('cloud')) return { label: '구름 많음', kind: 'cloud', tone: 'cloudy' }
+  if (key.includes('rain') || key.includes('drizzle')) return { label: '비', kind: 'rain', tone: 'rain' }
+  if (key.includes('snow')) return { label: '눈', kind: 'snow', tone: 'snow' }
+  if (key.includes('thunder')) return { label: '뇌우', kind: 'rain', tone: 'rain' }
+  if (key.includes('mist') || key.includes('fog') || key.includes('haze') || key.includes('dust')) {
+    return { label: '안개', kind: 'cloud', tone: 'cloudy' }
+  }
+  return { label: '맑음', kind: 'clear', tone: 'clear' }
+}
+
+const nowTime = ref(new Date())
+const weather = reactive({
+  location: '서울특별시',
+  temp: 12,
+  high: 15,
+  low: 5,
+  rainProb: 10,
+  label: '맑음',
+  kind: 'clear',
+  tone: 'clear',
+  live: false,
+  loading: false,
+})
+
+const lockClockText = computed(() => {
+  const d = nowTime.value
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+})
+
+const lockDateText = computed(() => {
+  const d = nowTime.value
+  const days = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일']
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${days[d.getDay()]}`
+})
+
+async function fetchBackendWeather(lat, lon, customLabel = '') {
+  if (import.meta.env.MODE === 'test' || !auth.member) return
+  weather.loading = true
+  try {
+    const query = `latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}`
+    const data = await auth.request(`/external/weather?${query}`)
+    const list = Array.isArray(data?.forecasts) ? data.forecasts : []
+    if (!list.length) return
+    const nowMs = Date.now()
+    const current = list.reduce((best, item) => {
+      const diff = Math.abs(Date.parse(item.forecastAt) - nowMs)
+      const bestDiff = Math.abs(Date.parse(best.forecastAt) - nowMs)
+      return diff < bestDiff ? item : best
+    }, list[0])
+    const temps = list.map(item => Number(item.temperature)).filter(Number.isFinite)
+    const meta = describeBackendWeather(current.weatherCondition)
+    weather.location = customLabel || nearestCityName(lat, lon)
+    if (Number.isFinite(Number(current.temperature))) {
+      weather.temp = Math.round(Number(current.temperature))
+    }
+    if (temps.length) {
+      weather.high = Math.round(Math.max(...temps))
+      weather.low = Math.round(Math.min(...temps))
+    }
+    if (Number.isFinite(Number(current.precipitationProbability))) {
+      weather.rainProb = Math.round(Number(current.precipitationProbability))
+    }
+    weather.label = meta.label
+    weather.kind = meta.kind
+    weather.tone = meta.tone
+    weather.live = true
+  } catch {
+    // Keep graceful fallback weather if API is unavailable or unconfigured
+  } finally {
+    weather.loading = false
+  }
+}
+
+function syncCurrentWeather() {
+  if (import.meta.env.MODE === 'test') return
+  if (typeof navigator !== 'undefined' && navigator.geolocation?.getCurrentPosition) {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        weather.location = nearestCityName(pos.coords.latitude, pos.coords.longitude)
+        fetchBackendWeather(pos.coords.latitude, pos.coords.longitude, weather.location)
+      },
+      () => {
+        fetchBackendWeather(37.5665, 126.9780, '서울특별시')
+      },
+      { timeout: 4500, maximumAge: 300000 },
+    )
+  } else {
+    fetchBackendWeather(37.5665, 126.9780, '서울특별시')
+  }
+}
+
+let clockTimer = null
+onMounted(() => {
+  clockTimer = setInterval(() => { nowTime.value = new Date() }, 30000)
+  syncCurrentWeather()
+})
+
+watch(() => auth.member?.memberId, memberId => {
+  if (memberId != null) syncCurrentWeather()
+})
+
 let dragId = ''
 let startX = 0
 let startY = 0
@@ -140,9 +279,11 @@ function cardStyle(id) {
   }
 }
 
-onBeforeUnmount(stopCardDrag)
+onBeforeUnmount(() => {
+  stopCardDrag()
+  clearInterval(clockTimer)
+})
 
-const desktopApps = computed(() => apps.filter(a => a.desktop))
 const totalLandmarkCount = Object.keys(REGION_LANDMARK_MAP).length
 const tripCount = computed(() => savedTrips.value?.length || 0)
 const rewardCount = computed(() => {
@@ -153,10 +294,10 @@ const rewardPct = computed(() => Math.min(100, Math.max(10, Math.round((rewardCo
 
 const base = import.meta.env.BASE_URL
 const exploreSpots = [
-  { name: '성산일출봉', region: '제주', img: `${base}places/seongsan.jpg`, pos: 'center 58%', to: '/explore?keyword=제주' },
-  { name: '경복궁', region: '서울', img: `${base}places/gyeongbokgung.jpg`, pos: 'center 42%', to: '/explore?keyword=서울' },
-  { name: '해운대', region: '부산', img: `${base}places/haeundae.jpg`, pos: 'center 52%', to: '/explore?keyword=부산' },
-  { name: '전주 한옥마을', region: '전주', img: `${base}places/hanok.jpg`, pos: 'center 32%', to: '/explore?keyword=전주' },
+  { name: '성산일출봉', region: '제주', img: `${base}places/seongsan-croquis.jpg`, pos: 'center 50%', to: '/explore?keyword=제주' },
+  { name: '경복궁', region: '서울', img: `${base}places/gyeongbokgung-croquis.jpg`, pos: 'center 48%', to: '/explore?keyword=서울' },
+  { name: '해운대', region: '부산', img: `${base}places/haeundae-croquis.jpg`, pos: 'center 50%', to: '/explore?keyword=부산' },
+  { name: '전주 한옥마을', region: '전주', img: `${base}places/hanok-croquis.jpg`, pos: 'center 48%', to: '/explore?keyword=전주' },
 ]
 
 function openSearch() {
@@ -167,12 +308,6 @@ function openSearch() {
 function focusChat(initial = '') {
   focusCard('messenger')
   inlineChatRef.value?.focusInput(initial)
-}
-
-function cycleWallpaper() {
-  const idx = wallpaperThemes.findIndex(t => t.id === theme.wallpaper)
-  const next = wallpaperThemes[(idx + 1) % wallpaperThemes.length]
-  theme.setWallpaper(next.id)
 }
 
 defineExpose({ focusChat })
@@ -312,9 +447,9 @@ defineExpose({ focusChat })
             성향 8문항을 체크하면 AI가 동선과 날씨까지 고려한 일정을 바로 제안하고, 내 여행 문서에 저장해 드려요.
           </div>
 
-          <!-- Luminous Water-Wave + Cosmic Horizon Visual -->
-          <div class="y2k-cosmic-stage">
-            <svg class="y2k-cosmic-stage__svg" viewBox="0 0 360 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <!-- Minimal Slim Transparent Smartphone Lock-Screen over Original Cosmic Water-Prism Stage -->
+          <div class="y2k-lockscreen" aria-label="현재 위치 및 실시간 날씨 잠금화면">
+            <svg class="y2k-lockscreen__bg" viewBox="0 0 360 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <defs>
                 <linearGradient id="stage-water" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stop-color="#193d99"/>
@@ -328,12 +463,40 @@ defineExpose({ focusChat })
                   <stop offset="66%" stop-color="#ff7aa8" stop-opacity=".28"/>
                   <stop offset="100%" stop-color="#9e8cff" stop-opacity="0"/>
                 </radialGradient>
+                <linearGradient id="stage-wave-1" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".18"/>
+                  <stop offset="28%" stop-color="#ffffff" stop-opacity=".95"/>
+                  <stop offset="64%" stop-color="#a6f4ff" stop-opacity=".92"/>
+                  <stop offset="100%" stop-color="#e9ff6e" stop-opacity=".25"/>
+                </linearGradient>
+                <linearGradient id="stage-wave-2" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#e9ff6e" stop-opacity=".2"/>
+                  <stop offset="35%" stop-color="#e9ff6e" stop-opacity=".92"/>
+                  <stop offset="70%" stop-color="#ffffff" stop-opacity=".88"/>
+                  <stop offset="100%" stop-color="#9ef2ff" stop-opacity=".2"/>
+                </linearGradient>
+                <linearGradient id="stage-wave-3" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#b8e8ff" stop-opacity=".12"/>
+                  <stop offset="38%" stop-color="#ffffff" stop-opacity=".75"/>
+                  <stop offset="74%" stop-color="#ffd2ea" stop-opacity=".72"/>
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity=".15"/>
+                </linearGradient>
+                <linearGradient id="stage-wave-fill-1" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".24"/>
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="stage-wave-fill-2" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#e9ff6e" stop-opacity=".2"/>
+                  <stop offset="100%" stop-color="#7ce8ff" stop-opacity="0"/>
+                </linearGradient>
               </defs>
               <rect width="360" height="132" fill="url(#stage-water)"/>
               <rect width="360" height="132" fill="url(#stage-prism)"/>
-              <path d="M-10 88 Q 50 64, 118 86 T 248 80 T 370 88" fill="none" stroke="#ffffff" stroke-width="2" stroke-opacity=".82"/>
-              <path d="M-10 106 Q 70 86, 150 108 T 300 98 T 370 108" fill="none" stroke="#e9ff6e" stroke-width="1.5" stroke-opacity=".78"/>
-              <path d="M-10 120 Q 90 104, 180 120 T 370 116" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity=".55"/>
+              <path d="M-10 88 Q 50 64, 118 86 T 248 80 T 370 88 L370 132 L-10 132 Z" fill="url(#stage-wave-fill-1)"/>
+              <path d="M-10 106 Q 70 86, 150 108 T 300 98 T 370 108 L370 132 L-10 132 Z" fill="url(#stage-wave-fill-2)"/>
+              <path d="M-10 88 Q 50 64, 118 86 T 248 80 T 370 88" fill="none" stroke="url(#stage-wave-1)" stroke-width="2.2" stroke-linecap="round"/>
+              <path d="M-10 106 Q 70 86, 150 108 T 300 98 T 370 108" fill="none" stroke="url(#stage-wave-2)" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M-10 120 Q 90 104, 180 120 T 370 116" fill="none" stroke="url(#stage-wave-3)" stroke-width="1.4" stroke-linecap="round"/>
               <g fill="#ffffff" shape-rendering="crispEdges">
                 <path d="M56 26h2v6h6v2h-6v6h-2v-6h-6v-2h6z"/>
                 <path d="M294 22h2v5h5v2h-5v5h-2v-5h-5v-2h5z" fill="#e9ff6e"/>
@@ -341,9 +504,58 @@ defineExpose({ focusChat })
                 <rect x="218" y="42" width="4" height="4" fill="#e9ff6e"/>
               </g>
             </svg>
-            <div class="y2k-cosmic-stage__overlay">
-              <span class="y2k-stage-tag os-mono">WATER · COSMIC · RETRO</span>
-              <span class="y2k-stage-sub">AI Route &amp; Weather Sync</span>
+
+            <div class="y2k-lockscreen__inner">
+              <!-- Centered Minimal Transparent Lock-Screen Stack -->
+              <div class="ls-center">
+                <button
+                  type="button"
+                  class="ls-loc-btn"
+                  :disabled="weather.loading"
+                  title="현재 위치 날씨 새로고침"
+                  @click.stop="syncCurrentWeather"
+                >
+                  <svg class="ls-pin-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 14s4.5-4.1 4.5-7.6a4.5 4.5 0 1 0-9 0C3.5 9.9 8 14 8 14Z" stroke="currentColor" stroke-width="1.2"/>
+                    <circle cx="8" cy="6.4" r="1.5" stroke="currentColor" stroke-width="1.2"/>
+                  </svg>
+                  <span class="ls-city">{{ weather.location }}</span>
+                </button>
+
+                <span class="ls-date">{{ lockDateText }}</span>
+                <span class="ls-clock os-mono">{{ lockClockText }}</span>
+
+                <div class="ls-hairline" aria-hidden="true"/>
+
+                <div class="ls-weather-row">
+                  <svg v-if="weather.kind === 'clear'" class="ls-w-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.3"/>
+                    <path d="M12 2.8v2.2M12 19v2.2M4.8 12H2.6M21.4 12h-2.2M6.2 6.2 4.7 4.7M19.3 19.3l-1.5-1.5M17.8 6.2l1.5-1.5M4.7 19.3l1.5-1.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                  </svg>
+                  <svg v-else-if="weather.kind === 'rain'" class="ls-w-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M6.5 14.5h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.2 6.8a3.8 3.8 0 0 0-1.7 7.7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+                    <path d="M9 17.5 8 20.5M13 17.5 12 20.5M17 17.5 16 20.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                  </svg>
+                  <svg v-else-if="weather.kind === 'snow'" class="ls-w-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                  </svg>
+                  <svg v-else class="ls-w-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M6.5 16.5h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.2 8.8a3.8 3.8 0 0 0-1.7 7.7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+                  </svg>
+                  <strong class="ls-temp os-mono">{{ weather.temp }}°</strong>
+                  <span class="ls-cond">{{ weather.label }}</span>
+                </div>
+
+                <div class="ls-sub-row os-mono">
+                  <span>최고 {{ weather.high }}°</span>
+                  <span class="ls-dot" aria-hidden="true">·</span>
+                  <span>최저 {{ weather.low }}°</span>
+                  <span class="ls-dot" aria-hidden="true">·</span>
+                  <span>강수 {{ weather.rainProb }}%</span>
+                </div>
+              </div>
+
+              <span class="ls-home-bar" aria-hidden="true"/>
             </div>
           </div>
         </div>
@@ -355,36 +567,14 @@ defineExpose({ focusChat })
         </footer>
       </section>
 
-      <!-- Floating Translucent Mini-Toolbar Pill (+ Theme Cycle & Reset Layout) -->
-      <div class="y2k-float-pill" role="toolbar" aria-label="빠른 도구">
-        <RouterLink to="/collection" title="수집품 보관함"><OsIcon name="collection" :size="18"/></RouterLink>
-        <RouterLink to="/records" title="여행 일기"><OsIcon name="records" :size="18"/></RouterLink>
-        <RouterLink to="/tourism-updates" title="관광 소식·축제"><OsIcon name="calendar" :size="16"/></RouterLink>
-        <button type="button" class="y2k-pill-action" title="배경 테마 전환 (물결/우주/CRT)" @click="cycleWallpaper">
-          <OsIcon name="sparkle" :size="15"/>
-        </button>
-        <button v-if="hasMoved" type="button" class="y2k-pill-reset" title="창 위치 초기화" @click="resetCards">
-          창 정렬
-        </button>
-      </div>
-
-      <!-- Compact Desktop Shortcut Bar -->
-      <nav class="os-desktop__icons y2k-files-win" aria-label="바탕화면 프로그램">
-        <RouterLink
-          v-for="item in desktopApps"
-          :key="item.id"
-          :to="item.path"
-          class="os-desk-icon"
-        >
-          <OsIcon :name="item.icon" :size="26"/>
-          <span class="os-desk-icon__label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
+      <button v-if="hasMoved" type="button" class="y2k-pill-reset y2k-pill-reset--solo" title="창 위치 초기화" @click="resetCards">
+        창 위치 초기화
+      </button>
     </div>
 
     <!-- ═══════════ COLUMN 3 (RIGHT): Draggable Cosmic Wave Player + Draggable Lime Messenger ═══════════ -->
     <div class="y2k-col y2k-col--right">
-      <!-- Draggable Cosmic Cobalt Wave Player Widget -->
+      <!-- Draggable Silver-White Portable Earphone Music Player Widget -->
       <section
         class="y2k-wave-card"
         :class="{ 'is-focused': activeCard === 'wave' }"
@@ -394,10 +584,19 @@ defineExpose({ focusChat })
       >
         <header class="y2k-wave-card__head is-draggable" @pointerdown="startCardDrag('wave', $event)">
           <span class="y2k-wave-card__title">
-            <OsPixelSprites kind="starburst" :size="20"/>
-            <span class="os-kicker y2k-wave-card__kicker">TRIPBIT WAVE · COSMIC</span>
+            <span class="y2k-earphone-badge" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none">
+                <path d="M3.5 11.5v-1.2a6.5 6.5 0 0 1 13 0v1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                <rect x="2.5" y="10.8" width="3.2" height="5.4" rx="1.6" fill="currentColor"/>
+                <rect x="14.3" y="10.8" width="3.2" height="5.4" rx="1.6" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="os-kicker y2k-wave-card__kicker">TRIPBIT AUDIO · PLAYER</span>
           </span>
-          <span class="os-mono y2k-wave-card__count">{{ rewardCount }} / {{ totalLandmarkCount }}</span>
+          <span class="y2k-wave-card__right">
+            <span class="y2k-speaker-dots" aria-hidden="true"><i/><i/><i/><i/></span>
+            <span class="os-mono y2k-wave-card__count">{{ rewardCount }} / {{ totalLandmarkCount }}</span>
+          </span>
         </header>
 
         <!-- Glowing Aurora / Spectrum Audio Wave Music Player Visualizer -->
@@ -647,18 +846,18 @@ defineExpose({ focusChat })
 }
 .y2k-photo-tile {
   position: relative;
-  border: 1.5px solid rgba(255, 255, 255, .95);
+  border: 1.5px solid rgba(17, 34, 71, .16);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--os-sky-100);
-  box-shadow: 0 6px 14px -8px rgba(24, 58, 138, .28);
+  background: #ffffff;
+  box-shadow: 0 6px 14px -10px rgba(17, 34, 71, .22);
   text-decoration: none;
   transition: transform var(--os-fast), box-shadow var(--os-fast), border-color var(--os-fast);
 }
 .y2k-photo-tile:hover,
 .y2k-photo-tile.is-picked {
-  border-color: var(--os-blue-400);
-  box-shadow: 0 10px 20px -10px rgba(47, 105, 228, .42);
+  border-color: var(--os-blue-500);
+  box-shadow: 0 10px 20px -10px rgba(47, 105, 228, .35);
 }
 .y2k-photo-tile img {
   width: 100%;
@@ -667,40 +866,45 @@ defineExpose({ focusChat })
   display: block;
   transition: transform var(--os-mid) var(--os-ease);
 }
-.y2k-photo-tile:hover img { transform: scale(1.06); }
+.y2k-photo-tile:hover img { transform: scale(1.05); }
 .y2k-photo-tile__scrim {
   position: absolute;
   inset: auto 0 0 0;
-  height: 52%;
-  background: linear-gradient(180deg, rgba(17, 34, 71, 0) 0%, rgba(17, 34, 71, .76) 100%);
+  height: 30%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(246, 251, 255, .82) 100%);
   pointer-events: none;
 }
 .y2k-photo-tile__caption {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 9px;
-  display: flex;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(47, 105, 228, .22);
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: blur(6px);
 }
 .y2k-photo-tile__region {
   flex: none;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(233, 255, 110, .92);
-  color: var(--os-ink);
-  font-size: 10.5px;
+  background: var(--os-blue-600);
+  color: #ffffff;
+  font-size: 10px;
   font-weight: 800;
   line-height: 1.2;
 }
 .y2k-photo-tile__name {
-  color: var(--os-white);
-  font-size: 12.5px;
-  font-weight: 750;
+  color: var(--os-ink);
+  font-size: 12px;
+  font-weight: 800;
   letter-spacing: -0.01em;
-  text-shadow: 0 1px 4px rgba(10, 22, 50, .65);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -806,17 +1010,153 @@ defineExpose({ focusChat })
   background: var(--os-lime-soft); color: var(--os-ink); font-size: 12px; line-height: 1.45; font-weight: 600;
 }
 
-.y2k-cosmic-stage {
-  position: relative; flex: 1; min-height: 92px;
-  border: 1.5px solid var(--os-line-strong); border-radius: 8px; overflow: hidden;
+/* ─── Minimal Slim Transparent Smartphone Lock-Screen over Original Cosmic Stage ─── */
+.y2k-lockscreen {
+  position: relative;
+  flex: 1;
+  min-height: 210px;
+  border: 1.5px solid var(--os-line-strong);
+  border-radius: 10px;
+  overflow: hidden;
 }
-.y2k-cosmic-stage__svg { width: 100%; height: 100%; display: block; }
-.y2k-cosmic-stage__overlay { position: absolute; left: 10px; bottom: 8px; display: grid; gap: 2px; }
-.y2k-stage-tag {
-  display: inline-block; width: fit-content; padding: 1px 7px; border-radius: 3px;
-  background: var(--os-lime); color: var(--os-ink); font-size: 10px; font-weight: 800;
+
+.y2k-lockscreen__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
-.y2k-stage-sub { color: var(--os-white); font-size: 12px; font-weight: 700; text-shadow: 0 1px 4px rgba(17, 34, 71, .65); }
+
+.y2k-lockscreen__inner {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  padding: 16px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  color: #ffffff;
+}
+
+.ls-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  background: transparent;
+}
+
+.ls-loc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .94);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 8px rgba(12, 28, 72, .38);
+  cursor: pointer;
+  transition: opacity var(--os-fast);
+}
+
+.ls-loc-btn:hover:not(:disabled) {
+  opacity: .78;
+}
+
+.ls-pin-svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.ls-date {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, .82);
+  text-shadow: 0 1px 6px rgba(12, 28, 72, .32);
+}
+
+.ls-clock {
+  font-size: clamp(40px, 4.1vw, 52px);
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-shadow: 0 4px 18px rgba(10, 24, 68, .28);
+}
+
+.ls-hairline {
+  width: 44px;
+  height: 1px;
+  margin: 5px 0 4px;
+  background: rgba(255, 255, 255, .42);
+}
+
+.ls-weather-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+}
+
+.ls-w-svg {
+  width: 21px;
+  height: 21px;
+  color: #ffffff;
+  filter: drop-shadow(0 1px 6px rgba(12, 28, 72, .3));
+}
+
+.ls-temp {
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(12, 28, 72, .32);
+}
+
+.ls-cond {
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, .92);
+  text-shadow: 0 1px 6px rgba(12, 28, 72, .3);
+}
+
+.ls-sub-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, .82);
+  text-shadow: 0 1px 6px rgba(12, 28, 72, .28);
+}
+
+.ls-dot {
+  opacity: .55;
+}
+
+.ls-home-bar {
+  width: 68px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .52);
+  margin-top: 6px;
+}
 
 .y2k-planner-card__actions {
   display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--os-line); flex: none;
@@ -830,60 +1170,72 @@ defineExpose({ focusChat })
 .y2k-split-btn--accept { background: var(--os-btn-lime-gloss); color: var(--os-ink); font-weight: 800; }
 .y2k-split-btn:hover { filter: brightness(.97); text-decoration: none; }
 
-/* Floating translucent pill bar */
-.y2k-float-pill {
-  align-self: center; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px;
-  border: 1.5px solid rgba(255, 255, 255, .95); border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(226, 240, 255, .86) 100%);
-  box-shadow: 0 6px 16px -6px rgba(24, 58, 138, .3); flex: none;
-}
-.y2k-float-pill a,
-.y2k-pill-action {
-  width: 28px; height: 28px; border-radius: 999px; border: 0; background: transparent;
-  display: grid; place-items: center; color: var(--os-blue-700);
-  transition: background var(--os-fast), transform var(--os-fast);
-}
-.y2k-float-pill a:hover,
-.y2k-pill-action:hover { background: var(--os-lime-soft); transform: scale(1.1); }
 .y2k-pill-reset {
-  height: 24px; padding: 0 9px; border: 1px solid var(--os-lime-border); border-radius: 999px;
+  height: 26px; padding: 0 12px; border: 1px solid var(--os-lime-border); border-radius: 999px;
   background: var(--os-lime-soft); color: var(--os-ink); font-size: 11px; font-weight: 750;
 }
-
-/* Desktop icons folder bar */
-.y2k-files-win {
-  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 7px 8px;
-  border: 1.5px solid rgba(255, 255, 255, .9); border-radius: 10px;
-  background: rgba(255, 255, 255, .8); backdrop-filter: blur(12px);
-  box-shadow: 0 8px 20px -10px rgba(24, 58, 138, .25); flex: none;
-}
-.os-desk-icon {
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 4px 2px; border-radius: 6px; color: var(--os-ink); text-align: center; text-decoration: none;
-  transition: background var(--os-fast), transform var(--os-fast);
-}
-.os-desk-icon:hover { background: var(--os-lime-soft); transform: translateY(-2px); text-decoration: none; }
-.os-desk-icon__label {
-  font-size: 9.5px; font-weight: 700; line-height: 1.15;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+.y2k-pill-reset--solo {
+  align-self: center;
+  flex: none;
+  box-shadow: 0 6px 14px -6px rgba(24, 58, 138, .28);
 }
 
-/* Right Column: Cosmic Audio Wave Music Player + Messenger */
+/* Right Column: Metallic Silver-White Portable Earphone Player + Messenger */
 .y2k-wave-card {
-  position: relative; padding: 12px 14px;
-  border: 1.5px solid #5691ff; border-radius: 14px;
-  background: linear-gradient(160deg, #1b3fb0 0%, #10256e 52%, #1d47b8 100%);
+  position: relative;
+  padding: 12px 14px;
+  border: 1.5px solid #c7d0dc;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #ffffff 0%, #f2f4f8 46%, #e2e7ef 86%, #f6f8fb 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .38),
-    inset 0 -1px 0 rgba(56, 201, 245, .25),
-    var(--os-shadow);
-  color: var(--os-white); display: grid; gap: 9px; flex: none;
+    inset 0 1.5px 0 rgba(255, 255, 255, .98),
+    inset 0 -2px 0 rgba(148, 163, 184, .28),
+    0 14px 28px -16px rgba(15, 23, 42, .26);
+  color: #1e293b;
+  display: grid;
+  gap: 9px;
+  flex: none;
 }
-.y2k-wave-card.is-focused { border-color: var(--os-lime); }
-.y2k-wave-card__head { display: flex; justify-content: space-between; align-items: center; }
-.y2k-wave-card__title { display: inline-flex; align-items: center; gap: 6px; }
-.y2k-wave-card__kicker { color: var(--os-lime); }
-.y2k-wave-card__count { font-size: 11px; color: #a5f3fc; font-weight: 700; }
+.y2k-wave-card.is-focused {
+  border-color: #94a3b8;
+  box-shadow:
+    inset 0 1.5px 0 #ffffff,
+    0 18px 34px -16px rgba(15, 23, 42, .34);
+}
+.y2k-wave-card__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.y2k-wave-card__title { display: inline-flex; align-items: center; gap: 7px; }
+.y2k-earphone-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  color: #334155;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(15, 23, 42, .08);
+}
+.y2k-earphone-badge svg { width: 14px; height: 14px; }
+.y2k-wave-card__kicker { color: #475569; letter-spacing: 0.08em; }
+.y2k-wave-card__right { display: inline-flex; align-items: center; gap: 8px; }
+.y2k-speaker-dots { display: inline-flex; gap: 3px; }
+.y2k-speaker-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #94a3b8;
+  box-shadow: inset 0 1px 1px rgba(15, 23, 42, .35);
+}
+.y2k-wave-card__count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, .82);
+  font-size: 10.5px;
+  color: #334155;
+  font-weight: 700;
+}
 
 .y2k-wave-track {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -892,55 +1244,65 @@ defineExpose({ focusChat })
   display: grid; gap: 1px; min-width: 0;
 }
 .y2k-wave-track__title {
-  font-size: 12.5px; font-weight: 750; color: #ffffff;
+  font-size: 12.5px; font-weight: 800; color: #1e293b;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .y2k-wave-track__sub {
-  font-size: 10.5px; color: #b8dcff;
+  font-size: 10.5px; color: #64748b;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .y2k-wave-eq {
-  flex: none; padding: 2px 7px; border-radius: 999px;
-  border: 1px solid rgba(124, 232, 255, .4);
-  background: rgba(8, 18, 56, .55);
-  color: #7ce8ff; font-size: 9.5px; font-weight: 700;
+  flex: none; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #e8edf4 100%);
+  color: #475569; font-size: 9.5px; font-weight: 700;
+  box-shadow: inset 0 1px 0 #ffffff;
 }
 
 .y2k-wave-card__meter { display: grid; gap: 4px; }
 .y2k-wave-bar {
   position: relative; height: 6px; border-radius: 999px;
-  background: rgba(255, 255, 255, .18);
-  box-shadow: inset 0 1px 2px rgba(6, 12, 36, .45);
+  background: linear-gradient(180deg, #cbd5e1 0%, #e2e8f0 100%);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .16);
 }
 .y2k-wave-bar__fill {
   position: relative; display: block; height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, #2ef2d5 0%, #38c9f5 48%, #e9ff6e 100%);
-  box-shadow: 0 0 10px rgba(46, 242, 213, .65);
+  background: linear-gradient(90deg, #64748b 0%, #94a3b8 52%, #38bdf8 100%);
+  box-shadow: 0 0 8px rgba(56, 189, 248, .35);
 }
 .y2k-wave-bar__knob {
-  position: absolute; right: -4px; top: 50%; transform: translateY(-50%);
-  width: 10px; height: 10px; border-radius: 50%;
-  background: #ffffff; border: 2px solid #2ef2d5;
-  box-shadow: 0 0 8px rgba(46, 242, 213, .9);
+  position: absolute; right: -5px; top: 50%; transform: translateY(-50%);
+  width: 11px; height: 11px; border-radius: 50%;
+  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+  border: 1.5px solid #64748b;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, .25);
 }
-.y2k-wave-times { display: flex; justify-content: space-between; font-size: 10px; color: #bfe6ff; }
+.y2k-wave-times { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: 600; }
 
 .y2k-wave-card__controls { display: flex; justify-content: space-between; gap: 6px; }
 .y2k-wave-btn {
-  flex: 1; height: 28px; display: grid; place-items: center;
-  border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px;
-  background: rgba(255, 255, 255, .12);
-  color: var(--os-white); font-size: 11px; font-weight: 700; text-decoration: none;
+  flex: 1; height: 30px; display: grid; place-items: center;
+  border: 1px solid #cbd5e1; border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #e5ebf2 100%);
+  color: #334155; font-size: 11px; font-weight: 750; text-decoration: none;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 5px -2px rgba(15, 23, 42, .16);
   transition: background var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
 }
-.y2k-wave-btn:hover { background: rgba(255, 255, 255, .24); transform: translateY(-1px); text-decoration: none; }
-.y2k-wave-btn--play {
-  border-color: #d9f94d;
-  background: linear-gradient(180deg, #f6ff99 0%, #dffb52 100%);
-  color: var(--os-ink);
-  box-shadow: 0 4px 12px -4px rgba(233, 255, 110, .65);
+.y2k-wave-btn:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #dbe3ee 100%);
+  transform: translateY(-1px);
+  text-decoration: none;
 }
-.y2k-wave-btn--play:hover { filter: brightness(1.05); }
+.y2k-wave-btn--play {
+  border-color: #94a3b8;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 10px -4px rgba(15, 23, 42, .45);
+}
+.y2k-wave-btn--play:hover {
+  background: linear-gradient(180deg, #475569 0%, #1e293b 100%);
+  color: #ffffff;
+}
 
 /* Messenger Window */
 .y2k-messenger { flex: 1; min-height: 220px; }
@@ -952,16 +1314,11 @@ defineExpose({ focusChat })
     grid-template-columns: 1fr 1fr; overflow: auto; height: auto; min-height: 100%; padding-bottom: 18px;
   }
   .y2k-col--right { grid-column: 1 / -1; }
-  .y2k-files-win { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .y2k-desk { grid-template-columns: 1fr; padding: 4px 2px 16px; gap: 10px; }
   .y2k-win, .y2k-wave-card { transform: none !important; }
   .y2k-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
   .y2k-photo-tile { aspect-ratio: 4 / 3; }
-  .y2k-files-win { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@media (max-width: 440px) {
-  .y2k-files-win { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

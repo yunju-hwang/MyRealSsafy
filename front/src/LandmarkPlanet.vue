@@ -132,10 +132,10 @@ function regionFill(areaId) {
 
 function regionStroke(areaId) {
   const mapped = mapRegion(areaId)
-  if (props.selectedRegion === mapped || isHighlighted(areaId)) return '#1d4ed8'
-  if (activeRegions.value.has(mapped)) return '#2563eb'
-  if (ownedRegions.value.has(mapped)) return '#16a34a'
-  return '#5b9cf6'
+  if (props.selectedRegion === mapped || isHighlighted(areaId)) return 'rgba(100, 140, 210, 0.62)'
+  if (activeRegions.value.has(mapped)) return 'rgba(118, 162, 224, 0.5)'
+  if (ownedRegions.value.has(mapped)) return 'rgba(116, 184, 148, 0.5)'
+  return 'rgba(148, 163, 184, 0.38)'
 }
 
 function regionWaveStyle(areaId) {
@@ -188,21 +188,21 @@ function regionWaveStyle(areaId) {
             <path v-for="area in collectionRegions" :key="'clip-' + area.id" :d="area.d" />
           </clipPath>
 
-          <!-- Tight Crisp Shadow (zero haze) -->
+          <!-- Soft Subtle Shadow -->
           <filter :id="`${svgUid}-shadow`" x="-8%" y="-8%" width="118%" height="118%">
-            <feDropShadow dx="0" dy="2" stdDeviation="1.4" flood-color="#1d4ed8" flood-opacity="0.18" />
+            <feDropShadow dx="0" dy="1.8" stdDeviation="1.3" flood-color="#94a3b8" flood-opacity="0.16" />
           </filter>
         </defs>
 
-        <!-- Crisp Peninsula Silhouette Rim -->
+        <!-- Soft Peninsula Silhouette Rim -->
         <g pointer-events="none" :filter="`url(#${svgUid}-shadow)`">
           <path
             v-for="area in collectionRegions"
             :key="'rim-' + area.id"
             :d="area.d"
-            fill="#d9efff"
-            stroke="#2f69e4"
-            stroke-width="2.2"
+            fill="#eef6ff"
+            stroke="rgba(148, 163, 184, 0.36)"
+            stroke-width="1.35"
             stroke-linejoin="round"
             stroke-linecap="round"
           />
@@ -220,10 +220,10 @@ function regionWaveStyle(areaId) {
             :stroke="regionStroke(area.id)"
             :stroke-width="
               isHighlighted(area.id) || selectedRegion === mapRegion(area.id)
-                ? 1.7
+                ? 1.25
                 : metroEnclaves.has(area.id)
-                  ? 1.0
-                  : 1.15
+                  ? 0.78
+                  : 0.9
             "
             stroke-linecap="round"
             stroke-linejoin="round"

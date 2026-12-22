@@ -7,6 +7,13 @@ import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import TravelMap from './TravelMap.vue'
 import NotionBlogEditor from './NotionBlogEditor.vue'
+import CommentDotEmoji from './CommentDotEmoji.vue'
+import {
+  COMMENT_DOT_EMOJIS,
+  encodeCommentDotEmoji,
+  getCommentDotEmoji,
+  parseCommentDotEmoji,
+} from './commentDotEmojis'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +27,8 @@ const boardBadge = {
   QNA: 'os-badge--coral',
 }
 const board = ref('')
+const activityTab = ref('all') // 'all' | 'my-posts' | 'my-comments'
+const myComments = ref(null)
 const contentRef = ref(null)
 const keyword = ref('')
 const search = ref('')
@@ -35,6 +44,7 @@ const noticeDetailError = ref('')
 const comments = ref(null)
 const commentPage = ref(0)
 const commentText = ref('')
+const commentEmoji = ref('')
 const replyTo = ref(null)
 const editingComment = ref(null)
 const draft = ref(null)
@@ -65,17 +75,127 @@ function login(query = {}, course = null) {
   return router.push({ path: '/login', query: { next }, state: { courseDraft: course } })
 }
 
-watch([board, search, moderation], () => {
+watch([board, activityTab, search, moderation], () => {
   page.value = 0
   if (contentRef.value) contentRef.value.scrollTop = 0
 }, { flush: 'sync' })
-watch([board, search, page, moderation, refreshList], async ([type, term, index, manage], _, onCleanup) => {
+
+function isOwnRecord(item) {
+  if (!auth.member || !item) return false
+  if (item.memberId != null && auth.member.memberId != null) {
+    return Number(item.memberId) === Number(auth.member.memberId)
+  }
+  return Boolean(auth.member.nickname && item.nickname === auth.member.nickname)
+}
+
+async function fetchAllRecentPosts(term = '', maxPages = 5) {
+  const collected = []
+  let idx = 0
+  let hasNext = true
+  while (hasNext && idx < maxPages) {
+    const params = new URLSearchParams({ page: idx, size: 100 })
+    if (term) params.set('keyword', term)
+    const res = await api('/posts?' + params)
+    const items = Array.isArray(res?.content) ? res.content : []
+    collected.push(...items)
+    hasNext = Boolean(res?.hasNext && items.length)
+    idx++
+  }
+  return collected
+}
+
+watch([board, activityTab, search, page, moderation, () => auth.member?.memberId, refreshList], async ([type, tab, term, index, manage], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   loading.value = true
   listError.value = ''
   list.value = null
+  myComments.value = null
   try {
+    if (!manage && tab === 'my-posts') {
+      if (!auth.member) {
+        if (active) list.value = { content: [], totalPages: 0, hasNext: false }
+        return
+      }
+      const allPosts = await fetchAllRecentPosts(term, 5)
+      if (!active) return
+      const mine = allPosts.filter(isOwnRecord)
+      const pageSize = 8
+      const totalPages = Math.ceil(mine.length / pageSize)
+      const safePage = totalPages > 0 ? Math.min(index, totalPages - 1) : 0
+      if (safePage !== index) {
+        page.value = safePage
+        return
+      }
+      list.value = {
+        content: mine.slice(safePage * pageSize, (safePage + 1) * pageSize),
+        totalPages,
+        hasNext: safePage + 1 < totalPages,
+        totalElements: mine.length,
+      }
+      return
+    }
+
+    if (!manage && tab === 'my-comments') {
+      if (!auth.member) {
+        if (active) myComments.value = { content: [], totalPages: 0, hasNext: false }
+        return
+      }
+      const recentPosts = await fetchAllRecentPosts('', 2)
+      if (!active) return
+      const targets = recentPosts.slice(0, 40)
+      const found = []
+      const chunkSize = 8
+      for (let i = 0; i < targets.length; i += chunkSize) {
+        const chunk = targets.slice(i, i + chunkSize)
+        const settled = await Promise.allSettled(
+          chunk.map(async post => {
+            const res = await api(`/posts/${post.postId}/comments?page=0&size=100`)
+            const items = Array.isArray(res?.content) ? res.content : []
+            return items
+              .filter(isOwnRecord)
+              .map(comment => ({
+                ...comment,
+                postId: post.postId,
+                postTitle: post.title,
+                postBoardType: post.boardType,
+              }))
+          }),
+        )
+        if (!active) return
+        for (const res of settled) {
+          if (res.status === 'fulfilled') found.push(...res.value)
+        }
+      }
+      const lowered = term.toLowerCase()
+      const filtered = lowered
+        ? found.filter(entry =>
+            parseCommentDotEmoji(entry.content).text.toLowerCase().includes(lowered)
+            || String(entry.postTitle || '').toLowerCase().includes(lowered),
+          )
+        : found
+      filtered.sort((a, b) => {
+        const ta = a.createdAt ? Date.parse(a.createdAt) : 0
+        const tb = b.createdAt ? Date.parse(b.createdAt) : 0
+        if (tb !== ta) return tb - ta
+        return Number(b.commentId || 0) - Number(a.commentId || 0)
+      })
+      const pageSize = 8
+      const totalPages = Math.ceil(filtered.length / pageSize)
+      const safePage = totalPages > 0 ? Math.min(index, totalPages - 1) : 0
+      if (safePage !== index) {
+        page.value = safePage
+        return
+      }
+      myComments.value = {
+        content: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+        totalPages,
+        hasNext: safePage + 1 < totalPages,
+        totalElements: filtered.length,
+      }
+      return
+    }
+
     const params = new URLSearchParams({ page: index, size: 8 })
     if (type && !manage) params.set('boardType', type)
     if (term && !manage) params.set('keyword', term)
@@ -93,10 +213,33 @@ watch([board, search, page, moderation, refreshList], async ([type, term, index,
   }
 }, { immediate: true })
 
+function selectBoard(nextBoard) {
+  activityTab.value = 'all'
+  board.value = nextBoard
+}
+
+function selectActivityTab(nextTab) {
+  activityTab.value = nextTab
+  if (nextTab !== 'all') board.value = ''
+}
+
 function resetComment() {
   commentText.value = ''
+  commentEmoji.value = ''
   editingComment.value = null
   replyTo.value = null
+}
+
+function toggleCommentEmoji(id) {
+  commentEmoji.value = commentEmoji.value === id ? '' : id
+}
+
+function startEditComment(item) {
+  resetComment()
+  const parsed = parseCommentDotEmoji(item.content)
+  editingComment.value = item.commentId
+  commentEmoji.value = parsed.emojiId
+  commentText.value = parsed.text
 }
 
 watch(selectedId, () => {
@@ -383,7 +526,7 @@ function like() {
 }
 
 function saveComment() {
-  const content = commentText.value.trim()
+  const content = encodeCommentDotEmoji(commentText.value, commentEmoji.value)
   if (!content) return
   const id = selectedId.value
   const editing = editingComment.value
@@ -395,6 +538,7 @@ function saveComment() {
     if (!active() || id !== selectedId.value) return
     resetComment()
     refreshComments.value++
+    if (activityTab.value === 'my-comments') refreshList.value++
   })
 }
 
@@ -554,9 +698,9 @@ function formatDate(value) {
       <button
         type="button"
         class="os-tab"
-        :class="{ 'is-active': !board }"
-        :aria-pressed="!board"
-        @click="board = ''"
+        :class="{ 'is-active': activityTab === 'all' && !board }"
+        :aria-pressed="activityTab === 'all' && !board"
+        @click="selectBoard('')"
       >
         전체
       </button>
@@ -565,11 +709,30 @@ function formatDate(value) {
         :key="key"
         type="button"
         class="os-tab"
-        :class="{ 'is-active': board === key }"
-        :aria-pressed="board === key"
-        @click="board = key"
+        :class="{ 'is-active': activityTab === 'all' && board === key }"
+        :aria-pressed="activityTab === 'all' && board === key"
+        @click="selectBoard(key)"
       >
         {{ label }}
+      </button>
+      <span class="cm-tabs__divider" aria-hidden="true" />
+      <button
+        type="button"
+        class="os-tab cm-tab-mine"
+        :class="{ 'is-active': activityTab === 'my-posts' }"
+        :aria-pressed="activityTab === 'my-posts'"
+        @click="selectActivityTab('my-posts')"
+      >
+        내 글 보기
+      </button>
+      <button
+        type="button"
+        class="os-tab cm-tab-mine"
+        :class="{ 'is-active': activityTab === 'my-comments' }"
+        :aria-pressed="activityTab === 'my-comments'"
+        @click="selectActivityTab('my-comments')"
+      >
+        내 댓글 보기
       </button>
     </nav>
 
@@ -842,12 +1005,25 @@ function formatDate(value) {
                   :class="{ 'community-reply': item.parentCommentId, 'is-accepted': item.accepted }"
                 >
                   <div class="cm-comment__meta">
+                    <span
+                      v-if="parseCommentDotEmoji(item.content).emojiId"
+                      class="cm-comment__dot-pill"
+                      :style="{
+                        background: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.bg,
+                        borderColor: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.border,
+                        color: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.ink,
+                      }"
+                      :title="getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label"
+                    >
+                      <CommentDotEmoji :kind="parseCommentDotEmoji(item.content).emojiId" :size="20" />
+                      <span>{{ getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label }}</span>
+                    </span>
                     <span v-if="item.parentCommentId" class="os-badge">답글</span>
                     <strong class="cm-comment__author">{{ item.nickname }}</strong>
                     <span class="os-meta os-mono">{{ formatDate(item.createdAt) }}</span>
                     <strong v-if="item.accepted" class="os-badge os-badge--lime">채택된 답변</strong>
                   </div>
-                  <p class="community-content">{{ item.content }}</p>
+                  <p class="community-content">{{ parseCommentDotEmoji(item.content).text }}</p>
                   <div v-if="auth.member" class="cm-actions">
                     <button
                       v-if="!item.parentCommentId"
@@ -863,7 +1039,7 @@ function formatDate(value) {
                       type="button"
                       class="os-btn os-btn--sm"
                       :disabled="busy"
-                      @click="resetComment(); editingComment = item.commentId; commentText = item.content"
+                      @click="startEditComment(item)"
                     >
                       수정
                     </button>
@@ -897,6 +1073,26 @@ function formatDate(value) {
               </div>
 
               <form v-if="auth.member" class="os-group cm-comment-form" @submit.prevent="saveComment">
+                <div class="cm-dot-picker" role="group" aria-label="댓글 도트 표정 선택">
+                  <span class="cm-dot-picker__label os-mono">DOT MOOD</span>
+                  <div class="cm-dot-picker__list">
+                    <button
+                      v-for="mood in COMMENT_DOT_EMOJIS"
+                      :key="mood.id"
+                      type="button"
+                      class="cm-dot-btn"
+                      :class="{ 'is-selected': commentEmoji === mood.id }"
+                      :style="commentEmoji === mood.id ? { background: mood.bg, borderColor: mood.border, color: mood.ink } : undefined"
+                      :aria-pressed="commentEmoji === mood.id"
+                      :aria-label="`도트 표정 ${mood.label}`"
+                      :disabled="busy"
+                      @click="toggleCommentEmoji(mood.id)"
+                    >
+                      <CommentDotEmoji :kind="mood.id" :size="24" />
+                      <span>{{ mood.label }}</span>
+                    </button>
+                  </div>
+                </div>
                 <label class="os-field">
                   <span>{{ editingComment ? '댓글 수정' : replyTo ? replyTo.nickname + '님에게 답글' : '댓글 작성' }}</span>
                   <textarea v-model="commentText" class="os-textarea" required maxlength="2000" rows="3" :readonly="busy"></textarea>
@@ -925,7 +1121,7 @@ function formatDate(value) {
       <!-- List View -->
       <template v-else>
         <!-- Pinned / Recent Notices at the very top -->
-        <section v-if="!moderation && (noticesLoading || notices.length)" class="os-panel cm-notices" aria-label="공지사항">
+        <section v-if="!moderation && activityTab === 'all' && (noticesLoading || notices.length)" class="os-panel cm-notices" aria-label="공지사항">
           <header class="cm-notices__head">
             <div class="cm-notices__title">
               <OsIcon name="bell" :size="15"/>
@@ -956,9 +1152,19 @@ function formatDate(value) {
 
         <div class="os-panel cm-banner">
           <div class="cm-banner__copy">
-            <span class="os-kicker">TRIPBIT BBS // COMMUNITY</span>
-            <h1>커뮤니티</h1>
-            <p class="os-meta">여행 후기와 코스를 나누고 궁금한 점을 물어보세요.</p>
+            <span class="os-kicker">
+              {{ activityTab === 'my-posts' ? 'MY ACTIVITY // POSTS' : activityTab === 'my-comments' ? 'MY ACTIVITY // COMMENTS' : 'TRIPBIT BBS // COMMUNITY' }}
+            </span>
+            <h1>
+              {{ activityTab === 'my-posts' ? '내가 쓴 글' : activityTab === 'my-comments' ? '내가 쓴 댓글' : '커뮤니티' }}
+            </h1>
+            <p class="os-meta">
+              {{ activityTab === 'my-posts'
+                ? '커뮤니티에 작성한 내 게시글을 한눈에 모아볼 수 있어요.'
+                : activityTab === 'my-comments'
+                  ? '내가 남긴 댓글을 확인하고 해당 게시글로 바로 이동할 수 있어요.'
+                  : '여행 후기와 코스를 나누고 궁금한 점을 물어보세요.' }}
+            </p>
           </div>
         </div>
 
@@ -971,7 +1177,7 @@ function formatDate(value) {
               type="search"
               maxlength="100"
               aria-label="게시글 검색어"
-              placeholder="제목 또는 내용 검색"
+              :placeholder="activityTab === 'my-comments' ? '내 댓글 또는 게시글 제목 검색' : '제목 또는 내용 검색'"
             >
           </div>
           <button type="submit" class="os-btn os-btn--primary">검색</button>
@@ -982,9 +1188,18 @@ function formatDate(value) {
           <span>관리자 모드 · 게시글 공개 상태를 전환할 수 있어요.</span>
         </p>
 
-        <div v-if="loading" class="os-well os-empty" role="status">
+        <div v-if="!moderation && activityTab !== 'all' && !auth.member" class="os-well os-empty">
+          <OsPixelSprites kind="ghost" :size="44"/>
+          <p>{{ activityTab === 'my-posts' ? '로그인하면 내가 쓴 글을 모아볼 수 있어요.' : '로그인하면 내가 쓴 댓글을 모아볼 수 있어요.' }}</p>
+          <button type="button" class="os-btn os-btn--primary os-btn--sm" @click="login()">
+            <OsIcon name="user" :size="13"/>
+            <span>로그인하기</span>
+          </button>
+        </div>
+
+        <div v-else-if="loading" class="os-well os-empty" role="status">
           <OsPixelSprites kind="bubble" mood="dots" :size="40"/>
-          <p>게시글을 불러오는 중이에요.</p>
+          <p>{{ activityTab === 'my-comments' ? '내 댓글을 불러오는 중이에요.' : '게시글을 불러오는 중이에요.' }}</p>
         </div>
 
         <div v-else-if="listError" class="os-alert" role="alert">
@@ -993,9 +1208,57 @@ function formatDate(value) {
           <button type="button" class="os-btn os-btn--sm" @click="refreshList++">다시 시도</button>
         </div>
 
+        <!-- My Comments List -->
+        <template v-else-if="!moderation && activityTab === 'my-comments'">
+          <div v-if="!myComments?.content?.length" class="os-well os-empty">
+            <OsPixelSprites kind="ghost" :size="44"/>
+            <p>작성한 댓글이 없어요.</p>
+          </div>
+
+          <div v-else class="os-well cm-list-well">
+            <article v-for="item in myComments.content" :key="item.commentId" class="cm-post-entry">
+              <button
+                type="button"
+                class="os-row console-dispatch cm-my-comment-row"
+                @click="openPost(item.postId)"
+              >
+                <span
+                  v-if="parseCommentDotEmoji(item.content).emojiId"
+                  class="cm-my-comment-emoji"
+                  :title="getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label"
+                >
+                  <CommentDotEmoji :kind="parseCommentDotEmoji(item.content).emojiId" :size="24" />
+                </span>
+                <span class="os-badge" :class="boardBadge[item.postBoardType] || 'os-badge--blue'">
+                  {{ boardLabel(item.postBoardType) }}
+                </span>
+                <span class="cm-dispatch-body">
+                  <strong class="cm-dispatch-title">{{ parseCommentDotEmoji(item.content).text }}</strong>
+                  <small class="os-meta">
+                    원글: {{ item.postTitle }} · {{ formatDate(item.createdAt) }}
+                  </small>
+                </span>
+                <OsIcon name="chevron" :size="14" class="cm-dispatch-arrow"/>
+              </button>
+            </article>
+          </div>
+
+          <nav v-if="myComments?.totalPages > 1" class="cm-pagination" aria-label="내 댓글 페이지">
+            <button type="button" class="os-btn os-btn--sm" :disabled="!page" @click="page--">
+              <OsIcon name="back" :size="12"/>
+              <span>이전</span>
+            </button>
+            <span class="os-badge os-mono">{{ page + 1 }} / {{ myComments.totalPages }}</span>
+            <button type="button" class="os-btn os-btn--sm" :disabled="!myComments.hasNext" @click="page++">
+              <span>다음</span>
+              <OsIcon name="forward" :size="12"/>
+            </button>
+          </nav>
+        </template>
+
         <div v-else-if="!list?.content.length" class="os-well os-empty">
           <OsPixelSprites kind="ghost" :size="44"/>
-          <p>게시글이 없어요.</p>
+          <p>{{ activityTab === 'my-posts' ? '작성한 게시글이 없어요.' : '게시글이 없어요.' }}</p>
         </div>
 
         <div v-else class="os-well cm-list-well">
@@ -1049,8 +1312,21 @@ function formatDate(value) {
     </section>
 
     <footer class="os-statusbar">
-      <span>{{ moderation ? '관리자 모드' : selectedNoticeId ? `공지 #${selectedNoticeId}` : selectedId ? `게시글 #${selectedId}` : `분류: ${board ? boards[board] : '전체'}` }}</span>
-      <span v-if="!selectedId && !selectedNoticeId && list" class="os-mono">{{ list.content.length }}건 표시</span>
+      <span>
+        {{ moderation
+          ? '관리자 모드'
+          : selectedNoticeId
+            ? `공지 #${selectedNoticeId}`
+            : selectedId
+              ? `게시글 #${selectedId}`
+              : activityTab === 'my-posts'
+                ? '내 글 보기'
+                : activityTab === 'my-comments'
+                  ? '내 댓글 보기'
+                  : `분류: ${board ? boards[board] : '전체'}` }}
+      </span>
+      <span v-if="!selectedId && !selectedNoticeId && activityTab === 'my-comments' && myComments" class="os-mono">{{ myComments.content.length }}건 표시</span>
+      <span v-else-if="!selectedId && !selectedNoticeId && list" class="os-mono">{{ list.content.length }}건 표시</span>
       <span class="os-mono">{{ auth.member ? auth.member.nickname : '게스트' }}</span>
     </footer>
   </div>
@@ -1081,6 +1357,93 @@ function formatDate(value) {
   flex: none;
   min-height: 32px;
   margin-bottom: -1px;
+}
+
+.cm-tabs__divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  align-self: center;
+  background: var(--os-line-strong);
+  flex: none;
+}
+
+.cm-tab-mine {
+  font-weight: 700;
+}
+
+.cm-dot-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed var(--os-line);
+}
+
+.cm-dot-picker__label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--os-blue-700);
+}
+
+.cm-dot-picker__list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cm-dot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px 4px 6px;
+  border: 1.5px solid var(--os-line);
+  border-radius: 6px;
+  background: var(--os-white);
+  color: var(--os-ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(24, 58, 138, 0.08);
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.cm-dot-btn:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+  transform: translateY(-1px);
+}
+
+.cm-dot-btn.is-selected {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.16);
+}
+
+.cm-comment__dot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  border: 1.5px solid var(--os-line);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.cm-my-comment-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--os-line);
+  border-radius: 6px;
+  background: var(--os-white);
+  flex: none;
 }
 
 .cm-app > .os-statusbar {
