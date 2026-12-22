@@ -1,7 +1,9 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 import LandmarkObservatory from '../LandmarkObservatory.vue'
 import { collectionSlot, REGION_LANDMARK_MAP } from '../collectionGeography'
+import { useAuth } from '../stores/auth'
 import { landmarks } from '../visitDemo'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
@@ -45,8 +47,12 @@ it('preserves ownership, uses the mapped coordinate, and retains an occupied leg
   localStorage.removeItem(demo)
   let view = mount(LandmarkObservatory)
   try {
-    expect(view.findAll('.mapped-map-tag')).toHaveLength(17)
+    expect(view.findAll('.mapped-map-tag')).toHaveLength(18)
+    expect(view.get('.mapped-map-tag[aria-label*="정부세종청사"]').exists()).toBe(true)
     expect(view.findAll('.mapped-map-tag.is-displayed')).toHaveLength(0)
+    expect(view.get('.hub-main-grid').classes()).toContain('is-sphere-mode')
+    await view.get('.hub-split-toggle').trigger('click')
+    expect(view.get('.hub-main-grid').classes()).toContain('is-split-mode')
     view.unmount()
     localStorage.setItem(rewards, JSON.stringify(['hallasan']))
     view = mount(LandmarkObservatory)
@@ -93,5 +99,73 @@ it('unlocks and displays one demo landmark at its assigned coordinates', async (
       if (previous[index] === null) localStorage.removeItem(key)
       else localStorage.setItem(key, previous[index])
     })
+  }
+})
+
+it('verifies region arrival via server API, refreshes inventory on first grant, and avoids duplicates on repeat', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+  const measured = {
+    coords: { latitude: 35.15417, longitude: 129.12056, accuracy: 12 },
+    timestamp: Date.now(),
+  }
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true,
+    value: { getCurrentPosition: vi.fn(success => success(measured)) },
+  })
+  const pinia = createPinia()
+  const auth = useAuth(pinia)
+  auth.member = { memberId: 42, nickname: '부산여행자', role: 'USER' }
+
+  const serverItems = []
+  let arrivalCalls = 0
+  let inventoryCalls = 0
+  const requestSpy = vi.spyOn(auth, 'request').mockImplementation(async (path, options) => {
+    if (path.startsWith('/inventory/objects')) {
+      inventoryCalls++
+      return { content: [...serverItems], page: 0, size: 100, totalElements: serverItems.length, totalPages: 1, hasNext: false }
+    }
+    if (path === '/visits/region-arrivals') {
+      expect(options.method).toBe('POST')
+      expect(options.body).toMatchObject({ latitude: 35.15417, longitude: 129.12056, accuracy: 12 })
+      expect(typeof options.body.measuredAt).toBe('string')
+      arrivalCalls++
+      if (arrivalCalls === 1) {
+        serverItems.push({ memberObjectId: 101, objectId: 2, name: '광안대교', category: 'LANDMARK', placed: false })
+        return {
+          rewardGranted: true,
+          reward: { regionCode: '26', regionName: '부산광역시', memberObjectId: 101, objectId: 2, name: '광안대교', imageUrl: null },
+        }
+      }
+      return {
+        rewardGranted: false,
+        reward: { regionCode: '26', regionName: '부산광역시', memberObjectId: 101, objectId: 2, name: '광안대교', imageUrl: null },
+      }
+    }
+    throw new Error('Unexpected path: ' + path)
+  })
+
+  const view = mount(LandmarkObservatory, { global: { plugins: [pinia] } })
+  try {
+    await flushPromises()
+    expect(inventoryCalls).toBe(1)
+
+    await view.get('.mapped-map-tag[aria-label*="광안대교"]').trigger('click')
+    await view.get('[aria-label="광안대교 위치 인증"]').trigger('click')
+    await flushPromises()
+    expect(arrivalCalls).toBe(1)
+    expect(inventoryCalls).toBe(2)
+    expect(view.get('.hub-vitrine-card').text()).toContain('광안대교')
+
+    await view.get('.mapped-map-tag[aria-label*="남산 서울타워"]').trigger('click')
+    await view.get('[aria-label="남산 서울타워 위치 인증"]').trigger('click')
+    await flushPromises()
+    expect(arrivalCalls).toBe(2)
+    expect(inventoryCalls).toBe(2)
+    expect(view.text()).toContain('이미 받은 지역 랜드마크(광안대교)')
+  } finally {
+    view.unmount()
+    requestSpy.mockRestore()
+    if (original) Object.defineProperty(navigator, 'geolocation', original)
+    else delete navigator.geolocation
   }
 })

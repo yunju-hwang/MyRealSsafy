@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
+import TermsView from './TermsView.vue'
 import { openAuthorization, socialProviders } from './socialAuth'
 
 const route = useRoute()
@@ -16,10 +17,65 @@ const error = ref('')
 const message = ref('')
 const sentEmail = ref('')
 const socialTerms = ref(false)
+const termsModalTab = ref('')
 const socialReturnKey = 'tripbit.social-return'
 const termsUrl = import.meta.env.VITE_TERMS_URL
 const privacyUrl = import.meta.env.VITE_PRIVACY_URL
-const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/hot-places', '/tourism-updates', '/account', '/notifications', '/admin'])
+const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/hot-places', '/tourism-updates', '/account', '/notifications', '/admin', '/terms'])
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const SIGNUP_LOGIN_ID_RE = /^[A-Za-z0-9._@-]{4,50}$/
+
+function validateLoginId(value, isSignup) {
+  const raw = String(value || '')
+  if (!raw) return '아이디를 입력해 주세요.'
+  if (/\s/.test(raw)) return '아이디에는 공백을 포함할 수 없습니다.'
+  if (raw.includes('@') && !EMAIL_RE.test(raw)) return '이메일 형식의 아이디는 올바른 이메일 주소(예: name@example.com)여야 합니다.'
+  if (isSignup && !SIGNUP_LOGIN_ID_RE.test(raw)) {
+    return '아이디는 4~50자의 영문, 숫자, 특수문자(. _ - @)만 사용할 수 있습니다.'
+  }
+  return ''
+}
+
+function validateEmail(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return '이메일을 입력해 주세요.'
+  if (!EMAIL_RE.test(raw)) return '올바른 이메일 형식(예: name@example.com)을 입력해 주세요.'
+  return ''
+}
+
+function validateNickname(value) {
+  const raw = String(value || '')
+  if (!raw.trim()) return '닉네임을 입력해 주세요.'
+  if (raw !== raw.trim()) return '닉네임 앞뒤에는 공백을 넣을 수 없습니다.'
+  if (raw.length < 2 || raw.length > 30) return '닉네임은 2~30자로 입력해 주세요.'
+  return ''
+}
+
+const loginIdHint = computed(() => {
+  if (!form.value.loginId) return ''
+  return validateLoginId(form.value.loginId, route.path === '/signup')
+})
+
+const emailHint = computed(() => {
+  if (!form.value.email) return ''
+  return validateEmail(form.value.email)
+})
+
+const nicknameHint = computed(() => {
+  if (route.path !== '/signup' || !form.value.nickname) return ''
+  return validateNickname(form.value.nickname)
+})
+
+function openTermsModal(tab = 'terms') {
+  termsModalTab.value = tab
+}
+
+function agreeFromTermsModal() {
+  if (route.path === '/signup') form.value.termsAgreed = true
+  else if (route.path === '/login') socialTerms.value = true
+  termsModalTab.value = ''
+}
 function safeReturn(next) {
   if (typeof next !== 'string' || !next.startsWith('/') || /^\/[/\\]/.test(next)) return null
   const resolved = router.resolve(next)
@@ -55,18 +111,33 @@ async function run(operation) {
 }
 
 function check(field, path) {
-  const value = form.value[field]
+  const value = String(form.value[field] || '').trim()
   if (!value) { error.value = '확인할 값을 입력해 주세요.'; return }
+  const formatError = field === 'loginId'
+    ? validateLoginId(value, true)
+    : field === 'email'
+      ? validateEmail(value)
+      : ''
+  if (formatError) {
+    error.value = formatError
+    checks.value[field] = { ok: false, text: formatError }
+    return
+  }
   return run(async () => {
     const result = await api(path + '?' + new URLSearchParams({ [field]: value }))
-    if (value === form.value[field]) checks.value[field] = result.available ? '사용할 수 있습니다.' : '이미 사용 중입니다.'
+    if (value === String(form.value[field] || '').trim()) {
+      checks.value[field] = result.available
+        ? { ok: true, text: '사용할 수 있습니다.' }
+        : { ok: false, text: '이미 사용 중입니다.' }
+    }
   })
 }
 
 function sendVerification() {
   const email = form.value.email?.trim()
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    error.value = '인증 코드를 받을 이메일을 입력해 주세요.'
+  const emailError = validateEmail(email)
+  if (emailError) {
+    error.value = emailError
     return
   }
   return run(async () => {
@@ -104,18 +175,46 @@ function submit() {
   return run(async () => {
     const { loginId, password, passwordConfirm, email, nickname, termsAgreed, newPassword } = form.value
     if (route.path === '/login') {
-      await auth.login({ loginId, password })
+      const idErr = validateLoginId(loginId, false)
+      if (idErr) throw new Error(idErr)
+      await auth.login({ loginId: loginId.trim(), password })
       const { path, query, hash } = router.resolve(returnTarget.value || '/account')
       const courseDraft = router.options.history.state.courseDraft
       await router.replace({ path, query, hash, state: { courseDraft: path === '/community' ? courseDraft ?? null : null } })
     } else if (route.path === '/signup') {
+      const idErr = validateLoginId(loginId, true)
+      if (idErr) throw new Error(idErr)
+      if (checks.value.loginId?.ok === false) throw new Error('이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.')
       if (password !== passwordConfirm) throw new Error('비밀번호 확인이 일치하지 않습니다.')
+      const emailErr = validateEmail(email)
+      if (emailErr) throw new Error(emailErr)
+      if (checks.value.email?.ok === false) throw new Error('이미 등록된 이메일입니다. 다른 이메일을 입력해 주세요.')
+      const nickErr = validateNickname(nickname)
+      if (nickErr) throw new Error(nickErr)
+      if (checks.value.nickname?.ok === false) throw new Error('이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요.')
+      if (!termsAgreed) throw new Error('필수 약관에 동의해 주세요.')
       const emailVerificationCode = form.value.emailVerificationCode?.trim()
-      await api('/auth/signup', { method: 'POST', body: { loginId, password, passwordConfirm, email, nickname,
-        termsAgreed: Boolean(termsAgreed), ...(emailVerificationCode ? { emailVerificationCode } : {}) } })
+      try {
+        await api('/auth/signup', { method: 'POST', body: {
+          loginId: loginId.trim(),
+          password,
+          passwordConfirm,
+          email: email.trim(),
+          nickname: nickname.trim(),
+          termsAgreed: Boolean(termsAgreed),
+          ...(emailVerificationCode ? { emailVerificationCode } : {}),
+        } })
+      } catch (cause) {
+        if (cause.code === 'DUPLICATE_LOGIN_ID') checks.value.loginId = { ok: false, text: cause.message }
+        else if (cause.code === 'DUPLICATE_EMAIL') checks.value.email = { ok: false, text: cause.message }
+        else if (cause.code === 'DUPLICATE_NICKNAME') checks.value.nickname = { ok: false, text: cause.message }
+        throw cause
+      }
       await router.replace({ path: '/login', query: { ...returnQuery.value, joined: '1' } })
     } else if (route.path === '/forgot-password') {
-      await api('/auth/password/reset-request', { method: 'POST', body: { email } })
+      const emailErr = validateEmail(email)
+      if (emailErr) throw new Error(emailErr)
+      await api('/auth/password/reset-request', { method: 'POST', body: { email: email.trim() } })
       message.value = '등록된 이메일인 경우 비밀번호 재설정 안내가 발송됩니다.'
     } else {
       if (!resetToken) throw new Error('메일에서 비밀번호 재설정 링크를 다시 열어 주세요.')
@@ -183,7 +282,8 @@ function submit() {
                   :minlength="route.path === '/signup' ? 4 : undefined"
                   maxlength="50"
                   autocomplete="username"
-                  placeholder="아이디 입력"
+                  :aria-invalid="Boolean(loginIdHint || checks.loginId?.ok === false)"
+                  placeholder="아이디 입력 (영문·숫자 또는 이메일)"
                   @input="delete checks.loginId"
                 >
                 <button
@@ -197,8 +297,16 @@ function submit() {
                 </button>
               </div>
             </label>
-            <small v-if="route.path === '/signup' && checks.loginId" class="auth-check-status" role="status">
-              {{ checks.loginId }}
+            <small v-if="loginIdHint" class="auth-check-status is-error" role="alert">
+              {{ loginIdHint }}
+            </small>
+            <small
+              v-else-if="route.path === '/signup' && checks.loginId"
+              class="auth-check-status"
+              :class="{ 'is-error': !checks.loginId.ok }"
+              role="status"
+            >
+              {{ checks.loginId.text }}
             </small>
           </div>
 
@@ -255,6 +363,7 @@ function submit() {
                 type="email"
                 maxlength="255"
                 autocomplete="email"
+                :aria-invalid="Boolean(emailHint || checks.email?.ok === false)"
                 placeholder="name@example.com"
                 @input="delete checks.email; sentEmail = ''; form.emailVerificationCode = ''"
               >
@@ -269,8 +378,16 @@ function submit() {
               </button>
             </div>
           </label>
-          <small v-if="route.path === '/signup' && checks.email" class="auth-check-status" role="status">
-            {{ checks.email }}
+          <small v-if="emailHint" class="auth-check-status is-error" role="alert">
+            {{ emailHint }}
+          </small>
+          <small
+            v-else-if="route.path === '/signup' && checks.email"
+            class="auth-check-status"
+            :class="{ 'is-error': !checks.email.ok }"
+            role="status"
+          >
+            {{ checks.email.text }}
           </small>
           <div v-if="route.path === '/signup'" class="auth-inline-input">
             <button
@@ -296,31 +413,52 @@ function submit() {
         </div>
 
         <template v-if="route.path === '/signup'">
-          <label class="os-field">
-            <span>닉네임</span>
-            <input
-              v-model="form.nickname"
-              class="os-input"
-              required
-              minlength="2"
-              maxlength="30"
-              autocomplete="nickname"
-              placeholder="2~30자 닉네임"
+          <div class="auth-field-group">
+            <label class="os-field">
+              <span>닉네임</span>
+              <input
+                v-model="form.nickname"
+                class="os-input"
+                required
+                minlength="2"
+                maxlength="30"
+                autocomplete="nickname"
+                :aria-invalid="Boolean(nicknameHint || checks.nickname?.ok === false)"
+                placeholder="2~30자 닉네임 (중복 불가)"
+                @input="delete checks.nickname"
+              >
+            </label>
+            <small v-if="nicknameHint" class="auth-check-status is-error" role="alert">
+              {{ nicknameHint }}
+            </small>
+            <small
+              v-else-if="checks.nickname"
+              class="auth-check-status"
+              :class="{ 'is-error': !checks.nickname.ok }"
+              role="alert"
             >
-          </label>
+              {{ checks.nickname.text }}
+            </small>
+            <small v-else class="os-hint">중복된 닉네임은 사용할 수 없으며 가입 시 중복 여부를 검증합니다.</small>
+          </div>
 
           <fieldset class="os-group auth-terms">
             <legend>약관 동의</legend>
-            <div v-if="termsUrl || privacyUrl" class="auth-terms__links">
-              <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">이용약관 (새 탭)</a>
-              <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">개인정보 처리방침 (새 탭)</a>
+            <div class="auth-terms__links">
+              <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('terms')">
+                <OsIcon name="documents" :size="12" />
+                <span>이용약관 전문 보기</span>
+              </button>
+              <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('privacy')">
+                <OsIcon name="lock" :size="12" />
+                <span>개인정보 처리방침 보기</span>
+              </button>
+              <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">외부 이용약관</a>
+              <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">외부 처리방침</a>
             </div>
-            <p v-if="!termsUrl || !privacyUrl" class="os-hint">
-              프로젝트 안내 · 공식 이용약관 및 개인정보 처리방침 링크는 준비 중입니다.
-            </p>
             <label class="os-check">
               <input v-model="form.termsAgreed" required type="checkbox">
-              <span>필수 약관에 동의합니다</span>
+              <span>[필수] 서비스 이용약관 및 개인정보 처리방침에 동의합니다</span>
             </label>
           </fieldset>
         </template>
@@ -353,9 +491,11 @@ function submit() {
           <input v-model="socialTerms" type="checkbox">
           <span>소셜 계정으로 처음 가입하는 경우 필수 약관에 동의합니다</span>
         </label>
-        <div v-if="termsUrl || privacyUrl" class="auth-terms__links">
-          <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">이용약관</a>
-          <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">개인정보 처리방침</a>
+        <div class="auth-terms__links">
+          <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('terms')">이용약관 보기</button>
+          <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('privacy')">개인정보 처리방침 보기</button>
+          <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">외부 이용약관</a>
+          <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">외부 처리방침</a>
         </div>
       </fieldset>
 
@@ -364,9 +504,29 @@ function submit() {
           <RouterLink :to="{ path: '/signup', query: returnQuery }">새 계정 만들기</RouterLink>
           <span class="auth-sep" aria-hidden="true">·</span>
           <RouterLink :to="{ path: '/forgot-password', query: returnQuery }">비밀번호 찾기</RouterLink>
+          <span class="auth-sep" aria-hidden="true">·</span>
+          <RouterLink to="/terms">필수 약관</RouterLink>
         </template>
         <RouterLink v-else :to="{ path: '/login', query: returnQuery }">로그인으로 돌아가기</RouterLink>
       </footer>
+    </div>
+
+    <!-- In-place Terms & Privacy Modal (preserves form inputs) -->
+    <div
+      v-if="termsModalTab"
+      class="auth-modal-backdrop"
+      role="presentation"
+      @click.self="termsModalTab = ''"
+    >
+      <section class="os-subwindow auth-modal" role="dialog" aria-modal="true" aria-label="TRIPBIT 필수 약관">
+        <header class="os-subwindow__bar auth-modal__bar">
+          <span>TRIPBIT 필수 약관 및 개인정보 처리방침</span>
+          <button type="button" class="os-btn os-btn--ghost os-btn--sm auth-modal__close" aria-label="약관 닫기" @click="termsModalTab = ''">
+            <OsIcon name="close" :size="13" />
+          </button>
+        </header>
+        <TermsView modal :initial-tab="termsModalTab" @close="termsModalTab = ''" @agree="agreeFromTermsModal" />
+      </section>
     </div>
   </div>
 </template>
@@ -426,6 +586,10 @@ function submit() {
   font-weight: 600;
 }
 
+.auth-check-status.is-error {
+  color: var(--os-coral-dark);
+}
+
 .auth-terms {
   display: grid;
   gap: 8px;
@@ -434,8 +598,43 @@ function submit() {
 .auth-terms__links {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  align-items: center;
+  gap: 6px;
   font-size: var(--os-text-xs);
+}
+
+.auth-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 640;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(17, 34, 71, 0.44);
+  backdrop-filter: blur(4px);
+}
+
+.auth-modal {
+  width: min(680px, 100%);
+  max-height: min(88vh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--os-shadow-pop);
+}
+
+.auth-modal__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+
+.auth-modal__close {
+  color: var(--os-white);
+  min-height: 22px;
+  padding: 0 5px;
 }
 
 .auth-actions {

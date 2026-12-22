@@ -10,6 +10,7 @@ const sections = { notices: '공지사항', news: '관광 뉴스', festivals: '�
 const sectionIcons = { notices: 'bell', news: 'list', festivals: 'calendar' }
 const endpoints = { notices: '/notices', news: '/tourism-news', festivals: '/festivals' }
 const section = computed(() => Object.hasOwn(sections, route.query.tab) ? route.query.tab : 'notices')
+const contentRef = ref(null)
 const ymd = date => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(date)
 const filters = ref({ regionId: '', startDate: ymd(new Date()), endDate: ymd(new Date(Date.now() + 29 * 86400000)) })
 const applied = ref({ ...filters.value })
@@ -37,7 +38,10 @@ watch(section, async (view, _, onCleanup) => {
     if (active) regionsError.value = failure.message
   }
 }, { immediate: true })
-watch(section, () => { page.value = 0 }, { flush: 'sync' })
+watch(section, () => {
+  page.value = 0
+  if (contentRef.value) contentRef.value.scrollTop = 0
+}, { flush: 'sync' })
 watch([section, page, applied, noticeId, retry], async ([view, index, selected, id], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
@@ -125,7 +129,7 @@ function apply() {
       </form>
     </div>
 
-    <section class="os-content tu-content" aria-label="공지 및 관광 소식">
+    <section ref="contentRef" class="os-content tu-content" aria-label="공지 및 관광 소식">
       <p v-if="regionsError && section !== 'notices'" class="os-alert os-alert--info" role="status">
         <OsIcon name="info" :size="15"/>
         <span>지역 목록을 불러오지 못했어요. {{ regionsError }}</span>
@@ -214,8 +218,12 @@ function apply() {
         <!-- Regional Festivals Grid -->
         <div v-else class="tu-festival-grid">
           <article v-for="item in list.content" :key="item.contentId" class="os-panel tu-festival-card">
-            <div v-if="webUrl(item.imageUrl)" class="os-well tu-festival-media">
-              <img :src="item.imageUrl" alt="" loading="lazy">
+            <div class="os-well tu-festival-media">
+              <img v-if="webUrl(item.imageUrl)" :src="item.imageUrl" :alt="item.title" loading="lazy">
+              <div v-else class="tu-festival-placeholder" aria-hidden="true">
+                <OsIcon name="calendar" :size="30"/>
+                <span>지역 축제</span>
+              </div>
             </div>
             <div class="tu-festival-body">
               <span class="os-badge os-badge--lime os-mono">
@@ -223,6 +231,10 @@ function apply() {
                 <span>{{ item.startDate }} ~ {{ item.endDate }}</span>
               </span>
               <h2 class="tu-card-title">{{ item.title }}</h2>
+              <p v-if="item.eventTime || item.playTime" class="os-meta tu-festival-time">
+                <OsIcon name="clock" :size="13"/>
+                <span>{{ item.eventTime || item.playTime }}</span>
+              </p>
               <p v-if="item.address" class="os-meta tu-festival-addr">
                 <OsIcon name="pin" :size="13"/>
                 <span>{{ item.address }}</span>
@@ -255,12 +267,23 @@ function apply() {
 </template>
 
 <style scoped>
+.tu-app {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .tu-tabs {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 12;
   overflow-x: auto;
   flex-wrap: nowrap;
 }
 
 .tu-toolbar {
+  flex: none;
   gap: 10px;
 }
 
@@ -313,6 +336,9 @@ function apply() {
 }
 
 .tu-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -428,18 +454,44 @@ function apply() {
 }
 
 .tu-festival-media {
-  margin: 10px 10px 0;
-  padding: 6px;
-  display: grid;
-  place-items: center;
-  background: var(--os-sky-25);
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  height: 180px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--os-line-soft);
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--os-sky-50);
+  flex: none;
 }
 
 .tu-festival-media img {
-  max-width: min(100%, 28rem);
-  max-height: 14rem;
-  object-fit: contain;
-  border-radius: var(--os-radius-xs);
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tu-festival-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--os-ink-3);
+  font-size: var(--os-text-xs);
+  font-weight: 600;
+}
+
+.tu-festival-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--os-text-xs);
 }
 
 .tu-festival-body {

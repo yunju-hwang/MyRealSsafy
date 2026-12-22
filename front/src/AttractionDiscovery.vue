@@ -6,12 +6,17 @@ import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import { useAuth } from './stores/auth'
 
-const props = defineProps({ regionId: [String, Number], typeId: [String, Number] })
+const props = defineProps({
+  regionId: [String, Number],
+  typeId: [String, Number],
+  bookmarksActive: { type: Boolean, default: false },
+})
+const emit = defineEmits(['select', 'open-bookmarks'])
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const view = ref('')
-const radius = ref(5000)
+const defaultRadius = 5000
 const data = ref(null)
 const page = ref(0)
 const busy = ref(false)
@@ -20,7 +25,7 @@ const expanded = ref(false)
 let position
 let version = 0
 
-watch([() => props.regionId, () => props.typeId, radius, () => auth.member?.memberId], () => {
+watch([() => props.regionId, () => props.typeId, () => auth.member?.memberId], () => {
   version++
   data.value = null
   page.value = 0
@@ -60,7 +65,7 @@ async function load(next, index = 0) {
       if (current !== version) return
       params.set('latitude', position.latitude)
       params.set('longitude', position.longitude)
-      params.set('radius', radius.value)
+      params.set('radius', defaultRadius)
       params.set('page', index)
       response = await api('/attractions/nearby?' + params)
     }
@@ -69,6 +74,18 @@ async function load(next, index = 0) {
     if (current === version) { error.value = failure.message; data.value = null }
   } finally { busy.value = false }
 }
+
+function openBookmarks() {
+  return load('bookmarks', 0)
+}
+
+function refreshBookmarks() {
+  if (view.value === 'bookmarks' && expanded.value && auth.member) {
+    return load('bookmarks', page.value)
+  }
+}
+
+defineExpose({ openBookmarks, refreshBookmarks })
 
 const heading = computed(() => {
   if (view.value === 'nearby') return '내 주변 관광지'
@@ -117,10 +134,10 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
           type="button"
           role="tab"
           class="os-btn os-btn--sm"
-          :class="{ 'is-active': view === 'bookmarks' && expanded }"
-          :aria-selected="view === 'bookmarks' && expanded"
+          :class="{ 'is-active': bookmarksActive }"
+          :aria-selected="bookmarksActive"
           :disabled="busy"
-          @click="load('bookmarks')"
+          @click="emit('open-bookmarks')"
         >
           <OsIcon name="star" :size="13" />
           <span>북마크</span>
@@ -130,16 +147,6 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
       <span class="discovery__spacer" />
 
       <div class="discovery__controls">
-        <label class="discovery__radius">
-          <span class="os-meta">반경</span>
-          <select v-model.number="radius" class="os-select discovery__select" aria-label="주변 검색 반경" :disabled="busy">
-            <option :value="1000">1 km</option>
-            <option :value="5000">5 km</option>
-            <option :value="10000">10 km</option>
-            <option :value="20000">20 km</option>
-          </select>
-        </label>
-
         <span v-if="data?.content" class="os-badge os-badge--blue os-mono">
           {{ data.content.length }}곳
         </span>
@@ -191,9 +198,10 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
 
         <ul v-else class="discovery__tiles">
           <li v-for="item in data.content" :key="item.attractionId" class="discovery__item">
-            <RouterLink
+            <button
+              type="button"
               class="discovery__tile"
-              :to="{ path: '/explore', query: { ...route.query, attractionId: item.attractionId } }"
+              @click="emit('select', item.attractionId)"
             >
               <span class="discovery__tile-top">
                 <strong class="discovery__tile-name">{{ item.name }}</strong>
@@ -207,7 +215,7 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
                 <span v-if="item.address" class="discovery__tile-addr os-meta">{{ item.address }}</span>
                 <span v-if="item.hubRank != null" class="os-badge os-badge--green">중심 {{ item.hubRank }}위</span>
               </span>
-            </RouterLink>
+            </button>
           </li>
         </ul>
       </template>
@@ -252,19 +260,6 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-}
-
-.discovery__radius {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.discovery__select {
-  width: auto;
-  min-height: 26px;
-  padding: 2px 8px;
-  font-size: var(--os-text-xs);
 }
 
 .discovery__body {
@@ -326,12 +321,14 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
 .discovery__tile {
   display: grid;
   gap: 4px;
+  width: 100%;
   height: 100%;
   padding: 7px 9px;
   border: 1px solid var(--os-line);
   border-radius: var(--os-radius-sm);
   background: var(--os-sky-25);
   color: var(--os-ink);
+  text-align: left;
   text-decoration: none;
   transition: border-color var(--os-fast), background var(--os-fast);
 }

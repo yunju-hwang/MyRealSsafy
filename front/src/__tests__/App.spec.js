@@ -36,14 +36,15 @@ describe('My Real SSAFY', () => {
     await flushPromises()
     expect(app.get('h1').text()).toContain('TRIPBIT')
     expect(app.find('.tripbit-home-drawer').exists()).toBe(false)
-    expect(app.findAll('.os-desktop__icons .os-desk-icon')).toHaveLength(9)
+    expect(app.findAll('.os-desktop__icons .os-desk-icon')).toHaveLength(8)
     expect(app.get('.os-desktop__icons a[href="/planner"]').exists()).toBe(true)
-    expect(app.get('.os-desktop__icons a[href="/island"]').exists()).toBe(true)
+    expect(app.get('.os-desktop__icons a[href="/collection"]').exists()).toBe(true)
+    expect(app.find('.os-desktop__icons a[href="/island"]').exists()).toBe(false)
     expect(app.findAll('.portal-nav a').map(link => [link.text(), link.attributes('href')])).toEqual([
       ['홈', '/'],
       ['관광지 탐색', '/explore'],
       ['여행 유형 테스트', '/travel-test'],
-      ['AI 항로 설계소', '/planner'],
+      ['AI 여행 플래너', '/planner'],
       ['커뮤니티', '/community'],
       ['My desktop', '/desktop'],
     ])
@@ -55,11 +56,11 @@ describe('My Real SSAFY', () => {
     await app.get('form.portal-search').trigger('submit')
     await flushPromises()
     expect(router.currentRoute.value.query.keyword).toBe('제주')
-    expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 항로 설계소')
+    expect(app.get('.portal-nav a[href="/planner"]').text()).toContain('AI 여행 플래너')
     await router.push('/desktop')
     expect(app.findAll('.desktop-folder').map(folder => [folder.text(), folder.attributes('href')])).toEqual([
       ['내 여행', '/trips?server=1'],
-      ['여행 기록', '/records'],
+      ['여행 일기', '/records'],
       ['수집한 랜드마크', '/collection'],
     ])
     await app.get('.desktop-folder[href="/trips?server=1"]').trigger('click')
@@ -83,10 +84,11 @@ describe('My Real SSAFY', () => {
       await router.push('/collection')
       expect(app.get('.portal-nav a[href="/desktop"]').classes()).toContain('retro-accent')
       expect(app.find('.landmark-hub').exists()).toBe(false)
-      expect(app.findAll('button.clay-collection-slot')).toHaveLength(17)
-      expect(app.findAll('.clay-collection-slot.is-empty')).toHaveLength(8)
-      expect(app.get('[aria-label="G1–H2 · 한라산 · 수집 완료"]').classes()).not.toContain('is-locked')
-      expect(app.get('.clay-collection-count').text()).toContain('1 / 17')
+      expect(app.findAll('button.clay-collection-slot')).toHaveLength(18)
+      expect(app.findAll('.clay-collection-slot.is-empty')).toHaveLength(7)
+      expect(app.get('[aria-label*="정부세종청사"]').exists()).toBe(true)
+      expect(app.get('[aria-label="G3–H4 · 한라산 · 수집 완료"]').classes()).not.toContain('is-locked')
+      expect(app.get('.clay-collection-count').text()).toContain('1 / 18')
       await app.get('[aria-label="A1–B2 · 남산 서울타워 · 미수집"]').trigger('click')
       expect(app.get('.clay-collection-details').text()).toContain('남산 서울타워')
       await app.get('.clay-collection-action').trigger('click')
@@ -103,7 +105,7 @@ describe('My Real SSAFY', () => {
       await router.push('/desktop')
       await router.push('/collection')
       await app.get('.clay-collection-demo').trigger('click')
-      expect(app.get('.clay-collection-count').text()).toContain('1 / 17')
+      expect(app.get('.clay-collection-count').text()).toContain('1 / 18')
       const mapLink = app.get('.clay-collection-map-link')
       expect(mapLink.attributes('href')).toBe('/collection?view=map')
       expect(mapLink.find('button').exists()).toBe(false)

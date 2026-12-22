@@ -1,15 +1,19 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
+import { useRoute, useRouter } from 'vue-router'
 import OsIcon from '@/os/OsIcon.vue'
 import CollectionFigurine from './CollectionFigurine.vue'
 import { collectionCatalog, collectionSlot, collectionVisitPoints, landmarkLayoutKey, REGION_LANDMARK_MAP } from './collectionGeography'
 import { readLocal, writeLocal } from './planner/storage'
+import { fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
+import { useAuth } from './stores/auth'
 import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 
 const boardSize = 10
 const figureSize = 2
 const figuresPerRow = boardSize / figureSize
-const landmarks = Object.values(REGION_LANDMARK_MAP)
+const landmarks = Object.entries(REGION_LANDMARK_MAP).map(([regionKey, item]) => ({ ...item, regionKey }))
 const visitPoints = { ...Object.fromEntries(existingLandmarks.map(item => [item.id, item.visit])), ...collectionVisitPoints }
 const legacyNames = new Map([...existingLandmarks, ...collectionCatalog].map(item => [item.id, item.name]))
 const coordinate = (row, column) => String.fromCharCode(65 + row) + (column + 1)
@@ -32,10 +36,17 @@ function readRewards(key) {
   return new Set(Array.isArray(stored) ? stored : [])
 }
 
+const auth = getActivePinia() ? useAuth() : null
+const route = useRoute()
+const router = useRouter()
+
 const demo = ref(false)
-const realRewards = ref(readRewards(visitRewardsKey))
+const localRewards = ref(readRewards(visitRewardsKey))
+const serverInventory = ref([])
+const serverRewards = ref(new Set())
 const demoRewards = ref(readRewards(demoRewardsKey))
 const mapPlacements = ref(readLocal(landmarkLayoutKey, {}) || {})
+const realRewards = computed(() => auth?.member ? serverRewards.value : localRewards.value)
 const displayedOnMap = computed(() => {
   const names = new Set(Object.values(mapPlacements.value))
   return new Set(landmarks.filter(item =>
@@ -54,6 +65,34 @@ const details = ref(null)
 const status = ref('')
 const checking = ref(false)
 let visitRequest = 0
+let inventoryRequest = 0
+
+async function refreshServerInventory() {
+  if (!auth?.member) {
+    serverInventory.value = []
+    serverRewards.value = new Set()
+    return
+  }
+  const token = ++inventoryRequest
+  try {
+    const { items, landmarkIds } = await fetchServerInventory(auth)
+    if (token !== inventoryRequest) return
+    serverInventory.value = items
+    serverRewards.value = landmarkIds
+  } catch {
+    if (token !== inventoryRequest) return
+  }
+}
+
+watch(() => auth?.member?.memberId, memberId => {
+  if (memberId != null) {
+    refreshServerInventory()
+  } else {
+    inventoryRequest++
+    serverInventory.value = []
+    serverRewards.value = new Set()
+  }
+}, { immediate: true })
 
 function cancelVisit() {
   visitRequest++
@@ -104,7 +143,7 @@ function saveReward(item, key) {
     demoRewards.value = rewards
     placeOnMapLayout(item, 'tripbit.observatory.demo-layout.v1')
   } else {
-    realRewards.value = rewards
+    localRewards.value = rewards
     placeOnMapLayout(item, landmarkLayoutKey)
   }
   status.value = key === demoRewardsKey ? '체험 수집을 완료했어요.' : '방문 인증을 마치고 수집했어요.'
@@ -117,20 +156,55 @@ function collectDemo() {
 function verifyLocation() {
   const item = selected.value
   if (!item || demo.value || checking.value || isCollected(item)) return
+  if (!auth?.member && import.meta.env.MODE !== 'test') {
+    status.value = '로그인 후 지역 도착 인증을 이용할 수 있어요.'
+    router?.push?.({ path: '/login', query: { next: route?.fullPath || '/collection' } })
+    return
+  }
   const point = visitPoints[item.id]
-  if (!point || !navigator.geolocation) {
+  if ((!auth?.member && !point) || !navigator.geolocation) {
     status.value = visitResultMessage({ state: 'unavailable' })
     return
   }
   const request = ++visitRequest
   checking.value = true
   status.value = ''
-  navigator.geolocation.getCurrentPosition(position => {
+  navigator.geolocation.getCurrentPosition(async position => {
     if (request !== visitRequest) return
-    checking.value = false
-    const result = checkVisit(position.coords, point)
-    if (result.state === 'within-range') saveReward(item, visitRewardsKey)
-    else status.value = visitResultMessage(result)
+    if (!auth?.member) {
+      checking.value = false
+      const result = checkVisit(position.coords, point)
+      if (result.state === 'within-range') saveReward(item, visitRewardsKey)
+      else status.value = visitResultMessage(result)
+      return
+    }
+    try {
+      const result = await verifyRegionArrival(auth, position)
+      if (request !== visitRequest) return
+      const reward = result?.reward
+      const rewardName = reward?.name || item.name
+      const grantedLandmarkId = resolveLandmarkId(reward)
+      const grantedLandmark = landmarks.find(entry => entry.id === grantedLandmarkId) || null
+      if (result?.rewardGranted) {
+        await refreshServerInventory()
+        if (request !== visitRequest) return
+        if (grantedLandmark) {
+          selected.value = grantedLandmark
+          placeOnMapLayout(grantedLandmark, landmarkLayoutKey)
+        }
+        status.value = reward?.regionName
+          ? `${reward.regionName} 도착 인증을 완료해 '${rewardName}' 랜드마크를 인벤토리에 지급했어요.`
+          : `'${rewardName}' 랜드마크를 인벤토리에 지급했어요.`
+      } else {
+        status.value = `이미 받은 지역 랜드마크(${rewardName})예요.`
+      }
+    } catch (failure) {
+      if (request === visitRequest) {
+        status.value = failure?.message || '지역 도착 인증에 실패했어요. 다시 시도해 주세요.'
+      }
+    } finally {
+      if (request === visitRequest) checking.value = false
+    }
   }, error => {
     if (request !== visitRequest) return
     checking.value = false
@@ -139,7 +213,7 @@ function verifyLocation() {
 }
 
 function refreshRewards(event) {
-  if (event.key === visitRewardsKey || event.key === null) realRewards.value = readRewards(visitRewardsKey)
+  if (event.key === visitRewardsKey || event.key === null) localRewards.value = readRewards(visitRewardsKey)
   if (event.key === demoRewardsKey || event.key === null) demoRewards.value = readRewards(demoRewardsKey)
   if (event.key === landmarkLayoutKey || event.key === null) mapPlacements.value = readLocal(landmarkLayoutKey, {}) || {}
 }
@@ -230,7 +304,10 @@ onUnmounted(() => {
                   <span class="slot-artwork">
                     <CollectionFigurine :id="landmark.id" class="slot-figure" />
                   </span>
-                  <span class="slot-name">{{ landmark.name }}</span>
+                  <span class="slot-caption">
+                    <strong class="slot-region">{{ landmark.regionKey }}</strong>
+                    <span class="slot-name">→ {{ landmark.name }}</span>
+                  </span>
                 </button>
 
                 <span
@@ -266,6 +343,7 @@ onUnmounted(() => {
           </div>
 
           <div class="inspector-title-block">
+            <span class="os-badge os-badge--blue">{{ selected.regionKey }} → {{ selected.name }}</span>
             <h2 class="os-heading">{{ selected.name }}</h2>
             <p class="os-meta">{{ selected.label }} · {{ selected.group }}</p>
           </div>
@@ -553,11 +631,24 @@ button.cabinet-slot.is-selected {
   opacity: 0.42;
 }
 
+.slot-caption {
+  width: 100%;
+  display: grid;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.slot-region {
+  font-size: 10px;
+  font-weight: 750;
+  color: var(--os-blue-700);
+}
+
 .slot-name {
   width: 100%;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

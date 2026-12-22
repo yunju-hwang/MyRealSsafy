@@ -1,24 +1,138 @@
 <script setup>
-import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import OsIcon from '@/os/OsIcon.vue'
+import { api } from '../api'
 import { useAuth } from '../stores/auth'
+import TravelMap from '../TravelMap.vue'
+import AttractionDetailModal from '../AttractionDetailModal.vue'
 import TripExpenses from './TripExpenses.vue'
 import PlanManagement from './PlanManagement.vue'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuth()
 const plan = ref(null)
 const plans = ref(null)
 const loading = ref(false)
 const error = ref('')
 const page = ref(0)
+const activeDayIdx = ref(0)
+const selectedStopId = ref('')
+const dayMapStops = ref([])
+const mapStatus = ref('')
+const attractionCoordCache = new Map()
+const shareBusy = ref(false)
+const shareError = ref('')
+const detailModalOpen = ref(false)
+const detailAttractionId = ref('')
+const detailFallbackPlace = ref(null)
 const suggestions = ref(null)
 const suggestion = ref(null)
 const suggestionBusy = ref(false)
 const suggestionNotice = ref('')
 const suggestionError = ref('')
 let suggestionScope = 0
+
+const activeDay = computed(() => plan.value?.days?.[activeDayIdx.value] || null)
+
+watch(() => plan.value?.planId, () => {
+  activeDayIdx.value = 0
+  selectedStopId.value = ''
+  shareError.value = ''
+})
+
+watch(() => plan.value?.days?.length, len => {
+  if (len && activeDayIdx.value >= len) activeDayIdx.value = 0
+})
+
+watch([() => plan.value?.planId, activeDay], async ([planId, day], _, onCleanup) => {
+  dayMapStops.value = []
+  mapStatus.value = ''
+  selectedStopId.value = ''
+  if (!planId || !day?.items?.length) return
+  let active = true
+  onCleanup(() => { active = false })
+  mapStatus.value = '관광지 위치를 불러오는 중이에요.'
+  const results = await Promise.allSettled(
+    day.items.map(async item => {
+      const key = String(item.attractionId)
+      if (attractionCoordCache.has(key)) return { item, detail: attractionCoordCache.get(key) }
+      const fetched = await api('/attractions/' + key)
+      attractionCoordCache.set(key, fetched)
+      return { item, detail: fetched }
+    }),
+  )
+  if (!active) return
+  const resolved = results.flatMap(res =>
+    res.status === 'fulfilled'
+      && Number.isFinite(Number(res.value.detail?.latitude))
+      && Number.isFinite(Number(res.value.detail?.longitude))
+      ? [res.value]
+      : [],
+  )
+  mapStatus.value = resolved.length === day.items.length ? '' : '일부 관광지의 위치를 불러올 수 없어요.'
+  if (!resolved.length) return
+  const lats = resolved.map(r => Number(r.detail.latitude))
+  const lngs = resolved.map(r => Number(r.detail.longitude))
+  const north = Math.max(...lats)
+  const west = Math.min(...lngs)
+  const height = north - Math.min(...lats)
+  const width = Math.max(...lngs) - west
+  dayMapStops.value = resolved.map(({ item, detail }) => ({
+    id: String(item.itemId),
+    attractionId: String(item.attractionId),
+    name: item.attractionName || detail.name,
+    description: detail.address || '',
+    thumbnailUrl: detail.imageUrls?.[0] || detail.thumbnailUrl || '',
+    latitude: Number(detail.latitude),
+    longitude: Number(detail.longitude),
+    x: width ? 12 + ((Number(detail.longitude) - west) / width) * 76 : 50,
+    y: height ? 15 + ((north - Number(detail.latitude)) / height) * 70 : 50,
+  }))
+  selectedStopId.value = dayMapStops.value[0]?.id || ''
+}, { immediate: true })
+
+function openStopDetail(item) {
+  if (!item) return
+  selectedStopId.value = String(item.itemId)
+  detailAttractionId.value = String(item.attractionId || '')
+  detailFallbackPlace.value = { name: item.attractionName }
+  detailModalOpen.value = true
+}
+
+async function shareToCommunity() {
+  if (!plan.value || shareBusy.value) return
+  shareBusy.value = true
+  shareError.value = ''
+  try {
+    let current = plan.value
+    if (!current.isPublic) {
+      if (!current.isOwner) {
+        throw new Error('공개된 여행 일정만 커뮤니티에 공유할 수 있어요.')
+      }
+      await auth.request(`/plans/${current.planId}/visibility`, {
+        method: 'PATCH',
+        body: { isPublic: true, expectedVersion: current.version },
+      })
+      current = await auth.request(`/plans/${current.planId}`)
+      plan.value = current
+    }
+    const courseDraft = {
+      planId: current.planId,
+      title: current.title,
+      region: current.regionName || '',
+      startDate: current.startDate,
+      endDate: current.endDate,
+      days: (current.days || []).map(day => (day.items || []).map(item => item.attractionName)),
+    }
+    await router.push({ path: '/community', state: { courseDraft } })
+  } catch (failure) {
+    shareError.value = failure.message || '커뮤니티 공유를 준비하지 못했어요.'
+  } finally {
+    shareBusy.value = false
+  }
+}
 
 watch(() => [route.query.planId, auth.member?.memberId], () => {
   suggestionScope++
@@ -161,31 +275,96 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
             <h1 class="os-title">{{ plan.title }}</h1>
             <p class="os-meta os-mono">{{ plan.startDate }} ~ {{ plan.endDate }} · {{ plan.travelerCount }}명</p>
           </div>
-          <span class="os-badge os-badge--green">{{ plan.days?.length ?? 0 }}일 일정</span>
+          <div class="server-trips__doc-actions">
+            <span class="os-badge os-badge--green">{{ plan.days?.length ?? 0 }}일 일정</span>
+            <button
+              v-if="plan.isOwner || plan.isPublic"
+              type="button"
+              class="os-btn os-btn--lime os-btn--sm"
+              :disabled="shareBusy"
+              @click="shareToCommunity"
+            >
+              <OsIcon name="share" :size="13" />
+              <span>{{ shareBusy ? '공유 준비 중...' : '커뮤니티에 공유' }}</span>
+            </button>
+          </div>
         </header>
+
+        <p v-if="shareError" class="os-alert" role="alert">{{ shareError }}</p>
+
+        <!-- AI Planner-style Interactive Day Tabs + Timeline + Kakao Map -->
+        <section v-if="plan.days?.length" class="os-panel server-trips__planner-view" aria-label="여행 일정 지도 및 타임라인">
+          <div class="os-tabs server-trips__day-tabs" role="tablist" aria-label="여행 일차">
+            <button
+              v-for="(day, idx) in plan.days"
+              :key="day.dayId"
+              type="button"
+              role="tab"
+              class="os-tab"
+              :class="{ 'is-active': activeDayIdx === idx }"
+              :aria-selected="activeDayIdx === idx"
+              @click="activeDayIdx = idx"
+            >
+              <span class="os-mono">DAY {{ idx + 1 }}</span>
+              <span v-if="day.travelDate" class="os-meta os-mono">{{ String(day.travelDate).slice(5) }}</span>
+            </button>
+          </div>
+
+          <div class="server-trips__map-split">
+            <div class="server-trips__timeline">
+              <div class="server-trips__timeline-head">
+                <h2>DAY {{ String(activeDayIdx + 1).padStart(2, '0') }} · <span class="os-mono">{{ activeDay?.travelDate }}</span></h2>
+                <span class="os-badge os-badge--blue os-mono">{{ activeDay?.items?.length || 0 }}곳</span>
+              </div>
+
+              <ol v-if="activeDay?.items?.length" class="server-trips__stops">
+                <li
+                  v-for="(item, itemIdx) in activeDay.items"
+                  :key="item.itemId"
+                  class="server-trips__stop"
+                  :class="{ 'is-selected': selectedStopId === String(item.itemId) }"
+                >
+                  <button
+                    type="button"
+                    class="server-trips__stop-btn"
+                    @click="selectedStopId = String(item.itemId)"
+                  >
+                    <span class="server-trips__order os-mono">{{ itemIdx + 1 }}</span>
+                    <span class="server-trips__stop-name">{{ item.attractionName }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="os-btn os-btn--ghost os-btn--sm"
+                    @click="openStopDetail(item)"
+                  >
+                    상세
+                  </button>
+                </li>
+              </ol>
+              <p v-else class="os-meta">등록된 장소가 없어요.</p>
+            </div>
+
+            <div class="server-trips__map-col">
+              <p v-if="mapStatus" class="os-meta server-trips__map-status" role="status">{{ mapStatus }}</p>
+              <TravelMap
+                v-model="selectedStopId"
+                :stops="dayMapStops"
+                route
+                map-label="내 여행 경로 지도"
+              />
+            </div>
+          </div>
+        </section>
 
         <PlanManagement :key="plan.planId" :plan="plan" @updated="plan = $event" />
         <TripExpenses v-if="plan.isOwner" :key="plan.planId" :plan="plan" />
 
-        <div class="server-trips__days">
-          <fieldset v-for="(day, idx) in plan.days" :key="day.dayId" class="os-group">
-            <legend>DAY {{ String(idx + 1).padStart(2, '0') }} · <span class="os-mono">{{ day.travelDate }}</span></legend>
-            <ol v-if="day.items?.length" class="server-trips__stops">
-              <li v-for="(item, itemIdx) in day.items" :key="item.itemId" class="server-trips__stop">
-                <span class="server-trips__order os-mono">{{ itemIdx + 1 }}</span>
-                <span class="server-trips__stop-name">{{ item.attractionName }}</span>
-                <RouterLink
-                  v-if="item.status !== 'VISITED'"
-                  class="os-btn os-btn--sm server-trips__visit-link"
-                  :to="{ path: '/records', query: { attractionId: item.attractionId, planItemId: item.itemId, tab: 'visits' }, hash: '#visit-check' }"
-                >
-                  방문 인증
-                </RouterLink>
-              </li>
-            </ol>
-            <p v-else class="os-meta">등록된 장소가 없어요.</p>
-          </fieldset>
-        </div>
+        <AttractionDetailModal
+          :open="detailModalOpen"
+          :attraction-id="detailAttractionId"
+          :fallback-place="detailFallbackPlace"
+          @close="detailModalOpen = false"
+        />
 
         <section class="os-panel server-trips__suggestions" aria-label="날씨 일정 변경 제안">
           <div class="server-trips__suggestions-head">
@@ -251,23 +430,26 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
               <tr>
                 <th>일정 문서</th>
                 <th>여행 기간</th>
-                <th>열기</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in plans.content" :key="item.planId">
+              <tr
+                v-for="item in plans.content"
+                :key="item.planId"
+                class="server-trips__row"
+                @click="router.push({ path: '/trips', query: { planId: item.planId } })"
+              >
                 <td>
-                  <RouterLink class="server-trips__link" :to="{ path: '/trips', query: { planId: item.planId } }">
+                  <RouterLink
+                    class="server-trips__link"
+                    :to="{ path: '/trips', query: { planId: item.planId } }"
+                    @click.stop
+                  >
                     <OsIcon name="documents" :size="18" />
                     <span>{{ item.title }}</span>
                   </RouterLink>
                 </td>
                 <td class="os-mono os-meta">{{ item.startDate }} ~ {{ item.endDate }}</td>
-                <td>
-                  <RouterLink class="os-btn os-btn--sm" :to="{ path: '/trips', query: { planId: item.planId } }">
-                    열기
-                  </RouterLink>
-                </td>
               </tr>
             </tbody>
           </table>
@@ -310,27 +492,96 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   flex-wrap: wrap;
 }
 
-.server-trips__days {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--os-s3);
+.server-trips__doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.server-trips__stops {
-  list-style: none;
+.server-trips__planner-view {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.server-trips__day-tabs {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.server-trips__map-split {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(240px, 0.9fr) minmax(0, 1.3fr);
+  gap: 14px;
+  padding: 14px;
+  align-items: start;
+}
+
+.server-trips__timeline {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.server-trips__timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.server-trips__timeline-head h2 {
+  font-size: var(--os-text-md);
+}
+
+.server-trips__map-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.server-trips__map-status {
+  font-size: var(--os-text-xs);
 }
 
 .server-trips__stop {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 5px 8px;
   border: 1px solid var(--os-line-soft);
   border-radius: var(--os-radius-sm);
   background: var(--os-sky-25);
   font-size: var(--os-text-sm);
+  transition: border-color var(--os-fast), background var(--os-fast);
+}
+
+.server-trips__stop.is-selected {
+  border-color: var(--os-blue-500);
+  background: var(--os-lime-soft);
+}
+
+.server-trips__stop-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.server-trips__row {
+  cursor: pointer;
+}
+
+@media (max-width: 820px) {
+  .server-trips__map-split {
+    grid-template-columns: 1fr;
+  }
 }
 
 .server-trips__order {

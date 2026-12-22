@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { questions, regions, mapPositions, requests, dateKey, plusDays } from './data'
 import { durationLabel, money } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
-import RegionDiorama from '../RegionDiorama.vue'
+import CollectionFigurine from '../CollectionFigurine.vue'
+import { REGION_LANDMARK_MAP } from '../collectionGeography'
 import TravelCalendar from './TravelCalendar.vue'
 import OsIcon from '../os/OsIcon.vue'
 
@@ -11,7 +12,6 @@ const props = defineProps({ profile: { type: Object, required: true }, uid: { ty
 const trip = defineModel({ type: Object, required: true })
 const emit = defineEmits(['back', 'generate'])
 
-const base = import.meta.env.BASE_URL
 const mode = ref('cards')
 const showAll = ref(false)
 const customDays = ref(false)
@@ -34,21 +34,15 @@ const stepMeta = [
   { id: 'summary', label: '생성', full: '최종 확인' },
 ]
 
-const regionArtAssets = {
-  제주: 'landmarks/hallasan-3d.png',
-  서울: 'landmarks/namsan-3d.png',
-  부산: 'landmarks/gwangan-3d.png',
-  강원: 'landmarks/seoraksan-3d.png',
-  경기: 'landmarks/hwaseong-3d.png',
-  인천: 'landmarks/incheon-bridge-3d.png',
-  충북: 'landmarks/dodam-3d.png',
-  충남: 'landmarks/muryeong-3d.png',
-  전북: 'landmarks/hanok-3d.png',
-  전남: 'landmarks/suncheon-3d.png',
-  경북: 'landmarks/cheomseongdae-3d.png',
+const PLANNER_LANDMARKS = {
+  ...REGION_LANDMARK_MAP,
+  세종: { id: 'sejong-lake', name: '세종호수공원', label: '세종', group: '강원·충청' },
 }
 
-const regionImages = ['🏙️', '🌊', '⛰️', '⚓', '🏛️', '🌳', '🐋', '🌿', '🏯', '🏔️', '🌲', '🌾', '🏘️', '🦆', '🏛️', '🏞️', '🌋']
+function regionLandmark(region) {
+  return PLANNER_LANDMARKS[region] || { id: 'namsan', name: `${region} 대표 명소`, label: region, group: '대한민국' }
+}
+
 const transports = [['대중교통', '🚆'], ['자가용', '🚙'], ['렌터카', '🚗'], ['도보', '🥾'], ['자전거', '🚲'], ['AI 추천', '🧭']]
 const companionIcons = {
   '나 홀로': '🎒',
@@ -93,10 +87,6 @@ function isStepDone(index) {
   if (id === 'region') return Boolean(trip.value.region)
   if (id === 'date') return Boolean(trip.value.start && trip.value.end)
   return index < activeStep.value
-}
-
-function regionAssetUrl(region) {
-  return regionArtAssets[region] ? base + regionArtAssets[region] : ''
 }
 
 function goStep(index) {
@@ -346,16 +336,18 @@ onBeforeUnmount(() => {
                 :aria-pressed="trip.region === region"
                 @click="selectRegion(region)"
               >
+                <div class="wiz-region-top">
+                  <span class="os-badge os-badge--blue">{{ regionLandmark(region).group }}</span>
+                  <span v-if="trip.region === region && departureBadge" class="os-badge os-badge--lime os-mono">{{ departureBadge }}</span>
+                  <span v-else-if="profile.recommended.includes(region)" class="os-badge os-badge--lime">추천</span>
+                </div>
                 <div class="wiz-region-thumb">
-                  <img v-if="regionAssetUrl(region)" class="wiz-region-img" :src="regionAssetUrl(region)" alt="" aria-hidden="true">
-                  <RegionDiorama v-else-if="featuredRegions.includes(region)" :region="region" />
-                  <ChoiceArt v-else :symbol="regionImages[regions.indexOf(region)]" :tone="regions.indexOf(region)" />
+                  <CollectionFigurine :id="regionLandmark(region).id" class="wiz-region-fig" />
                 </div>
                 <div class="wiz-tile-meta">
                   <strong>{{ region }}</strong>
-                  <small>{{ profile.recommended.includes(region) ? '취향 추천' : region === '부산' ? '바다 여행' : region === '서울' ? '도시 탐방' : '지역 탐색' }}</small>
+                  <small class="wiz-region-landmark">→ {{ regionLandmark(region).name }}</small>
                 </div>
-                <span v-if="trip.region === region && departureBadge" class="os-badge os-badge--blue os-mono">{{ departureBadge }}</span>
                 <span v-if="trip.region === region" class="wiz-check" aria-hidden="true">
                   <OsIcon name="check" :size="12" />
                 </span>
@@ -990,24 +982,33 @@ onBeforeUnmount(() => {
 .wiz-region-tile {
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 8px;
+  text-align: center;
+}
+
+.wiz-region-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 18px;
 }
 
 .wiz-region-thumb {
   display: grid;
   place-items: center;
-  height: 74px;
+  height: 78px;
+  padding: 6px;
   border: 1px solid var(--os-line-soft);
   border-radius: var(--os-radius-sm);
   background: var(--os-sky-25);
   overflow: hidden;
 }
 
-.wiz-region-img {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
+.wiz-region-fig {
+  width: 66px;
+  height: 66px;
 }
 
 .wiz-tile-meta {
@@ -1016,12 +1017,17 @@ onBeforeUnmount(() => {
 }
 
 .wiz-tile-meta strong {
-  font-size: var(--os-text-md);
+  font-size: var(--os-text-sm);
+  color: var(--os-blue-700);
 }
 
 .wiz-tile-meta small {
   font-size: var(--os-text-xs);
-  color: var(--os-ink-3);
+  color: var(--os-ink);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wiz-check {

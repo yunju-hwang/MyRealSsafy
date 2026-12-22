@@ -26,9 +26,9 @@ import TravelDemo from './TravelDemo.vue'
 import CommunityView from './CommunityView.vue'
 import TravelRecordsView from './TravelRecordsView.vue'
 import NotificationsView from './NotificationsView.vue'
-import ServerIslandView from './ServerIslandView.vue'
 import HotPlacesView from './HotPlacesView.vue'
 import TourismUpdatesView from './TourismUpdatesView.vue'
+import TermsView from './TermsView.vue'
 import LandmarkObservatory from './LandmarkObservatory.vue'
 import PlannerView from './planner/PlannerView.vue'
 
@@ -49,9 +49,18 @@ const activeApp = computed(() => appForRoute(route))
 
 const mainRef = ref(null)
 const windowRef = ref(null)
+const homeRef = ref(null)
 const tripBot = ref(null)
 const loggingOut = ref(false)
 const accountError = ref('')
+
+function openChat(initial = '') {
+  if (!activeApp.value && homeRef.value) {
+    homeRef.value.focusChat(initial)
+    return
+  }
+  tripBot.value?.open(initial)
+}
 
 const loginLink = computed(() => ({
   path: '/login',
@@ -108,13 +117,13 @@ onMounted(() => {
   <div class="os-shell" :class="{ 'is-max': win.maximized && activeApp }">
     <OsTopBar :restoring="restoring" :is-admin="isAdmin" @logout="logout">
       <template #assistant>
-        <TripiChat ref="tripBot"/>
+        <TripiChat v-if="activeApp" ref="tripBot"/>
       </template>
     </OsTopBar>
 
     <main id="main-content" ref="mainRef" class="os-stage" tabindex="-1">
       <!-- Editorial Interactive Multi-Window Y2K Desktop ('/') -->
-      <TripbitHome v-if="!activeApp" @open-chat="q => tripBot?.open(q)"/>
+      <TripbitHome v-if="!activeApp" ref="homeRef"/>
 
       <!-- Active Program Window -->
       <OsWindow
@@ -181,13 +190,14 @@ onMounted(() => {
           </div>
         </section>
 
-        <LandmarkObservatory v-else-if="route.path === '/island' && route.query.demo === '1'"/>
-        <ServerIslandView v-else-if="route.path === '/island'"/>
+        <LandmarkObservatory v-else-if="route.path === '/island' && (route.query.demo === '1' || route.query.view === 'map')" from-collection/>
+        <LandmarkCollection v-else-if="route.path === '/island'"/>
         <CommunityView v-else-if="route.path === '/community'"/>
         <TravelRecordsView v-else-if="route.path === '/records'"/>
         <NotificationsView v-else-if="route.path === '/notifications'"/>
         <HotPlacesView v-else-if="route.path === '/hot-places'"/>
         <TourismUpdatesView v-else-if="route.path === '/tourism-updates'"/>
+        <TermsView v-else-if="route.path === '/terms'"/>
         <TravelDemo v-else :page="route.path"/>
       </OsWindow>
     </main>
@@ -196,7 +206,7 @@ onMounted(() => {
 
     <p v-if="accountError" class="os-toast os-alert" role="alert">{{ accountError }}</p>
 
-    <OsTaskbar :is-admin="isAdmin" @open-chat="tripBot?.open()" @logout="logout"/>
+    <OsTaskbar :is-admin="isAdmin" @open-chat="openChat()" @logout="logout"/>
   </div>
 </template>
 

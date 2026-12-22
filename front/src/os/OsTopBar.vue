@@ -24,6 +24,7 @@ const win = useWindows()
 const theme = useOsTheme()
 
 const accountMenu = ref(null)
+const mobileNavOpen = ref(false)
 const keyword = ref('')
 const clockText = ref('')
 let clockTimer = null
@@ -34,7 +35,7 @@ const primaryNav = [
   ['/', '홈'],
   ['/explore', '관광지 탐색'],
   ['/travel-test', '여행 유형 테스트'],
-  ['/planner', 'AI 항로 설계소'],
+  ['/planner', 'AI 여행 플래너'],
   ['/community', '커뮤니티'],
   ['/desktop', 'My desktop'],
 ]
@@ -70,6 +71,7 @@ function closeAccount() {
 
 watch(() => route.fullPath, () => {
   if (accountMenu.value) accountMenu.value.open = false
+  mobileNavOpen.value = false
 })
 
 onMounted(() => {
@@ -86,6 +88,16 @@ onBeforeUnmount(() => {
   <!-- Signature Glossy Cobalt-Aqua OS Top Menu Bar -->
   <header class="site-header os-topbar" role="banner">
     <div class="os-topbar__left">
+      <button
+        type="button"
+        class="os-topbar__menu-btn"
+        :aria-expanded="mobileNavOpen"
+        aria-label="모바일 메뉴 열기"
+        @click="mobileNavOpen = !mobileNavOpen"
+      >
+        <OsIcon :name="mobileNavOpen ? 'close' : 'list'" :size="15"/>
+      </button>
+
       <RouterLink to="/" class="os-topbar__brand" aria-label="TRIPBIT OS 바탕화면">
         <OsIcon name="logo" :size="16"/>
         <span>TRIPBIT</span>
@@ -175,6 +187,38 @@ onBeforeUnmount(() => {
       >
         <span class="os-mono">{{ clockText }}</span>
       </button>
+    </div>
+
+    <!-- Responsive Mobile Navigation Drawer -->
+    <div v-if="mobileNavOpen" class="os-mobile-drawer" role="dialog" aria-label="모바일 주 메뉴">
+      <form class="os-mobile-search" role="search" @submit.prevent="submitSearch">
+        <input v-model="keyword" type="search" maxlength="100" placeholder="여행지 검색…" aria-label="모바일 관광지 검색">
+        <button type="submit" class="os-btn os-btn--primary os-btn--sm">검색</button>
+      </form>
+      <nav class="os-mobile-nav" aria-label="모바일 메뉴">
+        <RouterLink
+          v-for="[path, label] in primaryNav"
+          :key="'m-' + path"
+          :to="path"
+          class="os-mobile-link"
+          :class="{ 'is-active': activePrimaryPath === path }"
+          @click="mobileNavOpen = false"
+        >
+          {{ label }}
+        </RouterLink>
+      </nav>
+      <div class="os-mobile-themes" role="group" aria-label="배경 테마 선택">
+        <button
+          v-for="item in wallpaperThemes"
+          :key="'mt-' + item.id"
+          type="button"
+          class="os-btn os-btn--sm"
+          :class="{ 'is-active': theme.wallpaper === item.id }"
+          @click="theme.setWallpaper(item.id)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
     </div>
   </header>
 </template>
@@ -319,6 +363,77 @@ onBeforeUnmount(() => {
 }
 .os-topbar__clock:hover { background: rgba(255, 255, 255, .15); }
 
+.os-topbar__menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .16);
+  color: var(--os-white);
+  flex: none;
+}
+.os-topbar__menu-btn:hover { background: rgba(255, 255, 255, .28); }
+
+.os-mobile-drawer {
+  position: fixed;
+  top: var(--os-topbar-h);
+  left: 0;
+  right: 0;
+  z-index: 649;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  background: rgba(255, 255, 255, .97);
+  backdrop-filter: blur(16px);
+  border-bottom: 1.5px solid var(--os-line-strong);
+  box-shadow: var(--os-shadow-pop);
+  color: var(--os-ink);
+  text-shadow: none;
+}
+.os-mobile-search {
+  display: flex;
+  gap: 6px;
+}
+.os-mobile-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  font-size: 13px;
+}
+.os-mobile-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.os-mobile-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-25);
+  color: var(--os-ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.os-mobile-link.is-active {
+  background: var(--os-lime-soft);
+  border-color: var(--os-lime-border);
+  color: var(--os-ink);
+}
+.os-mobile-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 @media (max-width: 1220px) {
   .os-topbar__clock { display: none; }
 }
@@ -327,9 +442,11 @@ onBeforeUnmount(() => {
   .os-topbar__search input { width: 84px; }
 }
 @media (max-width: 820px) {
+  .os-topbar__menu-btn { display: inline-flex; }
   .os-topbar__nav { display: none; }
 }
 @media (max-width: 540px) {
+  .os-topbar { padding: 0 8px; }
   .os-topbar__search { display: none; }
   .os-topbar__user-name { display: none; }
 }

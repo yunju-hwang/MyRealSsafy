@@ -41,6 +41,7 @@ if (!props.testOnly && regions.includes(route?.query.region)) trip.value.region 
 const itinerary = ref([])
 const focusedStep = ref(null)
 const proposal = ref(null)
+const previousProposal = ref(null)
 const approvedPlanId = ref(null)
 const approving = ref(false)
 const requestingProposal = ref(false)
@@ -50,6 +51,8 @@ const plannerBusy = ref(false)
 const conversationId = ref(null)
 const conditionRegion = ref(null)
 const proposalVersions = ref([])
+const pendingSuggestions = ref([])
+const loadingPending = ref(false)
 const notice = ref('')
 const savedId = ref(null)
 const saved = ref(false)
@@ -109,8 +112,8 @@ const topScoreTrait = computed(() => {
   const index = values.indexOf(max)
   return index >= 0 ? { label: scores[index], score: max } : null
 })
-const regionCodes = { 서울: '11', 부산: '26', 대구: '27', 인천: '28', 광주: '29', 대전: '30', 울산: '31',
-  세종: '36', 경기: '41', 강원: '51', 충북: '43', 충남: '44', 전북: '52', 전남: '46', 경북: '47', 경남: '48', 제주: '50' }
+const regionCodes = { 서울: '11', 부산: '26', 대구: '27', 인천: '28', 광주: '12', 대전: '30', 울산: '31',
+  세종: '36110', 경기: '41', 강원: '51', 충북: '43', 충남: '44', 전북: '52', 전남: '12', 경북: '47', 경남: '48', 제주: '50' }
 const transportCodes = { 대중교통: 'PUBLIC_TRANSPORT', 자가용: 'CAR', 렌터카: 'CAR', 도보: 'WALK', 자전거: 'BICYCLE' }
 
 async function applyConditions(conditions, active = () => true) {
@@ -153,6 +156,11 @@ watch(() => route.query, async (query, _, onCleanup) => {
 }, { immediate: true })
 
 watch(() => auth.member?.memberId, (id, previous) => {
+  if (id != null && !props.testOnly && import.meta.env.MODE !== 'test') {
+    loadPendingSuggestions()
+  } else if (id == null) {
+    pendingSuggestions.value = []
+  }
   if (previous == null) return
   generation++
   conversationId.value = null
@@ -160,9 +168,45 @@ watch(() => auth.member?.memberId, (id, previous) => {
   plannerPrompt.value = ''
   approvedPlanId.value = null
   proposal.value = null
+  previousProposal.value = null
   proposalVersions.value = []
   if (stage.value === 'loading' || stage.value === 'result') go('conditions')
-})
+}, { immediate: true })
+
+async function loadPendingSuggestions() {
+  if (!auth.member || props.testOnly || import.meta.env.MODE === 'test') return
+  loadingPending.value = true
+  try {
+    const res = await auth.request('/ai/plan-suggestions?status=PENDING&suggestionType=CREATE&size=5')
+    pendingSuggestions.value = Array.isArray(res?.content) ? res.content : []
+  } catch {
+    pendingSuggestions.value = []
+  } finally {
+    loadingPending.value = false
+  }
+}
+
+async function openPendingSuggestion(suggestionId) {
+  if (!auth.member || plannerBusy.value || approving.value) return
+  const attempt = ++generation
+  plannerBusy.value = true
+  notice.value = ''
+  try {
+    const detail = await auth.request(`/ai/plan-suggestions/${suggestionId}`)
+    if (attempt !== generation) return
+    if (!detail?.proposedPlan?.days?.length) throw new Error('생성된 일정 상세 정보를 불러오지 못했어요.')
+    proposal.value = detail
+    previousProposal.value = null
+    proposalVersions.value = [detail]
+    approvedPlanId.value = null
+    go('result')
+    notice.value = '생성된 AI 여행 일정을 불러왔어요.'
+  } catch (error) {
+    if (attempt === generation) notice.value = error.message || '생성된 일정을 불러오지 못했어요.'
+  } finally {
+    plannerBusy.value = false
+  }
+}
 
 async function ensurePlannerConversation() {
   if (conversationId.value) return conversationId.value
@@ -190,9 +234,10 @@ async function sendPlannerPrompt() {
     const result = await auth.request(`/ai/conversations/${id}/messages`, { method: 'POST', body })
     if (attempt !== generation) return
     if (modifying) {
+      previousProposal.value = proposal.value
       proposalVersions.value.push(result.suggestion)
       proposal.value = result.suggestion
-      notice.value = '수정된 일정을 확인하세요.'
+      notice.value = '수정된 일정을 타임라인에 색상으로 표시했어요.'
     } else {
       plannerReply.value = result
       await applyConditions(result.conditions || {}, () => attempt === generation)
@@ -215,6 +260,7 @@ async function rejectProposal() {
     if (attempt !== generation) return
     proposalVersions.value = proposalVersions.value.filter(item => item.suggestionId !== suggestionId)
     proposal.value = proposalVersions.value.at(-1) || null
+    previousProposal.value = null
     if (!proposal.value) go('conditions')
     notice.value = '일정 제안을 거절했어요.'
   } catch (error) {
@@ -248,6 +294,8 @@ function go(next) {
   stage.value = next
   notice.value = ''
   nextTick(() => {
+    const host = focusedStep.value?.closest?.('.os-window__body')
+    if (host) host.scrollTop = 0
     focusedStep.value?.focus({ preventScroll: true })
   })
 }
@@ -358,9 +406,12 @@ async function generate(regenerate = false) {
     } })
     if (attempt !== generation) return
     proposal.value = result
+    previousProposal.value = null
     proposalVersions.value = [result]
     approvedPlanId.value = null
     go('result')
+    notice.value = 'AI 여행 일정이 생성되었어요! 아래 일정을 확인하고 "내 여행에 담기"로 저장해 보세요.'
+    loadPendingSuggestions()
   } catch (error) {
     if (attempt !== generation) return
     go(regenerate ? 'result' : 'conditions')
@@ -397,6 +448,7 @@ async function saveTrip() {
       { method: 'POST' })
     approvedPlanId.value = result.planId
     notice.value = '내 여행에 서버 일정으로 저장했어요.'
+    loadPendingSuggestions()
   } catch (error) {
     notice.value = error.message || '여행 일정을 저장하지 못했어요.'
   } finally {
@@ -655,25 +707,26 @@ onBeforeUnmount(() => {
 
     <!-- AI Planner Prompt Bar (Conditions & Pending Proposal Modification) -->
     <section
-      v-if="stage === 'conditions' || (stage === 'result' && proposal?.status === 'PENDING' && !approvedPlanId)"
+      v-if="(['welcome', 'intro', 'conditions'].includes(stage) && !testOnly) || (stage === 'result' && proposal?.status === 'PENDING' && !approvedPlanId)"
       class="planner-ai-bar"
       aria-label="AI 플래너 대화"
     >
       <div class="os-panel planner-ai-panel">
-        <div v-if="stage === 'result' && proposalVersions.length > 1" class="planner-ai-version">
-          <label class="planner-ai-label">
-            <span>비교할 일정 제안</span>
-            <select
-              class="os-input planner-ai-select"
-              :value="proposal.suggestionId"
-              :disabled="plannerBusy || approving"
-              @change="proposal = proposalVersions.find(item => String(item.suggestionId) === $event.target.value)"
+        <div v-if="stage !== 'result' && pendingSuggestions.length" class="planner-ai-pending">
+          <span class="os-kicker">생성된 AI 일정</span>
+          <div class="planner-ai-pending-list">
+            <button
+              v-for="item in pendingSuggestions"
+              :key="item.suggestionId"
+              type="button"
+              class="os-btn os-btn--sm os-btn--lime"
+              :disabled="plannerBusy"
+              @click="openPendingSuggestion(item.suggestionId)"
             >
-              <option v-for="(item, index) in proposalVersions" :key="item.suggestionId" :value="item.suggestionId">
-                {{ index === 0 ? '원안' : '수정안 ' + index }}
-              </option>
-            </select>
-          </label>
+              <OsIcon name="calendar" :size="12" />
+              <span>{{ item.reason ? item.reason.slice(0, 26) : `일정 제안 #${item.suggestionId}` }} 보기</span>
+            </button>
+          </div>
         </div>
 
         <form class="planner-ai-form" @submit.prevent="sendPlannerPrompt">
@@ -694,11 +747,17 @@ onBeforeUnmount(() => {
         </form>
 
         <p v-if="plannerBusy" class="os-meta" role="status">요청을 처리하고 있어요.</p>
-        <div v-if="stage === 'conditions' && plannerReply" class="planner-ai-reply">
+        <div v-if="stage !== 'result' && plannerReply" class="planner-ai-reply">
           <p>{{ plannerReply.content }}</p>
           <ul v-if="plannerReply.questions?.length" class="planner-ai-questions">
             <li v-for="q in plannerReply.questions" :key="q">{{ q }}</li>
           </ul>
+          <div v-if="plannerReply.ready" class="planner-ai-ready-actions">
+            <button type="button" class="os-btn os-btn--primary os-btn--sm" :disabled="plannerBusy" @click="generate()">
+              <OsIcon name="sparkle" :size="13" />
+              <span>이 조건으로 AI 일정 생성하기</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -710,6 +769,7 @@ onBeforeUnmount(() => {
       :trip="trip"
       :profile="profile"
       :proposal="proposal"
+      :previous-proposal="previousProposal"
       :approved-plan-id="approvedPlanId"
       :approving="approving"
       :saved="saved"
@@ -735,6 +795,30 @@ onBeforeUnmount(() => {
 <style scoped>
 .planner-app {
   background: var(--os-paper);
+}
+
+.planner-app[data-stage='result'] {
+  flex: none;
+  min-height: 100%;
+}
+
+.planner-ai-pending {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--os-line-soft);
+}
+
+.planner-ai-pending-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.planner-ai-ready-actions {
+  padding-top: 4px;
 }
 
 .planner-toolbar {

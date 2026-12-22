@@ -122,6 +122,44 @@ const artwork = {
     <path d="M50 70 L56 67 L62 70 L56 73 Z" fill="#df5f5f"/>
   </svg>
 
+  <!-- 정부세종청사 -->
+  <svg v-else-if="id === 'sejong-gov'" viewBox="0 0 120 120" class="figurine-svg" aria-hidden="true">
+    <ellipse cx="60" cy="98" rx="44" ry="11.5" fill="#c6d3ea"/>
+    <ellipse cx="60" cy="94" rx="44" ry="11" fill="#e3f3e1" stroke="#1d2742" stroke-width="1.4"/>
+    <!-- Curved linked terraced complex -->
+    <path d="M22 86 L22 60 Q40 50 58 60 L58 86 Z" fill="#ffffff" stroke="#1d2742" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M56 88 L56 54 Q76 42 98 54 L98 86 Z" fill="#eef6ff" stroke="#1d2742" stroke-width="1.4" stroke-linejoin="round"/>
+    <!-- Signature sky-bridge connecting buildings -->
+    <path d="M44 65 Q60 58 76 63 L76 70 Q60 65 44 72 Z" fill="#6f9be8" stroke="#1d2742" stroke-width="1.3"/>
+    <!-- Rooftop garden ribbon -->
+    <path d="M21 59 Q40 48 58 58 Q77 40 99 53" fill="none" stroke="#3db35c" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M23 58 Q40 49 58 57 Q77 41 97 52" fill="none" stroke="#b9f27c" stroke-width="2" stroke-linecap="round"/>
+    <!-- Glass facade windows -->
+    <g fill="#6f9be8" opacity="0.85">
+      <rect x="28" y="67" width="8" height="5" rx="1"/>
+      <rect x="28" y="75" width="8" height="5" rx="1"/>
+      <rect x="64" y="69" width="10" height="5" rx="1"/>
+      <rect x="78" y="67" width="12" height="5" rx="1"/>
+      <rect x="64" y="77" width="10" height="5" rx="1"/>
+      <rect x="78" y="76" width="12" height="5" rx="1"/>
+    </g>
+    <!-- Rooftop trees -->
+    <circle cx="34" cy="52" r="4.5" fill="#5aa95f" stroke="#1d2742" stroke-width="1.1"/>
+    <circle cx="77" cy="45" r="5" fill="#5aa95f" stroke="#1d2742" stroke-width="1.1"/>
+  </svg>
+
+  <!-- 세종호수공원 -->
+  <svg v-else-if="id === 'sejong-lake'" viewBox="0 0 120 120" class="figurine-svg" aria-hidden="true">
+    <ellipse cx="60" cy="98" rx="44" ry="12" fill="#c6d3ea"/>
+    <ellipse cx="60" cy="93" rx="44" ry="11.5" fill="#9cd3ff" stroke="#1d2742" stroke-width="1.4"/>
+    <path d="M24 91 Q60 76 96 91" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+    <path d="M30 82 Q60 40 90 82 Z" fill="#eef6ff" stroke="#1d2742" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M38 82 Q60 52 82 82 Z" fill="#6f9be8" stroke="#1d2742" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M22 86 Q60 68 98 86" fill="none" stroke="#2c5cc6" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="30" cy="84" r="6" fill="#5aa95f" stroke="#1d2742" stroke-width="1.2"/>
+    <circle cx="91" cy="83" r="6.5" fill="#5aa95f" stroke="#1d2742" stroke-width="1.2"/>
+  </svg>
+
   <!-- 울릉도/독도 등대 -->
   <svg v-else viewBox="0 0 120 120" class="figurine-svg" aria-hidden="true">
     <ellipse cx="60" cy="98" rx="44" ry="12" fill="#c6d3ea"/>
