@@ -1,7 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from './api'
+import { api, resolveMediaUrl } from './api'
+import NotionBlogEditor from './NotionBlogEditor.vue'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import { readLocal, writeLocal } from './planner/storage'
@@ -183,6 +184,92 @@ function isWebUrl(url) {
   try { return ['https:', 'http:'].includes(new URL(url).protocol) } catch { return false }
 }
 
+function isSafeImageUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw || raw.length > 500 || /[\s<>"'`]/.test(raw)) return false
+  if (raw.startsWith('/')) {
+    return !raw.startsWith('//') && !raw.includes('..')
+  }
+  return isWebUrl(raw)
+}
+
+function parseDiaryBlocks(rawContent) {
+  const lines = String(rawContent || '').split('\n')
+  const blocks = []
+  let bullets = []
+
+  const flushBullets = () => {
+    if (bullets.length) {
+      blocks.push({ type: 'bullets', items: bullets })
+      bullets = []
+    }
+  }
+
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    if (!line.trim()) {
+      flushBullets()
+      continue
+    }
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (imgMatch) {
+      flushBullets()
+      if (isSafeImageUrl(imgMatch[2])) {
+        let rest = (imgMatch[1] || '').trim()
+        let widthPct = null
+        let align = 'left'
+        while (true) {
+          const wMatch = rest.match(/^(.*?)\|w=(\d{2,3})$/)
+          if (wMatch) {
+            rest = wMatch[1].trim()
+            widthPct = Math.max(20, Math.min(100, Number(wMatch[2])))
+            continue
+          }
+          const aMatch = rest.match(/^(.*?)\|a=(left|center|right)$/)
+          if (aMatch) {
+            rest = aMatch[1].trim()
+            align = aMatch[2]
+            continue
+          }
+          break
+        }
+        blocks.push({ type: 'image', caption: rest, widthPct, align, url: imgMatch[2] })
+      }
+      continue
+    }
+    if (/^---+$/.test(line.trim())) {
+      flushBullets()
+      blocks.push({ type: 'divider' })
+      continue
+    }
+    if (line.startsWith('## ')) {
+      flushBullets()
+      blocks.push({ type: 'heading', text: line.slice(3) })
+      continue
+    }
+    if (line.startsWith('> 💡 ')) {
+      flushBullets()
+      blocks.push({ type: 'callout', text: line.slice(4) })
+      continue
+    }
+    if (line.startsWith('> ')) {
+      flushBullets()
+      blocks.push({ type: 'quote', text: line.slice(2) })
+      continue
+    }
+    if (line.startsWith('- ')) {
+      bullets.push(line.slice(2))
+      continue
+    }
+    flushBullets()
+    blocks.push({ type: 'paragraph', text: line })
+  }
+  flushBullets()
+  return blocks
+}
+
+const renderedDiaryBlocks = computed(() => parseDiaryBlocks(currentDiary.value?.content || ''))
+
 const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
 
 function openNewDiary() {
@@ -194,6 +281,7 @@ function openNewDiary() {
     attractionName: '',
     title: '',
     content: '',
+    images: '',
     memo: '',
     visibility: 'PRIVATE',
     initialPhotoUrl: '',
@@ -213,6 +301,7 @@ function openEditDiary() {
     attractionName: item.attractionName || '',
     title: item.title || '',
     content: item.content || '',
+    images: '',
     visibility: item.visibility || 'PRIVATE',
   }
 }
@@ -495,61 +584,35 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
               </button>
             </div>
 
-            <label v-if="draft.source === 'new' && !draft.visitId || draft.source === 'local'" class="os-field">
-              <span>여행지 / 장소</span>
-              <input
-                v-model="draft.attractionName"
-                class="os-input"
-                maxlength="100"
-                :readonly="busy"
-                placeholder="예: 제주 성산일출봉, 강릉 안목해변"
-              >
-            </label>
+            <div class="diary-meta-grid">
+              <label v-if="draft.source === 'new' && !draft.visitId || draft.source === 'local'" class="os-field">
+                <span>여행지 / 장소</span>
+                <input
+                  v-model="draft.attractionName"
+                  class="os-input"
+                  maxlength="100"
+                  :readonly="busy"
+                  placeholder="예: 제주 성산일출봉, 강릉 안목해변"
+                >
+              </label>
 
-            <label class="os-field">
-              <span>제목</span>
-              <input
-                v-model="draft.title"
-                class="os-input"
-                maxlength="150"
-                required
-                :readonly="busy"
-                placeholder="여행 일기 제목을 입력하세요"
-              >
-            </label>
+              <label class="os-field diary-vis-field">
+                <span>공개 범위</span>
+                <select v-model="draft.visibility" class="os-select" :disabled="busy">
+                  <option value="PRIVATE">나만 보기</option>
+                  <option value="PUBLIC">공개</option>
+                </select>
+              </label>
+            </div>
 
-            <label class="os-field">
-              <span>내용</span>
-              <textarea
-                v-model="draft.content"
-                class="os-textarea"
-                maxlength="10000"
-                rows="8"
-                required
-                :readonly="busy"
-                placeholder="그날의 여행 이야기와 느낌을 자유롭게 기록해 보세요."
-              />
-            </label>
-
-            <label v-if="draft.source === 'new'" class="os-field">
-              <span>대표 사진 주소 (선택)</span>
-              <input
-                v-model="draft.initialPhotoUrl"
-                class="os-input"
-                type="url"
-                maxlength="500"
-                :readonly="busy"
-                placeholder="https://example.com/photo.jpg"
-              >
-            </label>
-
-            <label class="os-field diary-vis-field">
-              <span>공개 범위</span>
-              <select v-model="draft.visibility" class="os-select" :disabled="busy">
-                <option value="PRIVATE">나만 보기</option>
-                <option value="PUBLIC">공개</option>
-              </select>
-            </label>
+            <NotionBlogEditor
+              v-model="draft.content"
+              v-model:title="draft.title"
+              v-model:images-value="draft.images"
+              title-placeholder="여행 일기 제목을 입력하세요"
+              body-placeholder="그날의 여행 이야기와 느낌을 자유롭게 기록해 보세요... (이미지 복사·붙여넣기 및 드래그 지원)"
+              :disabled="busy"
+            />
           </fieldset>
 
           <div class="diary-form-actions">
@@ -604,8 +667,29 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
             <h1 class="os-title">{{ currentDiary.title }}</h1>
           </div>
 
-          <div class="os-well diary-body-well">
-            <p class="diary-content">{{ currentDiary.content }}</p>
+          <div class="os-well diary-body-well diary-blog-body">
+            <template v-for="(blk, idx) in renderedDiaryBlocks" :key="'db-' + idx">
+              <h3 v-if="blk.type === 'heading'" class="diary-blog-h3">{{ blk.text }}</h3>
+              <div v-else-if="blk.type === 'callout'" class="diary-blog-callout">
+                <span aria-hidden="true">💡</span>
+                <p>{{ blk.text }}</p>
+              </div>
+              <blockquote v-else-if="blk.type === 'quote'" class="diary-blog-quote">{{ blk.text }}</blockquote>
+              <ul v-else-if="blk.type === 'bullets'" class="diary-blog-list">
+                <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
+              </ul>
+              <hr v-else-if="blk.type === 'divider'" class="diary-blog-divider">
+              <figure
+                v-else-if="blk.type === 'image'"
+                class="diary-blog-figure"
+                :class="`is-align-${blk.align || 'left'}`"
+                :style="blk.widthPct ? { width: blk.widthPct + '%' } : undefined"
+              >
+                <img :src="resolveMediaUrl(blk.url)" :alt="blk.caption || '여행 일기 사진'" loading="lazy">
+                <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
+              </figure>
+              <p v-else class="diary-content">{{ blk.text }}</p>
+            </template>
           </div>
 
           <!-- Photo Album -->
@@ -725,10 +809,23 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
 .diary-main {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding-bottom: 28px;
+}
+
+.diary-main > * {
+  flex-shrink: 0;
+}
+
+.diary-meta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px;
+  align-items: end;
 }
 
 .diary-composer,
@@ -787,7 +884,93 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
 }
 
 .diary-body-well {
-  padding: 16px;
+  padding: 18px 20px;
+}
+
+.diary-blog-body {
+  display: grid;
+  gap: 12px;
+}
+
+.diary-blog-h3 {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--os-blue-700);
+  margin-top: 4px;
+}
+
+.diary-blog-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: 8px;
+  background: var(--os-lime-soft);
+  color: var(--os-ink);
+  font-weight: 600;
+}
+
+.diary-blog-quote {
+  margin: 0;
+  padding: 8px 14px;
+  border-left: 3.5px solid var(--os-blue-500);
+  border-radius: 0 6px 6px 0;
+  background: var(--os-sky-25);
+  color: var(--os-ink-2);
+  font-style: italic;
+}
+
+.diary-blog-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  color: var(--os-ink);
+}
+
+.diary-blog-divider {
+  border: 0;
+  border-top: 1.5px solid var(--os-line);
+  margin: 4px 0;
+}
+
+.diary-blog-figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+  width: min(560px, 100%);
+}
+
+.diary-blog-figure.is-align-left {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.diary-blog-figure.is-align-center {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.diary-blog-figure.is-align-right {
+  margin-left: auto;
+  margin-right: 0;
+}
+
+.diary-blog-figure img {
+  width: 100%;
+  height: auto;
+  max-height: 480px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--os-line);
+  background: #f8fbff;
+}
+
+.diary-blog-figure figcaption {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-3);
 }
 
 .diary-content {

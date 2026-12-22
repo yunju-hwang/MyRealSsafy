@@ -1,5 +1,15 @@
 const defaultBase = import.meta.env.DEV ? 'http://localhost:8081/api/v1' : '/api/v1'
 const base = (import.meta.env.VITE_API_BASE_URL || defaultBase).replace(/\/$/, '')
+const apiOrigin = /^https?:\/\//i.test(base) ? new URL(base).origin : ''
+
+export function resolveMediaUrl(url) {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  if (raw.startsWith('/') && !raw.startsWith('//') && apiOrigin) {
+    return apiOrigin + raw
+  }
+  return raw
+}
 
 export async function api(path, { method = 'GET', body, token } = {}) {
   const headers = {}

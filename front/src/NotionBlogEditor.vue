@@ -1,18 +1,22 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { resolveMediaUrl } from './api'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
 
 const auth = useAuth()
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif'])
-const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|gif)$/i
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i
+const DEFAULT_IMAGE_WIDTH = 55
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   imagesValue: { type: String, default: '' },
   title: { type: String, default: '' },
+  titlePlaceholder: { type: String, default: '제목을 입력하세요...' },
+  bodyPlaceholder: { type: String, default: '여행 이야기를 자유롭게 작성해 보세요... (이미지 복사·붙여넣기 및 드래그 지원)' },
   disabled: { type: Boolean, default: false },
 })
 
@@ -26,6 +30,24 @@ const formatTools = [
   { type: 'bullet', label: '글머리 목록', hint: '글머리 목록 삽입' },
   { type: 'divider', label: '구분선', hint: '구분선 삽입' },
 ]
+
+let segUid = 1
+const makeTextSeg = (value = '') => ({ id: 'seg-' + (segUid++), kind: 'text', value })
+const makeImageSeg = ({ url, caption = '', widthPct = DEFAULT_IMAGE_WIDTH, customWidth = false, align = 'left' }) => ({
+  id: 'seg-' + (segUid++),
+  kind: 'image',
+  url,
+  caption,
+  widthPct: clampWidth(widthPct),
+  customWidth,
+  align: ['left', 'center', 'right'].includes(align) ? align : 'left',
+})
+
+function clampWidth(val) {
+  const num = Number(val)
+  if (!Number.isFinite(num)) return DEFAULT_IMAGE_WIDTH
+  return Math.round(Math.max(20, Math.min(100, num)))
+}
 
 function isWebUrl(value) {
   try {
@@ -44,148 +66,309 @@ function isSafeImageUrl(value) {
   return isWebUrl(raw)
 }
 
-function parseInlineImages(content) {
-  const list = []
-  const lines = String(content || '').split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    const match = lines[i].trimEnd().match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
-    if (match && isSafeImageUrl(match[2])) {
-      list.push({ caption: match[1] || '사진 설명', url: match[2], lineIndex: i })
+function parseCaptionAndWidth(rawCaption) {
+  let rest = String(rawCaption || '').trim()
+  let widthPct = DEFAULT_IMAGE_WIDTH
+  let customWidth = false
+  let align = 'left'
+
+  while (true) {
+    const wMatch = rest.match(/^(.*?)\|w=(\d{2,3})$/)
+    if (wMatch) {
+      rest = wMatch[1].trim()
+      widthPct = clampWidth(wMatch[2])
+      customWidth = true
+      continue
     }
+    const aMatch = rest.match(/^(.*?)\|a=(left|center|right)$/)
+    if (aMatch) {
+      rest = aMatch[1].trim()
+      align = aMatch[2]
+      continue
+    }
+    break
   }
-  return list
+
+  return { caption: rest, widthPct, customWidth, align }
 }
 
-const bodyText = ref(String(props.modelValue || ''))
-const extraImageUrls = ref(
-  String(props.imagesValue || '')
+function parseContentToSegments(content, imagesText) {
+  const lines = String(content || '').split('\n')
+  const result = []
+  let textBuffer = []
+  const inlineUrls = new Set()
+
+  const flushText = () => {
+    const joined = textBuffer.join('\n').replace(/^\n+|\n+$/g, '')
+    textBuffer = []
+    if (result.length === 0 || result[result.length - 1].kind !== 'text') {
+      result.push(makeTextSeg(joined))
+    } else if (joined) {
+      const prev = result[result.length - 1]
+      prev.value = prev.value ? `${prev.value}\n\n${joined}` : joined
+    }
+  }
+
+  for (const rawLine of lines) {
+    const match = rawLine.trimEnd().match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (match && isSafeImageUrl(match[2])) {
+      flushText()
+      inlineUrls.add(match[2])
+      const meta = parseCaptionAndWidth(match[1])
+      result.push(makeImageSeg({ url: match[2], ...meta }))
+      continue
+    }
+    textBuffer.push(rawLine)
+  }
+  flushText()
+
+  const extraUrls = String(imagesText || '')
     .split('\n')
     .map(u => u.trim())
-    .filter(u => isWebUrl(u)),
-)
-const bodyTextareaRef = ref(null)
+    .filter(u => isSafeImageUrl(u) && !inlineUrls.has(u))
+  for (const url of extraUrls) {
+    result.push(makeImageSeg({ url, caption: '' }))
+    result.push(makeTextSeg(''))
+  }
+
+  if (!result.length) return [makeTextSeg('')]
+  if (result[0].kind !== 'text') result.unshift(makeTextSeg(''))
+  if (result[result.length - 1].kind !== 'text') result.push(makeTextSeg(''))
+  return result
+}
+
+function serializeSegments(list) {
+  const parts = []
+  const webUrls = []
+  const seen = new Set()
+
+  for (const seg of list) {
+    if (seg.kind === 'image') {
+      const url = String(seg.url || '').trim()
+      if (!url || !isSafeImageUrl(url)) continue
+      const cleanCap = String(seg.caption || '').replace(/[\[\]|]/g, '').trim() || '사진 설명'
+      let capToken = cleanCap
+      if (seg.customWidth) capToken += `|w=${clampWidth(seg.widthPct)}`
+      if (seg.align && seg.align !== 'left') capToken += `|a=${seg.align}`
+      parts.push(`![${capToken}](${url})`)
+      if (isWebUrl(url) && !seen.has(url) && webUrls.length < 10) {
+        seen.add(url)
+        webUrls.push(url)
+      }
+    } else {
+      const text = String(seg.value || '').replace(/^\n+|\n+$/g, '')
+      if (text.trim()) parts.push(text)
+    }
+  }
+
+  return {
+    content: parts.join('\n\n'),
+    images: webUrls.join('\n'),
+  }
+}
+
+const segments = ref(parseContentToSegments(props.modelValue, props.imagesValue))
+const docCanvasRef = ref(null)
 const quickFileInput = ref(null)
+const textareaRefs = new Map()
+const activeTextId = ref(segments.value.find(s => s.kind === 'text')?.id || '')
+const lastSelection = ref({ start: 0, end: 0 })
+const selectedImageId = ref('')
 const uploading = ref(false)
 const uploadError = ref('')
 const showImageUrlBar = ref(false)
+const showPreview = ref(false)
 const imageUrlDraft = ref('')
 const imageCaptionDraft = ref('')
-const bodyHeight = ref(300)
+const bodyHeight = ref(240)
 const isResizingBody = ref(false)
-let resizeStartY = 0
-let resizeOriginHeight = 300
+const resizingImageId = ref('')
+const draggingImageId = ref('')
+const dropIndicator = ref(null) // { targetSegId, splitLine, place: 'before'|'after'|'split', topPx }
+const movedImageId = ref('')
+let movedImageTimer = null
+let bodyResizeStartY = 0
+let bodyResizeOriginHeight = 240
+let imgResizeTarget = null
+let imgResizeDirection = 1
+let imgResizeStartX = 0
+let imgResizeOriginPx = 0
+let imgResizeContainerPx = 640
 let internalSync = false
 
-const previewImages = computed(() => {
-  const inline = parseInlineImages(bodyText.value)
-  const seen = new Set(inline.map(item => item.url))
-  const combined = [...inline]
-  for (const url of extraImageUrls.value) {
-    if (isSafeImageUrl(url) && !seen.has(url)) {
-      seen.add(url)
-      combined.push({ caption: '첨부 사진', url, lineIndex: -1 })
+const hasAnyImage = computed(() => segments.value.some(s => s.kind === 'image'))
+
+const previewBlocks = computed(() => {
+  const serialized = serializeSegments(segments.value).content
+  const lines = serialized.split('\n')
+  const blocks = []
+  let bullets = []
+  const flushBullets = () => {
+    if (bullets.length) {
+      blocks.push({ type: 'bullets', items: bullets })
+      bullets = []
     }
   }
-  return combined
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    if (!line.trim()) {
+      flushBullets()
+      continue
+    }
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (imgMatch && isSafeImageUrl(imgMatch[2])) {
+      flushBullets()
+      const meta = parseCaptionAndWidth(imgMatch[1])
+      blocks.push({ type: 'image', caption: meta.caption, widthPct: meta.widthPct, customWidth: meta.customWidth, align: meta.align, url: imgMatch[2] })
+      continue
+    }
+    if (/^---+$/.test(line.trim())) {
+      flushBullets()
+      blocks.push({ type: 'divider' })
+      continue
+    }
+    if (line.startsWith('## ')) {
+      flushBullets()
+      blocks.push({ type: 'heading', text: line.slice(3) })
+      continue
+    }
+    if (line.startsWith('> 💡 ')) {
+      flushBullets()
+      blocks.push({ type: 'callout', text: line.slice(4) })
+      continue
+    }
+    if (line.startsWith('> ')) {
+      flushBullets()
+      blocks.push({ type: 'quote', text: line.slice(2) })
+      continue
+    }
+    if (line.startsWith('- ')) {
+      bullets.push(line.slice(2))
+      continue
+    }
+    flushBullets()
+    blocks.push({ type: 'paragraph', text: line })
+  }
+  flushBullets()
+  return blocks
 })
 
-function collectWebImages(content, extras) {
-  const urls = []
-  const seen = new Set()
-  for (const item of parseInlineImages(content)) {
-    if (isWebUrl(item.url) && !seen.has(item.url) && urls.length < 10) {
-      seen.add(item.url)
-      urls.push(item.url)
+function setTextareaRef(id, el) {
+  if (el) {
+    textareaRefs.set(id, el)
+    resizeTextareaEl(el)
+  } else {
+    textareaRefs.delete(id)
+  }
+}
+
+function resizeTextareaEl(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return
+  el.style.height = 'auto'
+  const minH = hasAnyImage.value ? 34 : Math.max(180, bodyHeight.value - 12)
+  el.style.height = Math.max(minH, el.scrollHeight) + 'px'
+}
+
+function resizeAllTextareas() {
+  nextTick(() => {
+    for (const el of textareaRefs.values()) resizeTextareaEl(el)
+  })
+}
+
+function rememberCursor(seg, event) {
+  activeTextId.value = seg.id
+  selectedImageId.value = ''
+  const el = event?.target || textareaRefs.get(seg.id)
+  if (el) {
+    lastSelection.value = {
+      start: el.selectionStart ?? seg.value.length,
+      end: el.selectionEnd ?? seg.value.length,
     }
   }
-  for (const url of extras) {
-    if (isWebUrl(url) && !seen.has(url) && urls.length < 10) {
-      seen.add(url)
-      urls.push(url)
-    }
-  }
-  return urls.join('\n')
+}
+
+function onTextInput(seg, event) {
+  rememberCursor(seg, event)
+  resizeTextareaEl(event?.target)
 }
 
 function syncUp() {
   internalSync = true
-  emit('update:modelValue', bodyText.value)
-  emit('update:imagesValue', collectWebImages(bodyText.value, extraImageUrls.value))
+  const { content, images } = serializeSegments(segments.value)
+  emit('update:modelValue', content)
+  emit('update:imagesValue', images)
   nextTick(() => {
     internalSync = false
   })
 }
 
-watch(bodyText, syncUp)
+watch(segments, syncUp, { deep: true })
 
 watch(() => props.modelValue, nextVal => {
   if (internalSync) return
-  const normalized = String(nextVal || '')
-  if (normalized !== bodyText.value) {
-    bodyText.value = normalized
+  const current = serializeSegments(segments.value).content
+  if (String(nextVal || '') !== current) {
+    segments.value = parseContentToSegments(nextVal, props.imagesValue)
+    activeTextId.value = segments.value.find(s => s.kind === 'text')?.id || ''
+    resizeAllTextareas()
   }
 })
 
-watch(() => props.imagesValue, nextVal => {
-  if (internalSync) return
-  const inlineSet = new Set(parseInlineImages(bodyText.value).map(item => item.url))
-  extraImageUrls.value = String(nextVal || '')
-    .split('\n')
-    .map(u => u.trim())
-    .filter(u => isWebUrl(u) && !inlineSet.has(u))
-})
+watch(bodyHeight, resizeAllTextareas)
 
-function onResizePointerMove(event) {
-  if (!isResizingBody.value) return
-  const next = resizeOriginHeight + (event.clientY - resizeStartY)
-  bodyHeight.value = Math.round(Math.max(160, Math.min(920, next)))
+function getActiveTextSegment() {
+  const found = segments.value.find(s => s.kind === 'text' && s.id === activeTextId.value)
+  if (found) return found
+  const lastText = [...segments.value].reverse().find(s => s.kind === 'text')
+  if (lastText) {
+    activeTextId.value = lastText.id
+    return lastText
+  }
+  const created = makeTextSeg('')
+  segments.value.push(created)
+  activeTextId.value = created.id
+  return created
 }
 
-function stopBodyResize() {
-  if (!isResizingBody.value) return
-  isResizingBody.value = false
-  window.removeEventListener('pointermove', onResizePointerMove)
-  window.removeEventListener('pointerup', stopBodyResize)
-  window.removeEventListener('pointercancel', stopBodyResize)
-}
-
-function startBodyResize(event) {
-  if (props.disabled) return
-  event.preventDefault()
-  isResizingBody.value = true
-  resizeStartY = event.clientY
-  resizeOriginHeight = bodyTextareaRef.value?.getBoundingClientRect().height || bodyHeight.value
-  window.addEventListener('pointermove', onResizePointerMove)
-  window.addEventListener('pointerup', stopBodyResize)
-  window.addEventListener('pointercancel', stopBodyResize)
-}
-
-function resetBodyHeight() {
-  bodyHeight.value = 300
-}
-
-function insertAtCursor(snippet, moveOffset = null) {
-  const el = bodyTextareaRef.value
-  const current = bodyText.value
-  const start = el ? el.selectionStart : current.length
-  const end = el ? el.selectionEnd : current.length
-  const before = current.slice(0, start)
-  const after = current.slice(end)
-  bodyText.value = before + snippet + after
-  const cursorPos = start + (moveOffset == null ? snippet.length : moveOffset)
+function focusTextSegment(seg, pos = null) {
+  if (!seg) return
+  activeTextId.value = seg.id
   nextTick(() => {
-    if (bodyTextareaRef.value) {
-      bodyTextareaRef.value.focus()
-      bodyTextareaRef.value.setSelectionRange(cursorPos, cursorPos)
+    const el = textareaRefs.get(seg.id)
+    if (el) {
+      resizeTextareaEl(el)
+      el.focus()
+      const targetPos = pos == null ? seg.value.length : Math.min(pos, seg.value.length)
+      el.setSelectionRange(targetPos, targetPos)
+      lastSelection.value = { start: targetPos, end: targetPos }
     }
   })
 }
 
+function focusCanvasEnd(event) {
+  if (event.target.closest('textarea, input, button, figure')) return
+  selectedImageId.value = ''
+  const lastText = [...segments.value].reverse().find(s => s.kind === 'text')
+  if (lastText) focusTextSegment(lastText)
+}
+
+function insertAtCursor(snippet, moveOffset = null) {
+  const seg = getActiveTextSegment()
+  const el = textareaRefs.get(seg.id)
+  const current = seg.value
+  const start = el ? el.selectionStart : Math.min(lastSelection.value.start, current.length)
+  const end = el ? el.selectionEnd : Math.min(lastSelection.value.end, current.length)
+  seg.value = current.slice(0, start) + snippet + current.slice(end)
+  const cursorPos = start + (moveOffset == null ? snippet.length : moveOffset)
+  focusTextSegment(seg, cursorPos)
+}
+
 function insertLineSyntax(prefix) {
-  const el = bodyTextareaRef.value
-  const current = bodyText.value
-  const start = el ? el.selectionStart : current.length
-  const end = el ? el.selectionEnd : current.length
+  const seg = getActiveTextSegment()
+  const el = textareaRefs.get(seg.id)
+  const current = seg.value
+  const start = el ? el.selectionStart : Math.min(lastSelection.value.start, current.length)
+  const end = el ? el.selectionEnd : Math.min(lastSelection.value.end, current.length)
   const before = current.slice(0, start)
   const selected = current.slice(start, end)
   const after = current.slice(end)
@@ -197,14 +380,8 @@ function insertLineSyntax(prefix) {
       .join('\n')
     const needsLeadingNewline = before.length > 0 && !before.endsWith('\n')
     const chunk = (needsLeadingNewline ? '\n' : '') + formatted
-    bodyText.value = before + chunk + after
-    const pos = before.length + chunk.length
-    nextTick(() => {
-      if (bodyTextareaRef.value) {
-        bodyTextareaRef.value.focus()
-        bodyTextareaRef.value.setSelectionRange(pos, pos)
-      }
-    })
+    seg.value = before + chunk + after
+    focusTextSegment(seg, before.length + chunk.length)
     return
   }
 
@@ -218,6 +395,7 @@ function insertLineSyntax(prefix) {
 function applyTool(type) {
   if (props.disabled || uploading.value) return
   uploadError.value = ''
+  showPreview.value = false
   if (type === 'image') {
     showImageUrlBar.value = !showImageUrlBar.value
     return
@@ -227,23 +405,243 @@ function applyTool(type) {
   if (type === 'quote') return insertLineSyntax('> ')
   if (type === 'bullet') return insertLineSyntax('- ')
   if (type === 'divider') {
-    const current = bodyText.value
-    const el = bodyTextareaRef.value
-    const start = el ? el.selectionStart : current.length
-    const before = current.slice(0, start)
+    const seg = getActiveTextSegment()
+    const el = textareaRefs.get(seg.id)
+    const start = el ? el.selectionStart : seg.value.length
+    const before = seg.value.slice(0, start)
     const leading = !before.trim() ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
     insertAtCursor(`${leading}---\n\n`)
   }
 }
 
-function insertMarkdownImage(url, caption) {
-  const safeCaption = String(caption || '').replace(/[\[\]]/g, '').trim() || '사진 설명'
-  const current = bodyText.value
-  const el = bodyTextareaRef.value
-  const start = el ? el.selectionStart : current.length
-  const before = current.slice(0, start)
-  const leading = !before ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
-  insertAtCursor(`${leading}![${safeCaption}](${url})\n`)
+function insertInlineImage(url, caption = '') {
+  const safeCaption = String(caption || '').replace(/[\[\]|]/g, '').trim()
+  const seg = getActiveTextSegment()
+  const segIdx = segments.value.findIndex(s => s.id === seg.id)
+  const el = textareaRefs.get(seg.id)
+  const current = seg.value
+  const start = el ? el.selectionStart : Math.min(lastSelection.value.start, current.length)
+  const end = el ? el.selectionEnd : Math.min(lastSelection.value.end, current.length)
+  const before = current.slice(0, start).replace(/\n+$/, '')
+  const after = current.slice(end).replace(/^\n+/, '')
+
+  const imgSeg = makeImageSeg({ url, caption: safeCaption })
+  const nextTextSeg = makeTextSeg(after)
+  seg.value = before
+  segments.value.splice(segIdx + 1, 0, imgSeg, nextTextSeg)
+  selectedImageId.value = imgSeg.id
+  showPreview.value = false
+  resizeAllTextareas()
+  focusTextSegment(nextTextSeg, 0)
+}
+
+function removeImageSegment(index) {
+  if (props.disabled) return
+  const seg = segments.value[index]
+  if (!seg || seg.kind !== 'image') return
+  if (selectedImageId.value === seg.id) selectedImageId.value = ''
+  segments.value.splice(index, 1)
+
+  // Merge adjacent text segments seamlessly
+  const prev = segments.value[index - 1]
+  const next = segments.value[index]
+  if (prev?.kind === 'text' && next?.kind === 'text') {
+    const caret = prev.value.length
+    if (prev.value && next.value) prev.value = `${prev.value}\n\n${next.value}`
+    else prev.value = prev.value || next.value
+    segments.value.splice(index, 1)
+    resizeAllTextareas()
+    focusTextSegment(prev, caret)
+    return
+  }
+
+  if (!segments.value.length) {
+    const fresh = makeTextSeg('')
+    segments.value.push(fresh)
+    focusTextSegment(fresh, 0)
+  } else {
+    resizeAllTextareas()
+  }
+}
+
+function normalizeSegments() {
+  const cleaned = []
+  for (const seg of segments.value) {
+    if (seg.kind === 'text' && cleaned.length && cleaned[cleaned.length - 1].kind === 'text') {
+      const prev = cleaned[cleaned.length - 1]
+      if (prev.value && seg.value) prev.value = `${prev.value}\n\n${seg.value}`
+      else prev.value = prev.value || seg.value
+    } else {
+      cleaned.push(seg)
+    }
+  }
+  // Ensure there is a text segment before/after and between consecutive images
+  const withGaps = []
+  for (let i = 0; i < cleaned.length; i++) {
+    const cur = cleaned[i]
+    if (cur.kind === 'image' && (withGaps.length === 0 || withGaps[withGaps.length - 1].kind === 'image')) {
+      withGaps.push(makeTextSeg(''))
+    }
+    withGaps.push(cur)
+  }
+  if (!withGaps.length || withGaps[withGaps.length - 1].kind !== 'text') {
+    withGaps.push(makeTextSeg(''))
+  }
+  segments.value = withGaps
+}
+
+function setImageAlign(seg, align) {
+  if (props.disabled) return
+  seg.align = align
+  selectedImageId.value = seg.id
+}
+
+function onImageDragStart(seg, event) {
+  if (props.disabled || resizingImageId.value) {
+    event.preventDefault()
+    return
+  }
+  draggingImageId.value = seg.id
+  selectedImageId.value = seg.id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-tripbit-image', seg.id)
+  }
+}
+
+function onImageDragEnd() {
+  draggingImageId.value = ''
+  dropIndicator.value = null
+}
+
+function computeCanvasOffsetY(el, ratio) {
+  const canvasRect = docCanvasRef.value?.getBoundingClientRect()
+  const elRect = el?.getBoundingClientRect()
+  if (!canvasRect || !elRect) return 0
+  return Math.max(0, Math.round(elRect.top - canvasRect.top + elRect.height * ratio))
+}
+
+function onTextDragOver(seg, event) {
+  if (!draggingImageId.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const el = event.currentTarget
+  const rect = el.getBoundingClientRect()
+  const relY = rect.height > 0 ? Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) : 0.5
+  const lines = seg.value.split('\n')
+  const splitLine = !seg.value.trim() ? 0 : Math.round(relY * lines.length)
+  const ratio = !seg.value.trim() ? 0.5 : splitLine / Math.max(1, lines.length)
+  dropIndicator.value = {
+    targetSegId: seg.id,
+    place: 'split',
+    splitLine,
+    topPx: computeCanvasOffsetY(el, ratio),
+  }
+}
+
+function onImageTargetDragOver(seg, event) {
+  if (!draggingImageId.value || draggingImageId.value === seg.id) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const el = event.currentTarget
+  const rect = el.getBoundingClientRect()
+  const place = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  dropIndicator.value = {
+    targetSegId: seg.id,
+    place,
+    splitLine: 0,
+    topPx: computeCanvasOffsetY(el, place === 'before' ? 0 : 1),
+  }
+}
+
+function commitImageMove(targetSegId, place, splitLine = 0) {
+  const fromId = draggingImageId.value
+  draggingImageId.value = ''
+  dropIndicator.value = null
+  if (!fromId || fromId === targetSegId) return
+
+  const fromIdx = segments.value.findIndex(s => s.id === fromId && s.kind === 'image')
+  if (fromIdx < 0) return
+  const [moved] = segments.value.splice(fromIdx, 1)
+
+  const targetIdx = segments.value.findIndex(s => s.id === targetSegId)
+  if (targetIdx < 0) {
+    segments.value.push(moved)
+  } else {
+    const target = segments.value[targetIdx]
+    if (target.kind === 'text' && place === 'split') {
+      const lines = target.value.split('\n')
+      const clamped = Math.max(0, Math.min(lines.length, splitLine))
+      const before = lines.slice(0, clamped).join('\n').replace(/\n+$/, '')
+      const after = lines.slice(clamped).join('\n').replace(/^\n+/, '')
+      target.value = before
+      segments.value.splice(targetIdx + 1, 0, moved, makeTextSeg(after))
+    } else {
+      const insertAt = place === 'after' ? targetIdx + 1 : targetIdx
+      segments.value.splice(insertAt, 0, moved)
+    }
+  }
+
+  normalizeSegments()
+  selectedImageId.value = moved.id
+  clearTimeout(movedImageTimer)
+  movedImageId.value = moved.id
+  movedImageTimer = setTimeout(() => {
+    movedImageId.value = ''
+  }, 850)
+  resizeAllTextareas()
+}
+
+function onTextDrop(seg, event) {
+  if (!draggingImageId.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  const info = dropIndicator.value
+  const splitLine = info?.targetSegId === seg.id ? info.splitLine : seg.value.split('\n').length
+  commitImageMove(seg.id, 'split', splitLine)
+}
+
+function onImageTargetDrop(seg, event) {
+  if (!draggingImageId.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  const info = dropIndicator.value
+  const place = info?.targetSegId === seg.id ? info.place : 'after'
+  commitImageMove(seg.id, place)
+}
+
+function onImageResizeMove(event) {
+  if (!imgResizeTarget) return
+  const rawDelta = (event.clientX - imgResizeStartX) * imgResizeDirection
+  const factor = imgResizeTarget.align === 'center' ? 2 : 1
+  const nextPx = imgResizeOriginPx + rawDelta * factor
+  const nextPct = clampWidth((nextPx / Math.max(200, imgResizeContainerPx)) * 100)
+  imgResizeTarget.widthPct = nextPct
+  imgResizeTarget.customWidth = true
+}
+
+function stopImageResize() {
+  if (!imgResizeTarget) return
+  imgResizeTarget = null
+  resizingImageId.value = ''
+  window.removeEventListener('pointermove', onImageResizeMove)
+  window.removeEventListener('pointerup', stopImageResize)
+  window.removeEventListener('pointercancel', stopImageResize)
+}
+
+function startImageResize(seg, event, direction = 1) {
+  if (props.disabled) return
+  event.preventDefault()
+  selectedImageId.value = seg.id
+  resizingImageId.value = seg.id
+  imgResizeTarget = seg
+  imgResizeDirection = direction
+  imgResizeStartX = event.clientX
+  imgResizeContainerPx = docCanvasRef.value?.clientWidth || 640
+  imgResizeOriginPx = (seg.widthPct / 100) * imgResizeContainerPx
+  window.addEventListener('pointermove', onImageResizeMove)
+  window.addEventListener('pointerup', stopImageResize)
+  window.addEventListener('pointercancel', stopImageResize)
 }
 
 function submitImageUrl() {
@@ -253,23 +651,10 @@ function submitImageUrl() {
     return
   }
   uploadError.value = ''
-  insertMarkdownImage(url, imageCaptionDraft.value)
+  insertInlineImage(url, imageCaptionDraft.value)
   imageUrlDraft.value = ''
   imageCaptionDraft.value = ''
   showImageUrlBar.value = false
-}
-
-function removePreviewImage(img) {
-  if (props.disabled) return
-  if (img.lineIndex >= 0) {
-    const lines = bodyText.value.split('\n')
-    if (lines[img.lineIndex]?.includes(`(${img.url})`)) {
-      lines.splice(img.lineIndex, 1)
-      bodyText.value = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-    }
-  }
-  extraImageUrls.value = extraImageUrls.value.filter(u => u !== img.url)
-  syncUp()
 }
 
 function triggerFileUpload() {
@@ -281,14 +666,14 @@ function triggerFileUpload() {
 function validateImageFile(file) {
   if (!file) return '업로드할 사진 파일을 선택해 주세요.'
   const typeOk = file.type ? ALLOWED_IMAGE_TYPES.has(file.type) : ALLOWED_IMAGE_EXT.test(file.name || '')
-  if (!typeOk) return 'JPEG, PNG, GIF 형식의 이미지 파일만 업로드할 수 있어요.'
+  if (!typeOk) return 'JPEG, PNG, GIF, WEBP 형식의 이미지 파일만 업로드할 수 있어요.'
   if (file.size > MAX_IMAGE_BYTES) return '이미지 파일 크기는 최대 5MB까지 업로드할 수 있어요.'
   return ''
 }
 
 async function normalizePastedImage(file) {
   if (!file) return null
-  const extFromType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif' }
+  const extFromType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' }
   if (ALLOWED_IMAGE_TYPES.has(file.type)) {
     if (file.name) return file
     const ext = extFromType[file.type] || 'png'
@@ -337,11 +722,31 @@ async function uploadImageFile(file) {
     if (!isSafeImageUrl(uploadedUrl)) {
       throw new Error('올바르지 않은 이미지 주소가 반환되었습니다.')
     }
-    const defaultCaption = String(normalized.name || '').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '').trim() || '사진 설명'
-    insertMarkdownImage(uploadedUrl, defaultCaption)
+    insertInlineImage(uploadedUrl, '')
     showImageUrlBar.value = false
   } catch (cause) {
     uploadError.value = cause.message || '사진 업로드에 실패했어요.'
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function importImageFromUrl(url) {
+  if (props.disabled || uploading.value || !url) return
+  uploading.value = true
+  uploadError.value = ''
+  try {
+    const data = await auth.request('/media/images/from-url', {
+      method: 'POST',
+      body: { url, visibility: 'PUBLIC' },
+    })
+    const uploadedUrl = String(data?.url || '').trim()
+    if (!isSafeImageUrl(uploadedUrl)) {
+      throw new Error('올바르지 않은 이미지 주소가 반환되었습니다.')
+    }
+    insertInlineImage(uploadedUrl, '')
+  } catch (cause) {
+    uploadError.value = cause.message || '사진 가져오기에 실패했어요.'
   } finally {
     uploading.value = false
   }
@@ -367,8 +772,9 @@ function extractClipboardImageFile(clipboardData) {
   return files.find(f => f.type?.startsWith('image/') || ALLOWED_IMAGE_EXT.test(f.name || '')) || null
 }
 
-function onBodyPaste(event) {
+function onBodyPaste(seg, event) {
   if (props.disabled) return
+  rememberCursor(seg, event)
   const clipboard = event.clipboardData
   if (!clipboard) return
 
@@ -382,22 +788,36 @@ function onBodyPaste(event) {
   const pastedText = clipboard.getData?.('text/plain')?.trim() || clipboard.getData?.('text')?.trim() || ''
   if (isWebUrl(pastedText) && /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(pastedText)) {
     event.preventDefault()
-    insertMarkdownImage(pastedText, '사진 설명')
+    insertInlineImage(pastedText, '')
     return
   }
 
   if (!pastedText) {
     const html = clipboard.getData?.('text/html') || ''
-    const imgMatch = html.match(/<img[^>]+src=["'](https?:\/\/[^"'\s]+)["']/i)
-    if (imgMatch && isSafeImageUrl(imgMatch[1])) {
+    const imgMatch = html.match(/<img[^>]+src=["']((?:https?:\/\/|data:image\/)[^"'\s]+)["']/i)
+    if (imgMatch) {
+      const src = imgMatch[1]
       event.preventDefault()
-      insertMarkdownImage(imgMatch[1], '사진 설명')
+      if (src.startsWith('data:image/')) {
+        importImageFromUrl(src)
+      } else if (isSafeImageUrl(src)) {
+        insertInlineImage(src, '')
+      }
     }
   }
 }
 
 function onBodyDrop(event) {
   if (props.disabled) return
+  if (draggingImageId.value) {
+    event.preventDefault()
+    if (dropIndicator.value) {
+      commitImageMove(dropIndicator.value.targetSegId, dropIndicator.value.place, dropIndicator.value.splitLine)
+    } else {
+      onImageDragEnd()
+    }
+    return
+  }
   const files = Array.from(event.dataTransfer?.files || [])
   const imageFile = files.find(f => f.type?.startsWith('image/') || ALLOWED_IMAGE_EXT.test(f.name || ''))
   if (imageFile) {
@@ -406,8 +826,40 @@ function onBodyDrop(event) {
   }
 }
 
+function onBodyResizeMove(event) {
+  if (!isResizingBody.value) return
+  const next = bodyResizeOriginHeight + (event.clientY - bodyResizeStartY)
+  bodyHeight.value = Math.round(Math.max(160, Math.min(920, next)))
+}
+
+function stopBodyResize() {
+  if (!isResizingBody.value) return
+  isResizingBody.value = false
+  window.removeEventListener('pointermove', onBodyResizeMove)
+  window.removeEventListener('pointerup', stopBodyResize)
+  window.removeEventListener('pointercancel', stopBodyResize)
+}
+
+function startBodyResize(event) {
+  if (props.disabled) return
+  event.preventDefault()
+  isResizingBody.value = true
+  bodyResizeStartY = event.clientY
+  bodyResizeOriginHeight = docCanvasRef.value?.getBoundingClientRect().height || bodyHeight.value
+  window.addEventListener('pointermove', onBodyResizeMove)
+  window.addEventListener('pointerup', stopBodyResize)
+  window.addEventListener('pointercancel', stopBodyResize)
+}
+
+function resetBodyHeight() {
+  bodyHeight.value = 240
+}
+
+onMounted(resizeAllTextareas)
 onBeforeUnmount(() => {
   stopBodyResize()
+  stopImageResize()
+  clearTimeout(movedImageTimer)
 })
 </script>
 
@@ -423,7 +875,7 @@ onBeforeUnmount(() => {
           type="button"
           class="os-btn os-btn--lime os-btn--sm nb-icon-btn"
           :disabled="disabled || uploading"
-          title="내 컴퓨터에서 사진 찾아 업로드 (JPEG·PNG·GIF, 최대 5MB)"
+          title="내 컴퓨터에서 사진 찾아 업로드 (JPEG·PNG·GIF·WEBP, 최대 5MB)"
           aria-label="사진 파일 업로드"
           @click="triggerFileUpload"
         >
@@ -491,13 +943,31 @@ onBeforeUnmount(() => {
             <path d="M4.5 13h9" stroke-opacity="0.35" stroke-width="1.4" />
           </svg>
         </button>
+
+        <span class="nb-toolbar__sep" aria-hidden="true" />
+
+        <!-- Live Rendered Preview Toggle -->
+        <button
+          type="button"
+          class="os-btn os-btn--sm nb-icon-btn"
+          :class="{ 'is-active': showPreview }"
+          :title="showPreview ? '편집 화면으로 돌아가기' : '작성 중인 게시글 미리보기'"
+          :aria-label="showPreview ? '편집 모드' : '미리보기'"
+          :aria-pressed="showPreview"
+          @click="showPreview = !showPreview"
+        >
+          <svg class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M1.8 9s2.7-4.8 7.2-4.8S16.2 9 16.2 9s-2.7 4.8-7.2 4.8S1.8 9 1.8 9Z" />
+            <circle cx="9" cy="9" r="2.1" />
+          </svg>
+        </button>
       </div>
 
       <input
         ref="quickFileInput"
         type="file"
         class="sr-only"
-        accept="image/jpeg,image/png,image/gif,.jpg,.jpeg,.png,.gif"
+        accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp"
         aria-label="게시글 사진 파일 선택"
         @change="handleImageFileSelected"
       >
@@ -550,7 +1020,7 @@ onBeforeUnmount(() => {
       <span>{{ uploadError }}</span>
     </p>
 
-    <!-- Free-Writing Clean Document Canvas -->
+    <!-- Free-Writing Document Canvas with Inline Visual Resizable Images -->
     <div class="nb-page os-well">
       <input
         :value="title"
@@ -560,44 +1030,202 @@ onBeforeUnmount(() => {
         required
         :readonly="disabled"
         aria-label="게시글 제목"
-        placeholder="제목을 입력하세요..."
+        :placeholder="titlePlaceholder"
         @input="emit('update:title', $event.target.value)"
       >
 
       <div class="nb-title-rule" aria-hidden="true" />
 
-      <textarea
-        ref="bodyTextareaRef"
-        v-model="bodyText"
-        class="nb-body-textarea"
-        :style="{ height: bodyHeight + 'px' }"
-        :readonly="disabled"
-        aria-label="게시글 본문"
-        placeholder="여행 이야기를 자유롭게 작성해 보세요... (이미지 복사·붙여넣기 지원)"
-        @paste="onBodyPaste"
-        @dragover.prevent
-        @drop="onBodyDrop"
-      />
-
-      <!-- Attached / Inline Image Previews -->
-      <div v-if="previewImages.length" class="nb-image-strip" aria-label="첨부된 사진 미리보기">
-        <figure v-for="(img, idx) in previewImages" :key="img.url + '-' + idx" class="nb-image-preview">
-          <img :src="img.url" :alt="img.caption || '사진 설명'" loading="lazy">
-          <figcaption v-if="img.caption">{{ img.caption }}</figcaption>
-          <button
-            type="button"
-            class="nb-image-remove"
-            title="사진 제거"
-            aria-label="사진 제거"
-            :disabled="disabled"
-            @click="removePreviewImage(img)"
+      <!-- Live Rendered Preview Mode -->
+      <div v-if="showPreview" class="nb-live-preview" :style="{ minHeight: bodyHeight + 'px' }">
+        <p v-if="!previewBlocks.length" class="os-meta">작성된 내용이 아직 없어요.</p>
+        <template v-for="(blk, idx) in previewBlocks" :key="'p-' + idx">
+          <h3 v-if="blk.type === 'heading'" class="nb-prev-h3">{{ blk.text }}</h3>
+          <div v-else-if="blk.type === 'callout'" class="nb-prev-callout">
+            <span aria-hidden="true">💡</span>
+            <p>{{ blk.text }}</p>
+          </div>
+          <blockquote v-else-if="blk.type === 'quote'" class="nb-prev-quote">{{ blk.text }}</blockquote>
+          <ul v-else-if="blk.type === 'bullets'" class="nb-prev-list">
+            <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
+          </ul>
+          <hr v-else-if="blk.type === 'divider'" class="nb-prev-divider">
+          <figure
+            v-else-if="blk.type === 'image'"
+            class="nb-prev-figure"
+            :class="`is-align-${blk.align || 'left'}`"
+            :style="{ width: blk.widthPct + '%' }"
           >
-            ×
-          </button>
-        </figure>
+            <img :src="resolveMediaUrl(blk.url)" :alt="blk.caption || '사진 설명'" loading="lazy">
+            <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
+          </figure>
+          <p v-else class="nb-prev-p">{{ blk.text }}</p>
+        </template>
       </div>
 
-      <!-- Vertical Drag Resize Handle -->
+      <!-- Free-Writing Canvas (Seamless text + directly rendered movable & resizable inline images) -->
+      <div
+        v-else
+        ref="docCanvasRef"
+        class="nb-doc-canvas"
+        :style="{ minHeight: bodyHeight + 'px' }"
+        @click="focusCanvasEnd"
+        @dragover.prevent
+        @drop="onBodyDrop"
+      >
+        <div
+          v-if="dropIndicator"
+          class="nb-drop-line"
+          :style="{ top: dropIndicator.topPx + 'px' }"
+          aria-hidden="true"
+        />
+
+        <template v-for="(seg, idx) in segments" :key="seg.id">
+          <!-- Free-writing text area -->
+          <textarea
+            v-if="seg.kind === 'text'"
+            :ref="el => setTextareaRef(seg.id, el)"
+            v-model="seg.value"
+            rows="1"
+            class="nb-body-textarea"
+            :class="{ 'is-compact': hasAnyImage }"
+            :readonly="disabled"
+            aria-label="게시글 본문"
+            :placeholder="idx === 0 && !hasAnyImage ? bodyPlaceholder : idx === segments.length - 1 ? '계속해서 내용을 입력하세요...' : ''"
+            @focus="rememberCursor(seg, $event)"
+            @click="rememberCursor(seg, $event)"
+            @keyup="rememberCursor(seg, $event)"
+            @select="rememberCursor(seg, $event)"
+            @input="onTextInput(seg, $event)"
+            @paste="onBodyPaste(seg, $event)"
+            @dragover="onTextDragOver(seg, $event)"
+            @drop="onTextDrop(seg, $event)"
+          />
+
+          <!-- Inline Visual Movable & Resizable Image right inside the body -->
+          <figure
+            v-else
+            class="nb-inline-image nb-image-preview"
+            :class="[
+              `is-align-${seg.align || 'left'}`,
+              {
+                'is-selected': selectedImageId === seg.id,
+                'is-resizing': resizingImageId === seg.id,
+                'is-dragging': draggingImageId === seg.id,
+                'is-just-moved': movedImageId === seg.id,
+              },
+            ]"
+            :style="{ width: seg.widthPct + '%' }"
+            @click.stop="selectedImageId = seg.id"
+            @dragover="onImageTargetDragOver(seg, $event)"
+            @drop="onImageTargetDrop(seg, $event)"
+          >
+            <div
+              class="nb-img-frame"
+              :draggable="!disabled && !resizingImageId"
+              title="드래그해 본문 내 원하는 위치로 이동"
+              @dragstart="onImageDragStart(seg, $event)"
+              @dragend="onImageDragEnd"
+            >
+              <img
+                :src="resolveMediaUrl(seg.url)"
+                :alt="seg.caption || '사진 설명'"
+                loading="lazy"
+                draggable="false"
+              >
+
+              <!-- Hover-only icon alignment controls (Left / Center / Right) -->
+              <div v-if="!disabled" class="nb-img-align-bar" role="group" aria-label="사진 위치 정렬" @mousedown.stop>
+                <button
+                  type="button"
+                  class="nb-img-align-btn"
+                  :class="{ 'is-active': (seg.align || 'left') === 'left' }"
+                  title="왼쪽 정렬"
+                  aria-label="사진 왼쪽 정렬"
+                  @click.stop="setImageAlign(seg, 'left')"
+                >
+                  <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <path d="M2 3.5h10M2 7h6.5M2 10.5h8.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="nb-img-align-btn"
+                  :class="{ 'is-active': seg.align === 'center' }"
+                  title="가운데 정렬"
+                  aria-label="사진 가운데 정렬"
+                  @click.stop="setImageAlign(seg, 'center')"
+                >
+                  <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <path d="M2 3.5h10M3.75 7h6.5M2.75 10.5h8.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="nb-img-align-btn"
+                  :class="{ 'is-active': seg.align === 'right' }"
+                  title="오른쪽 정렬"
+                  aria-label="사진 오른쪽 정렬"
+                  @click.stop="setImageAlign(seg, 'right')"
+                >
+                  <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <path d="M2 3.5h10M5.5 7h6.5M3.5 10.5h8.5" />
+                  </svg>
+                </button>
+              </div>
+
+              <button
+                v-if="!disabled"
+                type="button"
+                class="nb-image-remove"
+                title="사진 삭제"
+                aria-label="사진 삭제"
+                @click.stop="removeImageSegment(idx)"
+              >
+                ×
+              </button>
+              <span
+                v-if="!disabled && (seg.align === 'center' || seg.align === 'right')"
+                class="nb-img-handle nb-img-handle--w"
+                draggable="false"
+                role="slider"
+                aria-label="사진 왼쪽 크기 조절"
+                :aria-valuenow="seg.widthPct"
+                aria-valuemin="20"
+                aria-valuemax="100"
+                title="좌우로 드래그해 사진 크기 조절"
+                @dragstart.stop.prevent
+                @pointerdown.stop="startImageResize(seg, $event, -1)"
+              />
+              <span
+                v-if="!disabled && (seg.align !== 'right')"
+                class="nb-img-handle nb-img-handle--e"
+                draggable="false"
+                role="slider"
+                aria-label="사진 가로 크기 조절"
+                :aria-valuenow="seg.widthPct"
+                aria-valuemin="20"
+                aria-valuemax="100"
+                title="좌우로 드래그해 사진 크기 조절"
+                @dragstart.stop.prevent
+                @pointerdown.stop="startImageResize(seg, $event, 1)"
+              />
+              <span
+                v-if="!disabled"
+                class="nb-img-handle"
+                :class="seg.align === 'right' ? 'nb-img-handle--sw' : 'nb-img-handle--se'"
+                draggable="false"
+                title="드래그해 사진 크기 조절"
+                aria-hidden="true"
+                @dragstart.stop.prevent
+                @pointerdown.stop="startImageResize(seg, $event, seg.align === 'right' ? -1 : 1)"
+              />
+            </div>
+          </figure>
+        </template>
+      </div>
+
+      <!-- Vertical Drag Resize Handle for Editor Height -->
       <div
         class="nb-resize-handle"
         :class="{ 'is-resizing': isResizingBody }"
@@ -735,19 +1363,43 @@ onBeforeUnmount(() => {
   background: var(--os-line-soft);
 }
 
+.nb-doc-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: text;
+}
+
+.nb-drop-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #6366f1 55%, #a855f7 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.72);
+  pointer-events: none;
+  z-index: 12;
+  transform: translateY(-1.5px);
+}
+
 .nb-body-textarea {
   width: 100%;
-  min-height: 160px;
   border: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
-  padding: 4px 2px !important;
+  padding: 2px !important;
   resize: none;
-  overflow-y: auto;
+  overflow: hidden;
   font-family: inherit;
   font-size: 14.5px;
   line-height: 1.72;
   color: var(--os-ink);
+}
+
+.nb-body-textarea.is-compact {
+  min-height: 34px;
 }
 
 .nb-body-textarea:focus {
@@ -759,62 +1411,319 @@ onBeforeUnmount(() => {
   color: #9cb2d4;
 }
 
-.nb-image-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--os-line);
-}
-
-.nb-image-preview {
+/* Inline Visual Movable & Resizable Image right inside the document */
+.nb-inline-image {
   position: relative;
-  margin: 0;
+  margin: 4px 0;
+  max-width: 100%;
+  min-width: 150px;
   display: grid;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--os-line);
-  border-radius: 8px;
-  background: #f9fcff;
+  gap: 6px;
+  cursor: grab;
+  user-select: none;
+  transition: opacity var(--os-fast);
 }
 
-.nb-image-preview img {
-  width: 100%;
-  height: 112px;
-  object-fit: cover;
-  border-radius: 6px;
-  background: #ffffff;
+.nb-inline-image.is-align-left,
+.nb-prev-figure.is-align-left {
+  margin-left: 0;
+  margin-right: auto;
 }
 
-.nb-image-preview figcaption {
-  font-size: 11.5px;
-  color: var(--os-ink-3);
-  text-align: center;
+.nb-inline-image.is-align-center,
+.nb-prev-figure.is-align-center {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.nb-inline-image.is-align-right,
+.nb-prev-figure.is-align-right {
+  margin-left: auto;
+  margin-right: 0;
+}
+
+.nb-inline-image.is-dragging {
+  opacity: 0.42;
+  cursor: grabbing;
+}
+
+.nb-inline-image.is-just-moved .nb-img-frame {
+  animation: nb-img-drop-glow 850ms ease-out;
+}
+
+@keyframes nb-img-drop-glow {
+  0% {
+    box-shadow: 0 0 0 4px rgba(147, 197, 253, 0.7), 0 0 22px rgba(196, 181, 253, 0.65);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+.nb-img-frame {
+  position: relative;
+  border-radius: 10px;
+  border: 2px solid transparent;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: #f8fbff;
+  cursor: grab;
+  transition: border-color var(--os-fast), box-shadow var(--os-fast);
+}
+
+.nb-img-frame:active {
+  cursor: grabbing;
+}
+
+.nb-inline-image:hover .nb-img-frame,
+.nb-inline-image.is-selected .nb-img-frame,
+.nb-inline-image.is-resizing .nb-img-frame {
+  border-color: var(--os-blue-400);
+  box-shadow: 0 6px 18px rgba(47, 105, 228, 0.14);
+}
+
+.nb-img-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+  object-fit: contain;
+}
+
+.nb-img-align-bar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(20, 38, 79, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  opacity: 0;
+  transition: opacity var(--os-fast);
+}
+
+.nb-inline-image:hover .nb-img-align-bar,
+.nb-inline-image.is-selected .nb-img-align-bar,
+.nb-img-align-bar:focus-within {
+  opacity: 1;
+}
+
+.nb-img-align-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.nb-img-align-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.nb-img-align-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.nb-img-align-btn.is-active {
+  background: var(--os-lime);
+  color: var(--os-ink);
 }
 
 .nb-image-remove {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 22px;
-  height: 22px;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.85);
   border-radius: 999px;
   background: rgba(20, 38, 79, 0.72);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
-  display: grid;
+  display: inline-grid;
   place-items: center;
   cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--os-fast), background var(--os-fast);
 }
 
-.nb-image-remove:hover:not(:disabled) {
+.nb-inline-image:hover .nb-image-remove,
+.nb-inline-image.is-selected .nb-image-remove,
+.nb-image-remove:focus-visible {
+  opacity: 1;
+}
+
+.nb-image-remove:hover {
   background: #e11d48;
+}
+
+.nb-img-handle {
+  position: absolute;
+  z-index: 4;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity var(--os-fast), background var(--os-fast);
+}
+
+.nb-inline-image:hover .nb-img-handle,
+.nb-inline-image.is-selected .nb-img-handle,
+.nb-inline-image.is-resizing .nb-img-handle {
+  opacity: 1;
+}
+
+.nb-img-handle--e,
+.nb-img-handle--w {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 44px;
+  max-height: 55%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid var(--os-blue-600);
+  box-shadow: 0 2px 6px rgba(20, 38, 79, 0.25);
+  cursor: ew-resize;
+}
+
+.nb-img-handle--e {
+  right: 6px;
+}
+
+.nb-img-handle--w {
+  left: 6px;
+}
+
+.nb-img-handle--e:hover,
+.nb-img-handle--w:hover,
+.nb-inline-image.is-resizing .nb-img-handle--e,
+.nb-inline-image.is-resizing .nb-img-handle--w {
+  background: var(--os-lime);
+}
+
+.nb-img-handle--se,
+.nb-img-handle--sw {
+  bottom: 6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid var(--os-blue-600);
+  box-shadow: 0 2px 6px rgba(20, 38, 79, 0.24);
+}
+
+.nb-img-handle--se {
+  right: 6px;
+  cursor: nwse-resize;
+}
+
+.nb-img-handle--sw {
+  left: 6px;
+  cursor: nesw-resize;
+}
+
+.nb-img-handle--se::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-right: 2px solid var(--os-blue-600);
+  border-bottom: 2px solid var(--os-blue-600);
+}
+
+.nb-img-handle--sw::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-left: 2px solid var(--os-blue-600);
+  border-bottom: 2px solid var(--os-blue-600);
+}
+
+/* Live preview mode */
+.nb-live-preview {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 6px 2px;
+}
+
+.nb-prev-h3 {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--os-blue-700);
+}
+
+.nb-prev-p {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  color: var(--os-ink);
+}
+
+.nb-prev-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: 8px;
+  background: var(--os-lime-soft);
+  font-weight: 600;
+}
+
+.nb-prev-quote {
+  margin: 0;
+  padding: 7px 12px;
+  border-left: 3.5px solid var(--os-blue-500);
+  background: var(--os-sky-25);
+  border-radius: 0 6px 6px 0;
+  color: var(--os-ink-2);
+  font-style: italic;
+}
+
+.nb-prev-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.nb-prev-divider {
+  border: 0;
+  border-top: 1.5px solid var(--os-line);
+  margin: 4px 0;
+}
+
+.nb-prev-figure {
+  margin: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 5px;
+}
+
+.nb-prev-figure img {
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--os-line);
+  background: #f8fbff;
+}
+
+.nb-prev-figure figcaption {
+  font-size: 12px;
+  color: var(--os-ink-3);
 }
 
 .nb-resize-handle {

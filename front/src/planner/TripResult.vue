@@ -322,9 +322,19 @@ function reasonFor(stop) {
           열차는 실제 시간표이며, 명소·식당·카페 방문 시각은 추천 시간입니다. 늦게 도착하거나 가까운 후보가 부족하면 일부 항목이 생략될 수 있어요.
         </p>
       </div>
-      <div v-if="proposalTrain.adultFare != null" class="res-train-banner__fare os-mono">
-        <small class="os-meta">성인 편도 운임</small>
-        <strong>{{ money(proposalTrain.adultFare) }}</strong>
+      <div class="res-train-banner__fare os-mono">
+        <template v-if="proposalTrain.adultFare != null">
+          <small class="os-meta">성인 편도 운임</small>
+          <strong>{{ money(proposalTrain.adultFare) }}</strong>
+        </template>
+        <a
+          class="os-btn os-btn--lime os-btn--sm"
+          href="https://www.letskorail.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          🎫 KTX 예매하기 ↗
+        </a>
       </div>
     </section>
 

@@ -149,12 +149,14 @@ describe('My Real SSAFY', () => {
     await app.get('input[autocomplete="current-password"]').setValue('local-test-password')
     await app.get('main form').trigger('submit')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/account')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(app.get('.site-account-menu summary').text()).toContain(member.nickname)
+    await router.push('/account')
+    await flushPromises()
     expect(app.text()).toContain(member.email)
     expect(app.find('aside a[aria-label="마이페이지"]').exists()).toBe(false)
     expect(app.get('.site-account-links a[href="/account"]').text()).toBe('마이페이지')
     expect(app.find('.site-account-links a[href="/admin"]').exists()).toBe(false)
-    expect(app.get('.site-account-menu summary').text()).toContain(member.nickname)
     expect(send).toHaveBeenCalledWith(expect.stringMatching(/\/members\/me$/), expect.objectContaining({
       headers: { Authorization: 'Bearer test-access' },
       credentials: 'include',

@@ -162,7 +162,7 @@ function socialLogin(provider, forceAgree = false) {
   guardAllAgreed.value = false
   return run(async () => {
     const result = await api(`/auth/social/${provider}/authorize?termsAgreed=${socialTerms.value}`)
-    try { sessionStorage.setItem(socialReturnKey, returnTarget.value || '/account') } catch {}
+    try { sessionStorage.setItem(socialReturnKey, returnTarget.value || '/') } catch {}
     openAuthorization(result.authorizationUrl)
   })
 }
@@ -183,7 +183,7 @@ onMounted(() => {
       next = sessionStorage.getItem(socialReturnKey)
       sessionStorage.removeItem(socialReturnKey)
     } catch {}
-    await router.replace(safeReturn(next) || '/account')
+    await router.replace(safeReturn(next) || '/')
   })
 })
 
@@ -194,7 +194,7 @@ function submit() {
       const idErr = validateLoginId(loginId, false)
       if (idErr) throw new Error(idErr)
       await auth.login({ loginId: loginId.trim(), password })
-      const { path, query, hash } = router.resolve(returnTarget.value || '/account')
+      const { path, query, hash } = router.resolve(returnTarget.value || '/')
       const courseDraft = router.options.history.state.courseDraft
       await router.replace({ path, query, hash, state: { courseDraft: path === '/community' ? courseDraft ?? null : null } })
     } else if (route.path === '/signup') {
