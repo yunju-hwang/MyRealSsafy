@@ -1,28 +1,36 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { questions, regions, mapPositions, requests, dateKey, plusDays } from './data'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { api } from '../api'
+import { useAuth } from '../stores/auth'
+import { questions, regions, requests, dateKey, plusDays } from './data'
 import { durationLabel, money } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
 import CollectionFigurine from '../CollectionFigurine.vue'
-import { REGION_LANDMARK_MAP } from '../collectionGeography'
+import { collectionRegions, REGION_LANDMARK_MAP } from '../collectionGeography'
 import TravelCalendar from './TravelCalendar.vue'
 import OsIcon from '../os/OsIcon.vue'
 
 const props = defineProps({ profile: { type: Object, required: true }, uid: { type: String, default: 'tp' }, showBack: Boolean })
 const trip = defineModel({ type: Object, required: true })
 const emit = defineEmits(['back', 'generate'])
+const auth = useAuth()
 
 const mode = ref('cards')
 const showAll = ref(false)
-const customDays = ref(false)
+const hoveredMapRegion = ref('')
+const mapSvgId = useId()
 const error = ref('')
 const activeStep = ref(0)
 const isSpinningRoulette = ref(false)
+const gachaOpen = ref(false)
+const gachaPhase = ref('idle') // 'idle' | 'spinning' | 'revealed'
+const gachaRegion = ref('')
 const chooseMultipleThemes = ref(trip.value.tags.length > 1)
 const deck = ref(null)
 
 let autoAdvanceTimer = null
 let rouletteTimer = null
+let gachaHoldTimer = null
 
 const stepMeta = [
   { id: 'region', label: '지역', full: '목적지 선택' },
@@ -36,7 +44,44 @@ const stepMeta = [
 
 const PLANNER_LANDMARKS = {
   ...REGION_LANDMARK_MAP,
-  세종: { id: 'sejong-lake', name: '세종호수공원', label: '세종', group: '강원·충청' },
+  세종: { id: 'sejong-gov', name: '정부세종청사', label: '세종', group: '강원·충청' },
+}
+
+const plannerMapRegions = collectionRegions.filter(area => area.id !== '독도')
+const plannerMapMetro = new Set(['서울', '인천', '대전', '세종', '광주', '대구', '울산', '부산'])
+const plannerMapAnchors = {
+  서울: [228, 76],
+  경기: [262, 102],
+  인천: [181, 93],
+  강원: [318, 66],
+  충북: [289, 130],
+  충남: [195, 155],
+  세종: [236, 148],
+  대전: [248, 175],
+  전북: [222, 206],
+  전남: [204, 273],
+  광주: [215, 240],
+  경북: [345, 152],
+  대구: [326, 194],
+  경남: [294, 238],
+  울산: [375, 214],
+  부산: [358, 250],
+  제주: [211, 319],
+}
+
+const activeMapPreviewRegion = computed(() => hoveredMapRegion.value || trip.value.region || props.profile.recommended[0] || '서울')
+
+function mapAreaFill(areaId) {
+  if (trip.value.region === areaId) return `url(#${mapSvgId}-sel)`
+  if (hoveredMapRegion.value === areaId) return `url(#${mapSvgId}-hover)`
+  if (props.profile.recommended.includes(areaId)) return `url(#${mapSvgId}-rec)`
+  return `url(#${mapSvgId}-land)`
+}
+
+function mapAreaStroke(areaId) {
+  if (trip.value.region === areaId || hoveredMapRegion.value === areaId) return '#1d4ed8'
+  if (props.profile.recommended.includes(areaId)) return '#3b82f6'
+  return '#6ba6f7'
 }
 
 function regionLandmark(region) {
@@ -72,11 +117,172 @@ const dateText = computed(() => trip.value.dateMode === '미정' ? '날짜 미�
 
 const wizardProgress = computed(() => Math.round(((activeStep.value + 1) / stepMeta.length) * 100))
 
+const ktxStations = [
+  { code: 'SEOUL', label: '서울역', region: '서울' },
+  { code: 'BUSAN', label: '부산역', region: '부산' },
+]
+const ktxStationLabel = code => ktxStations.find(s => s.code === code)?.label || code
+const ktxStationRegion = code => ktxStations.find(s => s.code === code)?.region || ''
+
+const ktxResults = ref([])
+const ktxSearched = ref(false)
+const ktxLoading = ref(false)
+const ktxError = ref('')
+
+function ensureKtxState() {
+  if (!trip.value.ktx) {
+    trip.value.ktx = {
+      enabled: false,
+      origin: 'SEOUL',
+      destination: 'BUSAN',
+      date: trip.value.start || dateKey(new Date()),
+      time: '11:00',
+      mode: 'ARRIVE_BY',
+      recommendedArrivalDate: '',
+    }
+  }
+  return trip.value.ktx
+}
+ensureKtxState()
+
+watch(() => trip.value.start, nextStart => {
+  const ktx = ensureKtxState()
+  if (nextStart && !ktx.date) ktx.date = nextStart
+})
+
+watch(() => trip.value.region, nextRegion => {
+  const ktx = ensureKtxState()
+  if (!ktx.enabled) {
+    if (nextRegion === '서울') {
+      ktx.origin = 'BUSAN'
+      ktx.destination = 'SEOUL'
+    } else if (nextRegion === '부산') {
+      ktx.origin = 'SEOUL'
+      ktx.destination = 'BUSAN'
+    }
+  }
+})
+
+function setKtxOrigin(code) {
+  const ktx = ensureKtxState()
+  ktx.origin = code
+  ktx.destination = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function setKtxDestination(code) {
+  const ktx = ensureKtxState()
+  ktx.destination = code
+  ktx.origin = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function swapKtxStations() {
+  const ktx = ensureKtxState()
+  const prevOrigin = ktx.origin
+  ktx.origin = ktx.destination
+  ktx.destination = prevOrigin
+  ktxResults.value = []
+  ktxSearched.value = false
+  ktx.recommendedArrivalDate = ''
+}
+
+function toggleKtxEnabled(checked) {
+  clearTimeout(autoAdvanceTimer)
+  const ktx = ensureKtxState()
+  ktx.enabled = checked
+  if (checked) {
+    if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
+    if (!trip.value.region) {
+      trip.value.region = ktxStationRegion(ktx.destination)
+    }
+  }
+}
+
+function syncRegionToKtxDestination() {
+  const ktx = ensureKtxState()
+  const targetRegion = ktxStationRegion(ktx.destination)
+  if (targetRegion) trip.value.region = targetRegion
+}
+
+function extractDatePart(dateTimeStr = '') {
+  const match = String(dateTimeStr || '').match(/^(\d{4}-\d{2}-\d{2})/)
+  return match ? match[1] : ''
+}
+
+function formatKtxClock(dateTimeStr = '') {
+  const raw = String(dateTimeStr || '')
+  const match = raw.match(/(\d{2}:\d{2})/)
+  return match ? match[1] : raw
+}
+
+async function searchKtxTimetable() {
+  clearTimeout(autoAdvanceTimer)
+  const ktx = ensureKtxState()
+  if (ktxLoading.value) return
+  if (ktx.origin === ktx.destination) {
+    ktxError.value = '출발역과 도착역은 서로 다르게 선택해 주세요.'
+    return
+  }
+  const date = ktx.date || trip.value.start || dateKey(new Date())
+  const time = ktx.time || '11:00'
+  ktx.date = date
+  ktx.time = time
+  ktxLoading.value = true
+  ktxError.value = ''
+  ktxSearched.value = false
+  try {
+    const params = new URLSearchParams({
+      origin: ktx.origin,
+      destination: ktx.destination,
+      date,
+      time,
+      mode: ktx.mode || 'ARRIVE_BY',
+    })
+    const data = await (auth.member
+      ? auth.request('/transport/ktx?' + params)
+      : api('/transport/ktx?' + params))
+    const list = Array.isArray(data) ? data.slice(0, 10) : []
+    ktxResults.value = list
+    ktxSearched.value = true
+    if (list.length) {
+      ktx.recommendedArrivalDate = extractDatePart(list[0].arrivalAt) || date
+      ktx.enabled = true
+    } else {
+      ktx.recommendedArrivalDate = ''
+    }
+  } catch (cause) {
+    ktxResults.value = []
+    ktxSearched.value = true
+    ktx.recommendedArrivalDate = ''
+    ktxError.value = cause?.status === 401
+      ? '로그인 후 KTX 시간표를 조회할 수 있어요.'
+      : (cause.message || 'KTX 시간표를 불러오지 못했어요.')
+  } finally {
+    ktxLoading.value = false
+  }
+}
+
+const ktxRegionMismatch = computed(() => {
+  const ktx = trip.value.ktx
+  if (!ktx?.enabled || !trip.value.region) return false
+  return ktxStationRegion(ktx.destination) !== trip.value.region
+})
+
 function stepValueSummary(id) {
   if (id === 'region') return trip.value.region || '미선택'
-  if (id === 'date') return trip.value.start ? `${durationLabel(trip.value.days)}` : '날짜 미정'
+  if (id === 'date') return trip.value.start && trip.value.end ? `${durationLabel(trip.value.days)}` : trip.value.start ? '종료일 선택 중' : '날짜 미정'
   if (id === 'companion') return `${trip.value.companion} · ${trip.value.people}명`
-  if (id === 'transport') return trip.value.transport
+  if (id === 'transport') {
+    const ktx = trip.value.ktx
+    return ktx?.enabled
+      ? `${trip.value.transport} · KTX(${ktxStationLabel(ktx.origin)}→${ktxStationLabel(ktx.destination)})`
+      : trip.value.transport
+  }
   if (id === 'budget') return trip.value.budget === null ? '미정' : money(trip.value.budget)
   if (id === 'requests') return trip.value.tags.length ? `${trip.value.tags[0]}${trip.value.tags.length > 1 ? ` +${trip.value.tags.length - 1}` : ''}` : '선택 없음'
   return '준비 완료'
@@ -89,8 +295,19 @@ function isStepDone(index) {
   return index < activeStep.value
 }
 
+function clearGachaTimers() {
+  clearTimeout(rouletteTimer)
+  clearTimeout(gachaHoldTimer)
+  rouletteTimer = null
+  gachaHoldTimer = null
+}
+
 function goStep(index) {
   clearTimeout(autoAdvanceTimer)
+  clearGachaTimers()
+  gachaOpen.value = false
+  gachaPhase.value = 'idle'
+  isSpinningRoulette.value = false
   activeStep.value = Math.max(0, Math.min(stepMeta.length - 1, index))
 }
 
@@ -98,7 +315,7 @@ function stepBy(delta) {
   goStep(activeStep.value + delta)
 }
 
-function advanceAfterSelection(step) {
+function advanceAfterSelection(step, delayMs = 850) {
   if (stepMeta[activeStep.value].id !== step) return
   clearTimeout(autoAdvanceTimer)
   autoAdvanceTimer = setTimeout(async () => {
@@ -106,7 +323,7 @@ function advanceAfterSelection(step) {
     stepBy(1)
     await nextTick()
     deck.value?.querySelector('.route-step-pane[aria-hidden="false"] h2')?.focus({ preventScroll: true })
-  }, 200)
+  }, delayMs)
 }
 
 function selectRegion(region) {
@@ -116,31 +333,61 @@ function selectRegion(region) {
   advanceAfterSelection('region')
 }
 
+function finishGachaAndAdvance() {
+  clearGachaTimers()
+  clearTimeout(autoAdvanceTimer)
+  gachaOpen.value = false
+  gachaPhase.value = 'idle'
+  isSpinningRoulette.value = false
+  if (stepMeta[activeStep.value].id === 'region') {
+    stepBy(1)
+    nextTick().then(() => {
+      deck.value?.querySelector('.route-step-pane[aria-hidden="false"] h2')?.focus({ preventScroll: true })
+    })
+  }
+}
+
 function spinRoulette() {
   if (isSpinningRoulette.value) return
-  clearInterval(rouletteTimer)
+  clearGachaTimers()
   clearTimeout(autoAdvanceTimer)
   isSpinningRoulette.value = true
+  gachaOpen.value = true
+  gachaPhase.value = 'spinning'
   error.value = ''
+
   const pool = [...regions]
   const finalRegion = pool[Math.floor(Math.random() * pool.length)]
-  let ticks = 0
-  const maxTicks = 9
-  rouletteTimer = setInterval(() => {
-    ticks++
-    if (ticks < maxTicks) {
-      const candidate = pool[Math.floor(Math.random() * pool.length)]
+  const delays = [60, 65, 70, 80, 90, 105, 125, 145, 175, 210, 250]
+  let tick = 0
+  let lastPick = ''
+
+  const runTick = () => {
+    if (tick < delays.length) {
+      let candidate = pool[Math.floor(Math.random() * pool.length)]
+      if (candidate === lastPick && pool.length > 1) {
+        candidate = pool[(pool.indexOf(candidate) + 1) % pool.length]
+      }
+      lastPick = candidate
+      gachaRegion.value = candidate
       trip.value.region = candidate
       if (!featuredRegions.includes(candidate)) showAll.value = true
+      const wait = delays[tick++]
+      rouletteTimer = setTimeout(runTick, wait)
     } else {
-      clearInterval(rouletteTimer)
       rouletteTimer = null
+      gachaRegion.value = finalRegion
       trip.value.region = finalRegion
       if (!featuredRegions.includes(finalRegion)) showAll.value = true
+      gachaPhase.value = 'revealed'
       isSpinningRoulette.value = false
-      advanceAfterSelection('region')
+      gachaHoldTimer = setTimeout(() => {
+        finishGachaAndAdvance()
+      }, 1550)
     }
-  }, 65)
+  }
+
+  runTick()
 }
 
 function dateMode(value) {
@@ -149,35 +396,37 @@ function dateMode(value) {
   trip.value.dateMode = value
   trip.value.start = ''
   trip.value.end = ''
+  trip.value.days = 1
   if (value === '미정') advanceAfterSelection('date')
 }
 
-function setDays(days, custom = false) {
+function clearDates() {
   clearTimeout(autoAdvanceTimer)
-  customDays.value = custom
-  trip.value.days = days
-  if (!trip.value.start || trip.value.dateMode === '직접 선택') trip.value.dateMode = '기간 기준'
-  if (trip.value.start) trip.value.end = plusDays(trip.value.start, days - 1)
-  if (!custom && days < 6 && trip.value.end) advanceAfterSelection('date')
+  error.value = ''
+  trip.value.dateMode = '직접 선택'
+  trip.value.start = ''
+  trip.value.end = ''
+  trip.value.days = 1
 }
 
 function selectDay(day) {
   const current = trip.value
   error.value = ''
-  if (current.dateMode === '기간 기준') {
-    current.start = day
-    current.end = plusDays(day, current.days - 1)
-    advanceAfterSelection('date')
-    return
-  }
+  current.dateMode = '직접 선택'
+
   if (!current.start || current.end || day < current.start) {
     current.start = day
     current.end = ''
+    current.days = 1
     return
   }
+
   let days = 1
   while (days <= 30 && plusDays(current.start, days - 1) !== day) days++
-  if (days > 30) { error.value = '여행 기간은 최대 30일까지 선택할 수 있습니다.'; return }
+  if (days > 7) {
+    error.value = 'AI 일정은 최대 7일까지 선택할 수 있어요. 7일 이내의 종료일을 골라 주세요.'
+    return
+  }
   current.end = day
   current.days = days
   advanceAfterSelection('date')
@@ -197,7 +446,9 @@ function changePeople(amount) {
 
 function selectTransport(name) {
   trip.value.transport = name
-  advanceAfterSelection('transport')
+  if (!trip.value.ktx?.enabled) {
+    advanceAfterSelection('transport')
+  }
 }
 
 function selectBudget(amount) {
@@ -228,8 +479,8 @@ function generate() {
     return
   }
   if (!trip.value.start || !trip.value.end) {
-    if (trip.value.dateMode === '미정') trip.value.dateMode = '기간 기준'
-    error.value = trip.value.days === 1 ? '달력에서 당일치기 여행 날짜를 선택해 주세요.' : '달력에서 여행 날짜를 선택해 주세요.'
+    trip.value.dateMode = '직접 선택'
+    error.value = '달력에서 출발일과 종료일을 모두 선택해 주세요.'
     jumpTo('date')
     return
   }
@@ -248,7 +499,7 @@ function jumpTo(section) {
 
 onBeforeUnmount(() => {
   clearTimeout(autoAdvanceTimer)
-  clearInterval(rouletteTimer)
+  clearGachaTimers()
 })
 </script>
 
@@ -354,26 +605,134 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <div v-else class="wiz-korea-well os-well">
-              <div class="wiz-korea-canvas">
-                <svg viewBox="0 0 220 250" role="img" aria-label="대한민국 지역 선택 개략도">
-                  <path
-                    d="M61 33 92 18l25 9 15-3 25 11 18 9 9 22 2 28 14 24-12 26 4 25-20 27-24 13-28-9-20 12-45-7 6-20-15-16 12-19-3-23 9-17 4-22-14-9 12-11zM60 225l18-10 21 5 6 10-22 8-20-3z"
-                    fill="#dcebfa"
-                    stroke="#6f9be8"
-                    stroke-width="1.6"
-                  />
-                </svg>
-                <button
-                  v-for="(region, index) in regions"
-                  :key="region"
-                  type="button"
-                  class="wiz-map-pin"
-                  :style="{ left: mapPositions[index][0] / 2.2 + '%', top: mapPositions[index][1] / 2.5 + '%' }"
-                  :aria-pressed="trip.region === region"
-                  @click="selectRegion(region)"
-                >{{ region }}</button>
+            <div v-else class="wiz-atlas-shell">
+              <div class="wiz-atlas-board">
+                <div class="wiz-atlas-canvas">
+                  <svg class="wiz-atlas-svg" viewBox="148 0 278 352" role="img" aria-label="대한민국 지역 선택 지도">
+                    <defs>
+                      <linearGradient :id="`${mapSvgId}-land`" x1="15%" y1="0%" x2="85%" y2="100%">
+                        <stop offset="0%" stop-color="#ffffff" />
+                        <stop offset="52%" stop-color="#eef8ff" />
+                        <stop offset="100%" stop-color="#dcf1ff" />
+                      </linearGradient>
+                      <linearGradient :id="`${mapSvgId}-rec`" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#f5ffd1" />
+                        <stop offset="100%" stop-color="#d2f7ec" />
+                      </linearGradient>
+                      <linearGradient :id="`${mapSvgId}-hover`" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#c9eeff" />
+                        <stop offset="100%" stop-color="#9cc9ff" />
+                      </linearGradient>
+                      <linearGradient :id="`${mapSvgId}-sel`" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#60c5ff" />
+                        <stop offset="100%" stop-color="#3b82f6" />
+                      </linearGradient>
+                      <linearGradient :id="`${mapSvgId}-sweep`" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+                        <stop offset="30%" stop-color="#9be7ff" stop-opacity="0.42" />
+                        <stop offset="55%" stop-color="#ffffff" stop-opacity="0.72" />
+                        <stop offset="78%" stop-color="#eeff9c" stop-opacity="0.42" />
+                        <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+                      </linearGradient>
+                      <clipPath :id="`${mapSvgId}-clip`">
+                        <path v-for="area in plannerMapRegions" :key="'clip-' + area.id" :d="area.d" />
+                      </clipPath>
+                      <filter :id="`${mapSvgId}-shadow`" x="-8%" y="-8%" width="118%" height="118%">
+                        <feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-color="#1d4ed8" flood-opacity="0.16" />
+                      </filter>
+                    </defs>
+
+                    <g pointer-events="none" :filter="`url(#${mapSvgId}-shadow)`">
+                      <path
+                        v-for="area in plannerMapRegions"
+                        :key="'rim-' + area.id"
+                        :d="area.d"
+                        fill="#d9efff"
+                        stroke="#2f69e4"
+                        stroke-width="2.1"
+                        stroke-linejoin="round"
+                        stroke-linecap="round"
+                      />
+                    </g>
+
+                    <g>
+                      <path
+                        v-for="area in plannerMapRegions"
+                        :key="area.id"
+                        :d="area.d"
+                        class="wiz-atlas-region"
+                        :fill="mapAreaFill(area.id)"
+                        :stroke="mapAreaStroke(area.id)"
+                        :stroke-width="
+                          trip.region === area.id || hoveredMapRegion === area.id
+                            ? 1.7
+                            : plannerMapMetro.has(area.id)
+                              ? 1.0
+                              : 1.15
+                        "
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        @mouseenter="hoveredMapRegion = area.id"
+                        @mouseleave="hoveredMapRegion = ''"
+                        @click="selectRegion(area.id)"
+                      />
+                    </g>
+
+                    <g pointer-events="none" :clip-path="`url(#${mapSvgId}-clip)`">
+                      <rect
+                        class="wiz-atlas-sweep"
+                        x="148"
+                        y="-140"
+                        width="278"
+                        height="140"
+                        :fill="`url(#${mapSvgId}-sweep)`"
+                      />
+                    </g>
+                  </svg>
+
+                  <button
+                    v-for="region in regions"
+                    :key="region"
+                    type="button"
+                    class="wiz-map-pin"
+                    :class="{
+                      'is-hovered': hoveredMapRegion === region,
+                      'is-recommended': profile.recommended.includes(region),
+                    }"
+                    :style="{
+                      left: ((plannerMapAnchors[region][0] - 148) / 2.78) + '%',
+                      top: (plannerMapAnchors[region][1] / 3.52) + '%',
+                    }"
+                    :aria-pressed="trip.region === region"
+                    @mouseenter="hoveredMapRegion = region"
+                    @mouseleave="hoveredMapRegion = ''"
+                    @click="selectRegion(region)"
+                  >{{ region }}</button>
+                </div>
               </div>
+
+              <aside class="wiz-atlas-preview" aria-label="선택 지역 미리보기">
+                <div class="wiz-atlas-preview__head">
+                  <span class="os-badge os-badge--blue">{{ regionLandmark(activeMapPreviewRegion).group }}</span>
+                  <span v-if="profile.recommended.includes(activeMapPreviewRegion)" class="os-badge os-badge--lime">취향 추천</span>
+                </div>
+                <div class="wiz-atlas-preview__fig">
+                  <CollectionFigurine :id="regionLandmark(activeMapPreviewRegion).id" class="wiz-atlas-fig" />
+                </div>
+                <strong class="wiz-atlas-preview__name">{{ activeMapPreviewRegion }}</strong>
+                <p class="wiz-atlas-preview__landmark os-meta">대표 명소 · {{ regionLandmark(activeMapPreviewRegion).name }}</p>
+                <div class="wiz-atlas-legend">
+                  <span><i class="wiz-dot wiz-dot--rec" />취향 추천 지역</span>
+                  <span><i class="wiz-dot wiz-dot--sel" />선택된 지역</span>
+                </div>
+                <button
+                  type="button"
+                  class="os-btn os-btn--primary os-btn--sm os-btn--block"
+                  @click="selectRegion(activeMapPreviewRegion)"
+                >
+                  {{ activeMapPreviewRegion }}(으)로 선택하기 →
+                </button>
+              </aside>
             </div>
 
             <div class="wiz-subbar">
@@ -398,58 +757,45 @@ onBeforeUnmount(() => {
           <header class="wiz-pane-head">
             <div>
               <span class="os-kicker">STEP 02 · SCHEDULE</span>
-              <h2 tabindex="-1">언제, 얼마나 떠날까요?</h2>
+              <h2 tabindex="-1">언제 떠날까요?</h2>
             </div>
-            <span class="os-badge os-badge--blue os-mono">{{ durationLabel(trip.days) }} · {{ dateText }}</span>
+            <span class="os-badge os-badge--blue os-mono">
+              {{ trip.start && trip.end ? `${durationLabel(trip.days)} · ${dateText}` : trip.start ? `${trip.start} ~ 종료일 선택` : dateText }}
+            </span>
           </header>
 
           <div class="wiz-pane-body wiz-stack">
             <fieldset class="os-group">
-              <legend>여행 기간</legend>
-              <div class="wiz-chip-row">
-                <button
-                  v-for="days in [1, 2, 3, 4, 5]"
-                  :key="days"
-                  type="button"
-                  class="os-chip"
-                  :aria-pressed="!customDays && trip.days === days"
-                  @click="setDays(days)"
-                >{{ durationLabel(days) }}</button>
-                <button
-                  type="button"
-                  class="os-chip"
-                  :aria-pressed="!customDays && trip.days >= 6"
-                  @click="setDays(6)"
-                >5박 이상</button>
-                <button
-                  type="button"
-                  class="os-chip"
-                  :aria-pressed="customDays"
-                  @click="setDays(trip.days, true)"
-                >직접 선택</button>
-              </div>
-              <div v-if="customDays || trip.days >= 6" class="wiz-stepper">
-                <button type="button" class="os-btn os-btn--sm os-btn--icon" aria-label="여행 하루 줄이기" :disabled="trip.days <= 1" @click="setDays(trip.days - 1, true)">−</button>
-                <strong class="os-mono">{{ durationLabel(trip.days) }}</strong>
-                <button type="button" class="os-btn os-btn--sm os-btn--icon" aria-label="여행 하루 늘리기" :disabled="trip.days >= 30" @click="setDays(trip.days + 1, true)">+</button>
-              </div>
-            </fieldset>
-
-            <fieldset class="os-group">
-              <legend>출발일 선택</legend>
-              <div class="wiz-chip-row">
-                <button v-if="trip.dateMode === '미정'" type="button" class="os-btn os-btn--sm" @click="dateMode('기간 기준')">달력에서 날짜 고르기 →</button>
-                <template v-else>
-                  <button type="button" class="os-chip" :aria-pressed="trip.dateMode === '직접 선택'" @click="dateMode(trip.dateMode === '직접 선택' ? '기간 기준' : '직접 선택')">달력에서 출발일·종료일 직접 선택</button>
-                  <button type="button" class="os-chip" @click="dateMode('미정')">날짜 미정으로 두기</button>
-                </template>
+              <legend>달력에서 여행 날짜 선택</legend>
+              <div class="wiz-date-toolbar">
+                <div class="wiz-date-pills">
+                  <span class="wiz-date-pill" :class="{ 'is-filled': Boolean(trip.start) }">
+                    <small>출발일</small>
+                    <strong class="os-mono">{{ trip.start || '선택 전' }}</strong>
+                  </span>
+                  <span class="wiz-date-arrow" aria-hidden="true">→</span>
+                  <span class="wiz-date-pill" :class="{ 'is-filled': Boolean(trip.end) }">
+                    <small>종료일</small>
+                    <strong class="os-mono">{{ trip.end || (trip.start ? '달력에서 선택' : '선택 전') }}</strong>
+                  </span>
+                </div>
+                <div class="wiz-chip-row">
+                  <button v-if="trip.dateMode === '미정'" type="button" class="os-btn os-btn--sm os-btn--primary" @click="dateMode('직접 선택')">
+                    달력 열기
+                  </button>
+                  <template v-else>
+                    <button v-if="trip.start" type="button" class="os-btn os-btn--sm os-btn--ghost" @click="clearDates">
+                      다시 선택
+                    </button>
+                    <button type="button" class="os-chip" @click="dateMode('미정')">날짜 미정으로 두기</button>
+                  </template>
+                </div>
               </div>
               <div v-if="trip.dateMode !== '미정'" class="wiz-cal-wrap">
                 <TravelCalendar
-                  :key="trip.dateMode"
                   :start="trip.start"
                   :end="trip.end"
-                  :range="trip.dateMode === '직접 선택'"
+                  range
                   @select="selectDay"
                 />
               </div>
@@ -511,7 +857,7 @@ onBeforeUnmount(() => {
             </div>
           </header>
 
-          <div class="wiz-pane-body">
+          <div class="wiz-pane-body wiz-stack">
             <div class="wiz-option-grid">
               <button
                 v-for="([name, symbol], index) in transports"
@@ -528,6 +874,159 @@ onBeforeUnmount(() => {
                 </span>
               </button>
             </div>
+
+            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options -->
+            <fieldset v-if="activeStep === 3" class="os-group wiz-ktx-group">
+              <legend>KTX 시간표 조회 · 도착 시간 맞춤 일정</legend>
+              <div class="wiz-ktx-top">
+                <label class="os-check wiz-ktx-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="Boolean(trip.ktx?.enabled)"
+                    @change="toggleKtxEnabled($event.target.checked)"
+                  >
+                  <span>KTX 도착 시간에 맞춰 첫날 일정 자동 생성하기</span>
+                </label>
+                <span class="os-badge os-badge--blue">서울역 ↔ 부산역</span>
+              </div>
+
+              <div v-if="ktxRegionMismatch" class="os-alert wiz-ktx-warn" role="status">
+                <span>
+                  선택한 여행 지역(<strong>{{ trip.region }}</strong>)과 KTX 도착역(<strong>{{ ktxStationLabel(trip.ktx.destination) }}</strong>)이 달라요.
+                </span>
+                <button type="button" class="os-btn os-btn--sm" @click="syncRegionToKtxDestination">
+                  여행 지역을 {{ ktxStationRegion(trip.ktx.destination) }}(으)로 맞추기
+                </button>
+              </div>
+
+              <div class="wiz-ktx-form">
+                <div class="wiz-ktx-stations">
+                  <label class="os-field">
+                    <span>출발역</span>
+                    <select
+                      class="os-select"
+                      aria-label="KTX 출발역"
+                      :value="trip.ktx?.origin || 'SEOUL'"
+                      @change="setKtxOrigin($event.target.value)"
+                    >
+                      <option v-for="st in ktxStations" :key="'o-' + st.code" :value="st.code">
+                        {{ st.label }} ({{ st.code }})
+                      </option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    class="os-btn os-btn--sm wiz-ktx-swap"
+                    title="출발역·도착역 바꾸기"
+                    aria-label="출발역과 도착역 바꾸기"
+                    @click="swapKtxStations"
+                  >⇄</button>
+
+                  <label class="os-field">
+                    <span>도착역</span>
+                    <select
+                      class="os-select"
+                      aria-label="KTX 도착역"
+                      :value="trip.ktx?.destination || 'BUSAN'"
+                      @change="setKtxDestination($event.target.value)"
+                    >
+                      <option v-for="st in ktxStations" :key="'d-' + st.code" :value="st.code">
+                        {{ st.label }} ({{ st.code }})
+                      </option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="wiz-ktx-time-grid">
+                  <label class="os-field">
+                    <span>열차 출발일</span>
+                    <input
+                      v-model="trip.ktx.date"
+                      class="os-input os-mono"
+                      type="date"
+                      aria-label="KTX 열차 출발일"
+                    >
+                  </label>
+                  <label class="os-field">
+                    <span>기준 시각 (한국 시간)</span>
+                    <input
+                      v-model="trip.ktx.time"
+                      class="os-input os-mono"
+                      type="time"
+                      aria-label="KTX 기준 시각"
+                    >
+                  </label>
+                  <div class="os-field">
+                    <span>시간 기준</span>
+                    <div class="wiz-ktx-mode" role="group" aria-label="KTX 시간 기준">
+                      <button
+                        type="button"
+                        class="os-chip"
+                        :aria-pressed="trip.ktx?.mode === 'ARRIVE_BY'"
+                        @click="trip.ktx.mode = 'ARRIVE_BY'"
+                      >이 시간까지 도착</button>
+                      <button
+                        type="button"
+                        class="os-chip"
+                        :aria-pressed="trip.ktx?.mode === 'DEPART_AFTER'"
+                        @click="trip.ktx.mode = 'DEPART_AFTER'"
+                      >이 시간 이후 출발</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wiz-ktx-search-bar">
+                  <button
+                    type="button"
+                    class="os-btn os-btn--primary os-btn--sm"
+                    :disabled="ktxLoading"
+                    @click="searchKtxTimetable"
+                  >
+                    <OsIcon name="search" :size="13" />
+                    <span>{{ ktxLoading ? 'KTX 시간표 조회 중…' : 'KTX 시간표 조회' }}</span>
+                  </button>
+                  <span class="os-meta">조회 결과 중 첫 번째 추천편이 AI 일정에 자동 적용됩니다.</span>
+                </div>
+              </div>
+
+              <p v-if="ktxError" class="os-alert" role="alert">{{ ktxError }}</p>
+
+              <div v-if="ktxSearched && !ktxLoading && !ktxError && !ktxResults.length" class="os-well wiz-ktx-empty" role="status">
+                <p>조건에 맞는 KTX 열차가 없어요. 출발일이나 기준 시각을 바꿔 다시 검색해 주세요.</p>
+                <button type="button" class="os-btn os-btn--sm" @click="searchKtxTimetable">다시 조회</button>
+              </div>
+
+              <div v-else-if="ktxResults.length" class="wiz-ktx-results">
+                <div class="wiz-ktx-results__head">
+                  <span class="os-kicker">KTX TIMETABLE · 최대 10편</span>
+                  <span class="os-meta os-mono">{{ ktxResults.length }}편 조회됨 · 성인 편도 운임 기준</span>
+                </div>
+                <ul class="wiz-ktx-list" aria-label="KTX 시간표 목록">
+                  <li
+                    v-for="(train, idx) in ktxResults"
+                    :key="`${train.trainNumber}-${train.departureAt}-${idx}`"
+                    class="wiz-ktx-row"
+                    :class="{ 'is-recommended': idx === 0 }"
+                  >
+                    <div class="wiz-ktx-train">
+                      <span v-if="idx === 0" class="os-badge os-badge--lime">추천편</span>
+                      <span class="os-badge os-badge--blue">{{ train.grade }}</span>
+                      <strong class="os-mono">{{ train.trainNumber }}</strong>
+                    </div>
+                    <div class="wiz-ktx-times os-mono">
+                      <span>{{ formatKtxClock(train.departureAt) }}</span>
+                      <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                      <span>{{ formatKtxClock(train.arrivalAt) }}</span>
+                    </div>
+                    <div class="wiz-ktx-fare os-mono">
+                      <strong>{{ money(train.adultFare) }}</strong>
+                      <small class="os-meta">성인 편도</small>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </fieldset>
           </div>
         </section>
 
@@ -689,7 +1188,13 @@ onBeforeUnmount(() => {
               </a>
               <a class="wiz-review-row" :href="'#' + uid + '-transport'" @click.prevent="jumpTo('transport')">
                 <span class="wiz-review-key">이동 수단</span>
-                <strong>{{ trip.transport }}</strong>
+                <strong>
+                  {{ trip.transport }}
+                  <template v-if="trip.ktx?.enabled">
+                    · KTX {{ ktxStationLabel(trip.ktx.origin) }} → {{ ktxStationLabel(trip.ktx.destination) }}
+                    ({{ trip.ktx.date || trip.start }} {{ trip.ktx.time }} {{ trip.ktx.mode === 'DEPART_AFTER' ? '이후 출발' : '까지 도착' }})
+                  </template>
+                </strong>
                 <span class="os-meta">수정</span>
               </a>
               <a class="wiz-review-row" :href="'#' + uid + '-budget'" @click.prevent="jumpTo('budget')">
@@ -795,6 +1300,50 @@ onBeforeUnmount(() => {
         >일정 생성하기 &gt;</button>
       </div>
     </footer>
+
+    <!-- Center Gacha / Random Region Reveal Overlay -->
+    <div
+      v-if="gachaOpen"
+      class="wiz-gacha-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="랜덤 여행지 뽑기"
+    >
+      <div class="os-subwindow wiz-gacha-modal" :class="`is-${gachaPhase}`">
+        <header class="os-subwindow__bar">
+          <span>TRIPBIT GACHA · 랜덤 여행지 뽑기</span>
+          <span class="os-mono">{{ gachaPhase === 'spinning' ? 'ROLLING...' : 'PICKED!' }}</span>
+        </header>
+        <div class="wiz-gacha-body">
+          <div class="wiz-gacha-capsule" :class="`is-${gachaPhase}`">
+            <span v-if="gachaPhase === 'revealed'" class="wiz-gacha-spark wiz-gacha-spark--1" aria-hidden="true">✦</span>
+            <span v-if="gachaPhase === 'revealed'" class="wiz-gacha-spark wiz-gacha-spark--2" aria-hidden="true">★</span>
+            <span v-if="gachaPhase === 'revealed'" class="wiz-gacha-spark wiz-gacha-spark--3" aria-hidden="true">✦</span>
+            <CollectionFigurine
+              v-if="gachaRegion"
+              :id="regionLandmark(gachaRegion).id"
+              class="wiz-gacha-fig"
+            />
+          </div>
+
+          <span class="os-badge" :class="gachaPhase === 'revealed' ? 'os-badge--lime' : 'os-badge--blue'">
+            {{ gachaPhase === 'spinning' ? '어디로 떠나볼까요?' : '🎉 이번 여행지가 결정되었어요!' }}
+          </span>
+
+          <strong class="wiz-gacha-name">{{ gachaRegion || '...' }}</strong>
+          <p v-if="gachaRegion" class="wiz-gacha-landmark os-meta">
+            {{ regionLandmark(gachaRegion).group }} · {{ regionLandmark(gachaRegion).name }}
+          </p>
+
+          <div v-if="gachaPhase === 'revealed'" class="wiz-gacha-actions">
+            <button type="button" class="os-btn os-btn--primary os-btn--sm" @click="finishGachaAndAdvance">
+              날짜 선택으로 이동 →
+            </button>
+          </div>
+          <p v-else class="os-meta wiz-gacha-wait">지역을 무작위로 뽑고 있어요...</p>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1051,49 +1600,177 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-/* Korea map selector */
-.wiz-korea-well {
+/* Sleek Korea Atlas Map Selector (Landmark Map Style) */
+.wiz-atlas-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(200px, 232px);
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--os-line);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 26px -16px rgba(24, 58, 138, 0.2);
+  align-items: center;
+}
+
+.wiz-atlas-board {
   display: grid;
   place-items: center;
-  padding: 14px;
-  background: var(--os-sky-25);
+  padding: 6px 4px;
 }
 
-.wiz-korea-canvas {
+.wiz-atlas-canvas {
   position: relative;
-  width: min(290px, 100%);
-  aspect-ratio: 220 / 250;
+  width: min(332px, 100%);
+  aspect-ratio: 278 / 352;
 }
 
-.wiz-korea-canvas svg {
+.wiz-atlas-svg {
   width: 100%;
   height: 100%;
+  display: block;
+}
+
+.wiz-atlas-region {
+  cursor: pointer;
+  transition: fill 180ms ease, stroke 180ms ease;
+}
+
+.wiz-atlas-sweep {
+  animation: wiz-atlas-sweep-down 4.2s ease-in-out infinite;
+}
+
+@keyframes wiz-atlas-sweep-down {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: 0.9; }
+  82% { opacity: 0.85; }
+  100% { transform: translateY(490px); opacity: 0; }
 }
 
 .wiz-map-pin {
   position: absolute;
   transform: translate(-50%, -50%);
-  min-height: 22px;
+  min-height: 21px;
   padding: 0 7px;
-  border: 1px solid var(--os-line-strong);
-  border-radius: var(--os-radius-sm);
-  background: var(--os-white);
-  color: var(--os-ink);
-  font-size: 11px;
-  font-weight: 700;
-  box-shadow: var(--os-shadow-sm);
+  border: 1px solid rgba(91, 156, 246, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #16305c;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  box-shadow: 0 3px 8px -3px rgba(29, 78, 216, 0.28);
+  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease;
+  white-space: nowrap;
 }
 
-.wiz-map-pin:hover {
-  border-color: var(--os-blue-500);
-  background: var(--os-sky-100);
+.wiz-map-pin.is-recommended {
+  border-color: #7cc96f;
+  background: rgba(247, 255, 214, 0.96);
+  color: #1c4b27;
+}
+
+.wiz-map-pin:hover,
+.wiz-map-pin.is-hovered {
+  z-index: 3;
+  border-color: #2563eb;
+  background: #e6f4ff;
+  color: #1d4ed8;
+  transform: translate(-50%, -54%) scale(1.08);
 }
 
 .wiz-map-pin[aria-pressed='true'] {
-  background: var(--os-blue-500);
-  border-color: var(--os-blue-700);
-  color: var(--os-white);
-  z-index: 2;
+  z-index: 4;
+  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 5px 14px -4px rgba(37, 99, 235, 0.55);
+  transform: translate(-50%, -54%) scale(1.1);
+}
+
+.wiz-atlas-preview {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 14px;
+  border: 1px solid #e1ecfa;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f8fbff 0%, #eef6ff 100%);
+  text-align: center;
+}
+
+.wiz-atlas-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.wiz-atlas-preview__fig {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #dcf0ff 100%);
+  border: 1.5px solid #cfe4ff;
+  box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.28);
+}
+
+.wiz-atlas-fig {
+  width: 72px;
+  height: 72px;
+}
+
+.wiz-atlas-preview__name {
+  font-size: 20px;
+  font-weight: 800;
+  color: #152d5c;
+  line-height: 1.2;
+}
+
+.wiz-atlas-preview__landmark {
+  font-size: 12px;
+}
+
+.wiz-atlas-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 0 4px;
+  font-size: 11px;
+  color: var(--os-ink-2);
+}
+
+.wiz-atlas-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wiz-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.wiz-dot--rec {
+  background: linear-gradient(135deg, #f1ff9e, #a7f3d0);
+  border: 1px solid #5bb976;
+}
+
+.wiz-dot--sel {
+  background: linear-gradient(135deg, #60c5ff, #3b82f6);
+  border: 1px solid #1d4ed8;
+}
+
+@media (max-width: 680px) {
+  .wiz-atlas-shell {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
 }
 
 /* Chips, steppers, calendar */
@@ -1116,6 +1793,325 @@ onBeforeUnmount(() => {
 
 .wiz-cal-wrap {
   margin-top: 12px;
+}
+
+/* KTX Timetable Panel */
+.wiz-ktx-group {
+  display: grid;
+  gap: 12px;
+}
+
+.wiz-ktx-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-toggle {
+  font-weight: 700;
+  color: var(--os-ink);
+}
+
+.wiz-ktx-warn {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-form {
+  display: grid;
+  gap: 10px;
+}
+
+.wiz-ktx-stations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.wiz-ktx-swap {
+  min-height: 34px;
+  padding: 0 10px;
+  font-weight: 800;
+}
+
+.wiz-ktx-time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.wiz-ktx-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiz-ktx-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  font-size: var(--os-text-sm);
+  color: var(--os-ink-2);
+}
+
+.wiz-ktx-results {
+  display: grid;
+  gap: 8px;
+}
+
+.wiz-ktx-results__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  max-height: 290px;
+  overflow: auto;
+}
+
+.wiz-ktx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-white);
+  font-size: var(--os-text-sm);
+}
+
+.wiz-ktx-row.is-recommended {
+  border-color: var(--os-lime-border);
+  background: linear-gradient(135deg, rgba(247, 255, 200, 0.55) 0%, rgba(235, 248, 255, 0.8) 100%);
+  box-shadow: inset 3px 0 0 #66b828;
+}
+
+.wiz-ktx-train {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wiz-ktx-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--os-ink);
+}
+
+.wiz-ktx-arrow {
+  color: var(--os-blue-500);
+}
+
+.wiz-ktx-fare {
+  display: grid;
+  justify-items: end;
+  line-height: 1.2;
+}
+
+.wiz-ktx-fare strong {
+  color: var(--os-blue-700);
+}
+
+@media (max-width: 720px) {
+  .wiz-ktx-stations {
+    grid-template-columns: 1fr;
+  }
+  .wiz-ktx-swap {
+    justify-self: center;
+  }
+  .wiz-ktx-time-grid {
+    grid-template-columns: 1fr;
+  }
+  .wiz-ktx-row {
+    grid-template-columns: 1fr auto;
+  }
+  .wiz-ktx-fare {
+    grid-column: 1 / -1;
+    justify-items: start;
+    grid-auto-flow: column;
+    gap: 6px;
+  }
+}
+
+.wiz-date-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wiz-date-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wiz-date-pill {
+  display: grid;
+  gap: 2px;
+  padding: 6px 11px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-25);
+  min-width: 112px;
+}
+
+.wiz-date-pill.is-filled {
+  border-color: var(--os-blue-500);
+  background: var(--os-sky-100);
+}
+
+.wiz-date-pill small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--os-blue-600);
+}
+
+.wiz-date-pill strong {
+  font-size: 12.5px;
+  color: var(--os-ink);
+}
+
+.wiz-date-arrow {
+  font-weight: 800;
+  color: var(--os-blue-500);
+}
+
+/* Gacha / Random Region Reveal Overlay */
+.wiz-gacha-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 820;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(17, 34, 71, 0.48);
+  backdrop-filter: blur(5px);
+}
+
+.wiz-gacha-modal {
+  width: min(360px, 100%);
+  text-align: center;
+  animation: wiz-gacha-in 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+.wiz-gacha-modal.is-revealed {
+  border-color: var(--os-blue-500);
+  box-shadow: 0 24px 52px -12px rgba(24, 58, 138, 0.45), 0 0 0 3px rgba(233, 255, 110, 0.72);
+}
+
+.wiz-gacha-body {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 20px 20px;
+  background: radial-gradient(circle at 50% 24%, #ffffff 0%, #eef7ff 65%, #e0efff 100%);
+}
+
+.wiz-gacha-capsule {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 2.5px solid var(--os-blue-400);
+  background: linear-gradient(180deg, #ffffff 0%, #dceeff 100%);
+  box-shadow: inset 0 4px 12px rgba(255, 255, 255, 0.9), 0 10px 22px -8px rgba(47, 105, 228, 0.35);
+}
+
+.wiz-gacha-capsule.is-spinning {
+  animation: wiz-gacha-shake 220ms ease-in-out infinite alternate;
+}
+
+.wiz-gacha-capsule.is-revealed {
+  border-color: var(--os-lime-border);
+  background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5ffc2 100%);
+  animation: wiz-gacha-pop 440ms cubic-bezier(0.2, 1.2, 0.3, 1);
+}
+
+.wiz-gacha-fig {
+  width: 82px;
+  height: 82px;
+}
+
+.wiz-gacha-spark {
+  position: absolute;
+  font-size: 16px;
+  color: var(--os-blue-500);
+  animation: wiz-spark-float 900ms ease-out infinite alternate;
+}
+
+.wiz-gacha-spark--1 { top: -6px; left: 4px; color: #f59e0b; }
+.wiz-gacha-spark--2 { top: 6px; right: -10px; color: #2563eb; font-size: 19px; }
+.wiz-gacha-spark--3 { bottom: 2px; left: -10px; color: #16a34a; }
+
+.wiz-gacha-name {
+  font-size: 28px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  color: var(--os-blue-700);
+  line-height: 1.15;
+}
+
+.wiz-gacha-landmark {
+  font-size: 12.5px;
+}
+
+.wiz-gacha-wait {
+  font-size: 12px;
+}
+
+.wiz-gacha-actions {
+  margin-top: 4px;
+}
+
+@keyframes wiz-gacha-in {
+  from { opacity: 0; transform: scale(0.92) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes wiz-gacha-shake {
+  from { transform: translateY(-2px) rotate(-3deg) scale(0.98); }
+  to { transform: translateY(2px) rotate(3deg) scale(1.03); }
+}
+
+@keyframes wiz-gacha-pop {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes wiz-spark-float {
+  from { transform: translateY(0) scale(0.9); opacity: 0.7; }
+  to { transform: translateY(-5px) scale(1.15); opacity: 1; }
 }
 
 /* Budget */
@@ -1348,6 +2344,35 @@ onBeforeUnmount(() => {
   }
   .wiz-review-row > .os-meta {
     display: none;
+  }
+  .wiz-footer {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 520px) {
+  .wiz-region-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .wiz-option-grid {
+    grid-template-columns: 1fr;
+  }
+  .wiz-pane-head {
+    gap: 8px;
+  }
+  .wiz-date-pill {
+    min-width: 96px;
+    padding: 5px 8px;
+  }
+  .wiz-footer-status {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .wiz-footer-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 </style>

@@ -162,13 +162,6 @@ onBeforeUnmount(() => {
         </summary>
         <div class="site-account-links os-topbar__dropdown">
           <RouterLink to="/account" @click="closeAccount">마이페이지</RouterLink>
-          <RouterLink to="/notifications" @click="closeAccount">
-            알림<span v-if="notifications.unreadCount > 0" class="os-badge os-badge--coral" style="margin-left:auto">{{ notifications.unreadCount }}</span>
-          </RouterLink>
-          <button type="button" @click="closeAccount(); theme.togglePets()">
-            데스크톱 펫 {{ theme.petsVisible ? '숨기기' : '보이기' }}
-          </button>
-          <button type="button" @click="closeAccount(); theme.replayBoot()">CRT 부팅 다시보기</button>
           <button type="button" @click="closeAccount(); emit('logout')">로그아웃</button>
         </div>
       </details>

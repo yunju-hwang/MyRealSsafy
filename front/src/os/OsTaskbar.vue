@@ -344,9 +344,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   border-top: 1px solid var(--os-line);
 }
 
+@media (hover: none) {
+  .os-dock-tip { display: none; }
+  .os-dock-btn:hover .os-dock-tile { transform: none; }
+}
+
 @media (max-width: 680px) {
-  .os-dock { overflow-x: auto; padding: 5px 8px; gap: 4px; }
+  .os-dock-wrap { bottom: 6px; padding: 0 8px; }
+  .os-dock { overflow-x: auto; padding: 5px 8px; gap: 4px; border-radius: 13px; scrollbar-width: none; }
   .os-dock-tile { width: 34px; height: 34px; border-radius: 8px; }
+  .os-start-menu { left: 50%; transform: translateX(-50%); }
   .os-start-menu__grid { grid-template-columns: 1fr; }
   .os-start-menu__col--side { border-left: 0; border-top: 1px solid var(--os-line-soft); }
 }

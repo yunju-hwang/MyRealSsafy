@@ -1,16 +1,26 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import OsIcon from './os/OsIcon.vue'
 
 const props = defineProps({
   modal: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
   initialTab: { type: String, default: '' },
 })
-const emit = defineEmits(['close', 'agree'])
+const emit = defineEmits(['close', 'agree', 'update:allAgreed'])
 const route = useRoute()
 
 const tab = ref(props.initialTab || (route.query.tab === 'privacy' ? 'privacy' : 'terms'))
+const termsChecked = ref(false)
+const privacyChecked = ref(false)
+
+const checkedCount = computed(() => Number(termsChecked.value) + Number(privacyChecked.value))
+const allAgreed = computed(() => termsChecked.value && privacyChecked.value)
+
+watch(allAgreed, value => {
+  emit('update:allAgreed', value)
+}, { immediate: true })
 
 watch(() => props.initialTab, value => {
   if (value === 'terms' || value === 'privacy') tab.value = value
@@ -22,7 +32,7 @@ watch(() => route.query.tab, value => {
 </script>
 
 <template>
-  <div class="os-app terms-app" :class="{ 'is-modal': modal }">
+  <div class="os-app terms-app" :class="{ 'is-modal': modal, 'is-embedded': embedded }">
     <div class="os-tabs terms-tabs" role="tablist" aria-label="필수 약관 선택">
       <button
         type="button"
@@ -34,6 +44,7 @@ watch(() => route.query.tab, value => {
       >
         <OsIcon name="documents" :size="13" />
         <span>서비스 이용약관 (필수)</span>
+        <span v-if="termsChecked" class="terms-tab-check" aria-label="동의됨">✓</span>
       </button>
       <button
         type="button"
@@ -45,6 +56,7 @@ watch(() => route.query.tab, value => {
       >
         <OsIcon name="lock" :size="13" />
         <span>개인정보 처리방침 (필수)</span>
+        <span v-if="privacyChecked" class="terms-tab-check" aria-label="동의됨">✓</span>
       </button>
     </div>
 
@@ -108,6 +120,21 @@ watch(() => route.query.tab, value => {
             처리방침에 따라 회원 정보를 지체 없이 처리합니다.
           </p>
         </section>
+
+        <div class="terms-agree-box" :class="{ 'is-checked': termsChecked }">
+          <label class="os-check terms-agree-check">
+            <input v-model="termsChecked" type="checkbox">
+            <span>[필수] 서비스 이용약관 내용을 확인했으며 이에 동의합니다.</span>
+          </label>
+          <button
+            v-if="termsChecked && !privacyChecked"
+            type="button"
+            class="os-btn os-btn--sm"
+            @click="tab = 'privacy'"
+          >
+            개인정보 처리방침 보기 →
+          </button>
+        </div>
       </article>
 
       <article v-else class="os-panel terms-doc">
@@ -159,15 +186,38 @@ watch(() => route.query.tab, value => {
             회원 탈퇴를 통해 개인정보 처리 정지 및 삭제를 요청할 수 있습니다.
           </p>
         </section>
+
+        <div class="terms-agree-box" :class="{ 'is-checked': privacyChecked }">
+          <label class="os-check terms-agree-check">
+            <input v-model="privacyChecked" type="checkbox">
+            <span>[필수] 개인정보 처리방침 내용을 확인했으며 이에 동의합니다.</span>
+          </label>
+          <button
+            v-if="privacyChecked && !termsChecked"
+            type="button"
+            class="os-btn os-btn--sm"
+            @click="tab = 'terms'"
+          >
+            서비스 이용약관 보기 →
+          </button>
+        </div>
       </article>
     </div>
 
-    <footer class="os-statusbar terms-footer">
-      <span class="os-meta">TRIPBIT 필수 약관 안내</span>
+    <footer v-if="!embedded" class="os-statusbar terms-footer">
+      <span class="os-meta">
+        {{ allAgreed ? '필수 약관 2건 모두 동의 완료 (2/2)' : `각 약관 하단에서 모두 동의해 주세요 (${checkedCount}/2)` }}
+      </span>
       <div class="terms-footer__actions">
-        <button v-if="modal" type="button" class="os-btn os-btn--primary os-btn--sm" @click="emit('agree')">
+        <button
+          v-if="modal"
+          type="button"
+          class="os-btn os-btn--primary os-btn--sm"
+          :disabled="!allAgreed"
+          @click="emit('agree')"
+        >
           <OsIcon name="check" :size="13" />
-          <span>약관에 동의하고 닫기</span>
+          <span>동의합니다</span>
         </button>
         <button v-if="modal" type="button" class="os-btn os-btn--sm" @click="emit('close')">닫기</button>
         <RouterLink v-else class="os-btn os-btn--sm" to="/signup">회원가입으로 돌아가기</RouterLink>
@@ -183,6 +233,26 @@ watch(() => route.query.tab, value => {
 
 .terms-app.is-modal {
   max-height: min(82vh, 660px);
+}
+
+.terms-app.is-embedded {
+  max-height: min(44vh, 320px);
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  overflow: hidden;
+}
+
+.terms-app.is-embedded .terms-body {
+  padding: 10px 12px;
+}
+
+.terms-app.is-embedded .terms-doc {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.terms-app.is-embedded .terms-doc__head h1 {
+  font-size: var(--os-text-md);
 }
 
 .terms-tabs {
@@ -250,5 +320,42 @@ watch(() => route.query.tab, value => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.terms-tab-check {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #22a055;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.terms-agree-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--os-line-strong);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-50);
+  transition: background var(--os-fast), border-color var(--os-fast);
+}
+
+.terms-agree-box.is-checked {
+  border-color: #6cc485;
+  background: var(--os-grass-soft);
+}
+
+.terms-agree-check {
+  font-weight: 700;
+  color: var(--os-ink);
 }
 </style>

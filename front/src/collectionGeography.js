@@ -61,22 +61,48 @@ export const collectionVisitPoints = {
 }
 
 /**
- * Converts a closed polyline path ("M x y x y ... Z", possibly multiple subpaths)
- * into smooth organic quadratic Bezier curves using midpoint interpolation.
+ * Applies a clean, subtle fillet curve to each polygon vertex so the map outline
+ * stays crisp and accurate without overly blobby curves or border gaps.
  */
-function smoothClosedSubpath(coords) {
+function smoothClosedSubpath(coords, maxRadius = 2.6, ratio = 0.2) {
   const n = coords.length
   if (n < 3) return ''
-  const mid = (a, b) => [((a[0] + b[0]) / 2).toFixed(1), ((a[1] + b[1]) / 2).toFixed(1)]
-  const start = mid(coords[n - 1], coords[0])
-  let out = `M${start[0]} ${start[1]}`
+  const fmt = v => Number(v.toFixed(1))
+  const segments = []
+
   for (let i = 0; i < n; i++) {
+    const prev = coords[(i - 1 + n) % n]
     const curr = coords[i]
     const next = coords[(i + 1) % n]
-    const m = mid(curr, next)
-    out += ` Q${curr[0]} ${curr[1]} ${m[0]} ${m[1]}`
+
+    const dx1 = prev[0] - curr[0]
+    const dy1 = prev[1] - curr[1]
+    const len1 = Math.hypot(dx1, dy1)
+
+    const dx2 = next[0] - curr[0]
+    const dy2 = next[1] - curr[1]
+    const len2 = Math.hypot(dx2, dy2)
+
+    if (len1 < 0.5 || len2 < 0.5) {
+      segments.push({ a: curr, ctrl: null, b: curr })
+      continue
+    }
+
+    const r = Math.min(maxRadius, len1 * ratio, len2 * ratio)
+    const a = [curr[0] + (dx1 / len1) * r, curr[1] + (dy1 / len1) * r]
+    const b = [curr[0] + (dx2 / len2) * r, curr[1] + (dy2 / len2) * r]
+    segments.push({ a, ctrl: curr, b })
   }
-  return out + 'Z'
+
+  let out = `M${fmt(segments[0].a[0])} ${fmt(segments[0].a[1])}`
+  for (let i = 0; i < n; i++) {
+    const seg = segments[i]
+    if (i > 0) out += ` L${fmt(seg.a[0])} ${fmt(seg.a[1])}`
+    if (seg.ctrl) {
+      out += ` Q${fmt(seg.ctrl[0])} ${fmt(seg.ctrl[1])} ${fmt(seg.b[0])} ${fmt(seg.b[1])}`
+    }
+  }
+  return out + ' Z'
 }
 
 function toCurvedPath(rawPath) {

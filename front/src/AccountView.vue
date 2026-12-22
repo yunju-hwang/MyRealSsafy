@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
@@ -22,7 +22,15 @@ const form = ref({})
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
+const socialConnections = ref([])
+const socialConnectionsLoaded = ref(false)
+const socialBusy = ref(false)
+const socialError = ref('')
+const socialMessage = ref('')
 const panel = ref(route.query.social === 'withdraw_confirm' ? 'withdraw' : 'profile')
+const hasNaverConnection = computed(() => socialConnections.value.includes('NAVER'))
+const hasKakaoConnection = computed(() => socialConnections.value.includes('KAKAO'))
+const isLinkConfirm = computed(() => route.query.social === 'link_confirm')
 const preferences = ref([])
 const preferencesLoaded = ref(false)
 const groups = {
@@ -60,9 +68,103 @@ function showProfile(data) {
   form.value.profileImageUrl = data.profileImageUrl || ''
 }
 
-onMounted(() => {
-  if (props.preview) showProfile({ ...previewProfile })
-  else run(async () => showProfile(await auth.request('/members/me')))
+function socialLinkErrorText(code, fallback = '') {
+  if (code === 'SOCIAL_LINK_CONFLICT') {
+    return '이미 다른 계정에 연결된 네이버 계정입니다. 다른 네이버 계정으로 시도해 주세요.'
+  }
+  if (code === 'INVALID_SOCIAL_LINK_PROOF') {
+    return '네이버 계정 연결 인증이 만료되었거나 유효하지 않습니다. 네이버 계정 연결 버튼부터 다시 시작해 주세요.'
+  }
+  return fallback || '네이버 계정 인증이 취소되었거나 실패했습니다. 다시 시도해 주세요.'
+}
+
+async function clearSocialQuery() {
+  const nextQuery = { ...route.query }
+  delete nextQuery.social
+  delete nextQuery.code
+  await router.replace({ path: route.path, query: nextQuery })
+}
+
+async function loadSocialConnections() {
+  if (props.preview) {
+    socialConnections.value = ['KAKAO']
+    socialConnectionsLoaded.value = true
+    return
+  }
+  try {
+    const data = await auth.request('/auth/social/connections')
+    socialConnections.value = Array.isArray(data?.providers) ? data.providers : []
+  } catch {
+    if (profile.value?.socialProvider) {
+      socialConnections.value = [profile.value.socialProvider]
+    }
+  } finally {
+    socialConnectionsLoaded.value = true
+  }
+}
+
+async function startNaverLink() {
+  if (socialBusy.value || props.preview) return
+  socialBusy.value = true
+  socialError.value = ''
+  socialMessage.value = ''
+  try {
+    const result = await auth.request('/auth/social/NAVER/link/authorize', { method: 'POST' })
+    openAuthorization(result.authorizationUrl)
+  } catch (cause) {
+    socialError.value = socialLinkErrorText(cause.code, cause.message)
+  } finally {
+    socialBusy.value = false
+  }
+}
+
+async function confirmNaverLink() {
+  if (socialBusy.value || props.preview) return
+  socialBusy.value = true
+  socialError.value = ''
+  socialMessage.value = ''
+  try {
+    const result = await auth.request('/auth/social/link', { method: 'POST' })
+    if (Array.isArray(result?.providers)) {
+      socialConnections.value = result.providers
+    } else if (!socialConnections.value.includes('NAVER')) {
+      socialConnections.value = [...socialConnections.value, 'NAVER']
+    }
+    await clearSocialQuery()
+    socialMessage.value = '네이버 계정을 성공적으로 연결했습니다.'
+  } catch (cause) {
+    socialError.value = socialLinkErrorText(cause.code, cause.message)
+    if (cause.code === 'INVALID_SOCIAL_LINK_PROOF' || cause.code === 'SOCIAL_LINK_CONFLICT') {
+      await clearSocialQuery()
+    }
+  } finally {
+    socialBusy.value = false
+  }
+}
+
+watch(
+  () => [route.query.social, route.query.code],
+  ([social, code]) => {
+    if (social === 'link_confirm') {
+      panel.value = 'profile'
+      socialError.value = ''
+    } else if (social === 'link_error') {
+      panel.value = 'profile'
+      socialMessage.value = ''
+      socialError.value = socialLinkErrorText(String(code || ''))
+    }
+  },
+  { immediate: true },
+)
+
+onMounted(async () => {
+  if (props.preview) {
+    showProfile({ ...previewProfile })
+    await loadSocialConnections()
+    return
+  }
+  await run(async () => showProfile(await auth.request('/members/me')))
+  if (profile.value) await loadSocialConnections()
 })
 
 function saveProfile() {
@@ -225,6 +327,72 @@ function confirmWithdrawal() {
                 </dd>
               </div>
             </dl>
+          </fieldset>
+
+          <fieldset class="os-group cp-social-group">
+            <legend>소셜 계정 연결</legend>
+            <div class="cp-social-body">
+              <p v-if="socialError" class="os-alert" role="alert">{{ socialError }}</p>
+              <p v-if="socialMessage" class="os-alert os-alert--ok" role="status">{{ socialMessage }}</p>
+
+              <!-- 네이버 인증 복귀 후 연결 확인 단계 -->
+              <div v-if="isLinkConfirm" class="cp-social-confirm os-well">
+                <p class="cp-social-confirm__copy">
+                  네이버 계정 인증이 완료되었습니다. 현재 로그인된 계정에 <strong>네이버 계정</strong>을 연결할까요?
+                </p>
+                <div class="cp-actions">
+                  <button
+                    type="button"
+                    class="cp-naver-btn"
+                    :disabled="socialBusy || busy || preview"
+                    @click="confirmNaverLink"
+                  >
+                    <svg class="cp-naver-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#FFFFFF" d="M15.17 12.64 8.53 3H3v18h5.83v-9.64L15.47 21H21V3h-5.83z" />
+                    </svg>
+                    <span>{{ socialBusy ? '연결 확인 중…' : '네이버 계정 연결 확인' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="os-btn os-btn--sm"
+                    :disabled="socialBusy"
+                    @click="clearSocialQuery"
+                  >
+                    취소
+                  </button>
+                </div>
+              </div>
+
+              <div class="cp-social-rows">
+                <div v-if="hasKakaoConnection || profile.socialProvider === 'KAKAO'" class="cp-social-row">
+                  <div class="cp-social-row__label">
+                    <span class="cp-provider-dot cp-provider-dot--kakao" aria-hidden="true">K</span>
+                    <strong>카카오 계정</strong>
+                  </div>
+                  <span class="os-badge os-badge--green">연결됨</span>
+                </div>
+
+                <div class="cp-social-row">
+                  <div class="cp-social-row__label">
+                    <span class="cp-provider-dot cp-provider-dot--naver" aria-hidden="true">N</span>
+                    <strong>네이버 계정</strong>
+                  </div>
+                  <span v-if="hasNaverConnection" class="os-badge os-badge--green">연결됨</span>
+                  <button
+                    v-else
+                    type="button"
+                    class="cp-naver-btn"
+                    :disabled="socialBusy || busy || preview || !socialConnectionsLoaded"
+                    @click="startNaverLink"
+                  >
+                    <svg class="cp-naver-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#FFFFFF" d="M15.17 12.64 8.53 3H3v18h5.83v-9.64L15.47 21H21V3h-5.83z" />
+                    </svg>
+                    <span>{{ socialBusy ? '이동 중…' : '네이버 계정 연결' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </fieldset>
 
           <fieldset class="os-group">
@@ -551,6 +719,104 @@ function confirmWithdrawal() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.cp-social-body {
+  display: grid;
+  gap: 10px;
+}
+
+.cp-social-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-color: #86efac;
+  background: #f2fdf6;
+}
+
+.cp-social-confirm__copy {
+  font-size: var(--os-text-sm);
+  color: var(--os-ink);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.cp-social-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.cp-social-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-sky-25);
+}
+
+.cp-social-row__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--os-text-sm);
+}
+
+.cp-provider-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.cp-provider-dot--kakao {
+  background: #fee500;
+  color: #191919;
+}
+
+.cp-provider-dot--naver {
+  background: #03c75a;
+  color: #ffffff;
+}
+
+.cp-naver-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid #02b552;
+  border-radius: 8px;
+  background: #03c75a;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: filter var(--os-fast), transform var(--os-fast);
+}
+
+.cp-naver-btn:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.cp-naver-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cp-naver-btn:disabled {
+  opacity: 0.55;
+}
+
+.cp-naver-btn__logo {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .cp-form {

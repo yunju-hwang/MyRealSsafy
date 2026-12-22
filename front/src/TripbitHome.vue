@@ -10,6 +10,8 @@ import { REGION_LANDMARK_MAP } from './collectionGeography'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import TripiChat from './TripiChat.vue'
+import AudioWaveVisualizer from './AudioWaveVisualizer.vue'
+import AttractionDetailModal from './AttractionDetailModal.vue'
 
 const router = useRouter()
 const auth = useAuth()
@@ -18,6 +20,58 @@ const theme = useOsTheme()
 const searchQuery = ref('')
 const selectedSpot = ref('제주 성산일출봉')
 const inlineChatRef = ref(null)
+
+/* Bookmarks Popup triggered by the red/coral star above AI Planner */
+const bookmarksOpen = ref(false)
+const bookmarksLoading = ref(false)
+const bookmarksError = ref('')
+const bookmarksData = ref(null)
+const bookmarksPage = ref(0)
+const bookmarkRemovingId = ref(null)
+const detailModalOpen = ref(false)
+const detailAttractionId = ref('')
+
+async function loadBookmarks(pageIdx = 0) {
+  if (!auth.member) {
+    bookmarksData.value = null
+    return
+  }
+  bookmarksLoading.value = true
+  bookmarksError.value = ''
+  try {
+    const res = await auth.request(`/bookmarks?page=${pageIdx}&size=10`)
+    bookmarksData.value = res
+    bookmarksPage.value = pageIdx
+  } catch (error) {
+    bookmarksError.value = error.message || '찜한 목록을 불러오지 못했어요.'
+  } finally {
+    bookmarksLoading.value = false
+  }
+}
+
+async function openBookmarksPopup() {
+  bookmarksOpen.value = true
+  if (auth.member) await loadBookmarks(0)
+}
+
+async function removeBookmark(attractionId) {
+  if (!auth.member || bookmarkRemovingId.value) return
+  bookmarkRemovingId.value = attractionId
+  try {
+    await auth.request(`/attractions/${attractionId}/bookmark`, { method: 'DELETE' })
+    await loadBookmarks(bookmarksPage.value)
+  } catch (error) {
+    bookmarksError.value = error.message || '찜 취소에 실패했어요.'
+  } finally {
+    bookmarkRemovingId.value = null
+  }
+}
+
+function openBookmarkedDetail(attractionId) {
+  bookmarksOpen.value = false
+  detailAttractionId.value = String(attractionId)
+  detailModalOpen.value = true
+}
 
 /* Interactive multi-window drag & z-index focus manager */
 const topZ = ref(10)
@@ -229,7 +283,15 @@ defineExpose({ focusChat })
         <header class="y2k-planner-card__top is-draggable" @pointerdown="startCardDrag('planner', $event)">
           <div class="y2k-planner-card__meta">
             <span class="y2k-hearts" aria-hidden="true">♡ ♡ ♡</span>
-            <OsPixelSprites kind="starburst" :size="24"/>
+            <button
+              type="button"
+              class="y2k-star-bookmarks-btn"
+              title="찜한 관광지 목록 보기"
+              aria-label="찜한 관광지 목록 보기"
+              @click.stop="openBookmarksPopup"
+            >
+              <OsPixelSprites kind="starburst" :size="24"/>
+            </button>
           </div>
           <div class="y2k-planner-card__pill">
             <span class="y2k-planner-card__badge">
@@ -336,36 +398,27 @@ defineExpose({ focusChat })
           <span class="os-mono y2k-wave-card__count">{{ rewardCount }} / {{ totalLandmarkCount }}</span>
         </header>
 
-        <!-- Glowing Neon-Aqua Soundwave SVG -->
-        <div class="y2k-soundwave" aria-hidden="true">
-          <svg viewBox="0 0 280 54" preserveAspectRatio="none">
-            <path
-              d="M0 27 Q 25 8, 50 27 T 100 27 T 150 27 T 200 27 T 250 27 T 280 27"
-              fill="none" stroke="#6ce5ff" stroke-width="1.6" opacity=".75"
-            />
-            <g>
-              <rect
-                v-for="(h, i) in [8,14,22,12,28,38,18,44,32,48,26,38,20,30,42,24,16,32,20,12,18,10]"
-                :key="i"
-                :x="10 + i * 12"
-                :y="27 - h / 2"
-                width="4"
-                :height="h"
-                rx="1"
-                :fill="i % 5 === 1 ? '#e9ff6e' : i % 5 === 3 ? '#ff8bb3' : '#7ce8ff'"
-              />
-            </g>
-          </svg>
+        <!-- Glowing Aurora / Spectrum Audio Wave Music Player Visualizer -->
+        <AudioWaveVisualizer />
+
+        <div class="y2k-wave-track">
+          <div class="y2k-wave-track__copy">
+            <strong class="y2k-wave-track__title">물결처럼 흐르는 여행 기록</strong>
+            <small class="y2k-wave-track__sub">랜드마크를 모아 나만의 지도를 완성해 보세요</small>
+          </div>
+          <span class="y2k-wave-eq os-mono" aria-hidden="true">FM 20.26</span>
         </div>
 
-        <p class="y2k-wave-card__quote">
-          <span>물결처럼 흐르는 여행 기록,</span>
-          <span>랜드마크를 모아 나만의 지도를 완성해 보세요</span>
-        </p>
-
         <div class="y2k-wave-card__meter">
-          <div class="y2k-wave-bar"><span :style="{ width: `${rewardPct}%` }"/></div>
-          <div class="y2k-wave-times os-mono"><span>COLLECTED</span><span>{{ rewardPct }}%</span></div>
+          <div class="y2k-wave-bar">
+            <span class="y2k-wave-bar__fill" :style="{ width: `${rewardPct}%` }">
+              <i class="y2k-wave-bar__knob" aria-hidden="true" />
+            </span>
+          </div>
+          <div class="y2k-wave-times os-mono">
+            <span>COLLECTED · {{ rewardCount }}/{{ totalLandmarkCount }}</span>
+            <span>{{ rewardPct }}%</span>
+          </div>
         </div>
 
         <div class="y2k-wave-card__controls">
@@ -394,6 +447,80 @@ defineExpose({ focusChat })
         <TripiChat ref="inlineChatRef" inline />
       </section>
     </div>
+
+    <!-- Bookmarks Popup triggered by AI Planner's Star -->
+    <div
+      v-if="bookmarksOpen"
+      class="os-backdrop y2k-bm-backdrop"
+      role="presentation"
+      @click.self="bookmarksOpen = false"
+    >
+      <section class="os-subwindow y2k-bm-modal" role="dialog" aria-modal="true" aria-label="찜한 관광지 목록">
+        <header class="os-subwindow__bar">
+          <span class="y2k-bm-title">
+            <OsPixelSprites kind="starburst" :size="16"/>
+            <span>찜한 관광지 목록</span>
+          </span>
+          <button type="button" class="os-btn os-btn--ghost os-btn--sm y2k-bm-close" aria-label="닫기" @click="bookmarksOpen = false">
+            <OsIcon name="close" :size="13"/>
+          </button>
+        </header>
+        <div class="os-subwindow__body y2k-bm-body">
+          <div v-if="!auth.member" class="os-empty y2k-bm-empty">
+            <OsPixelSprites kind="starburst" :size="36"/>
+            <p>로그인하면 찜한 관광지 목록을 바로 확인할 수 있어요.</p>
+            <RouterLink class="os-btn os-btn--primary os-btn--sm" to="/login" @click="bookmarksOpen = false">로그인하기</RouterLink>
+          </div>
+          <p v-else-if="bookmarksLoading" class="os-meta" role="status">찜한 목록을 불러오는 중이에요...</p>
+          <div v-else-if="bookmarksError" class="os-alert" role="alert">
+            <span>{{ bookmarksError }}</span>
+            <button type="button" class="os-btn os-btn--sm" @click="loadBookmarks(bookmarksPage)">다시 시도</button>
+          </div>
+          <div v-else-if="!bookmarksData?.content?.length" class="os-empty y2k-bm-empty">
+            <OsPixelSprites kind="ghost" :size="36"/>
+            <p>아직 찜한 관광지가 없어요.</p>
+            <RouterLink class="os-btn os-btn--primary os-btn--sm" to="/explore" @click="bookmarksOpen = false">관광지 탐색하러 가기</RouterLink>
+          </div>
+          <template v-else>
+            <ul class="y2k-bm-list">
+              <li v-for="item in bookmarksData.content" :key="item.attractionId" class="y2k-bm-item">
+                <button type="button" class="y2k-bm-main" @click="openBookmarkedDetail(item.attractionId)">
+                  <img v-if="item.thumbnailUrl" class="y2k-bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                  <span v-else class="y2k-bm-thumb y2k-bm-thumb--empty" aria-hidden="true">
+                    <OsIcon name="star" :size="14"/>
+                  </span>
+                  <span class="y2k-bm-copy">
+                    <strong>{{ item.name }}</strong>
+                    <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="os-btn os-btn--ghost os-btn--sm"
+                  aria-label="찜 해제"
+                  :disabled="bookmarkRemovingId === item.attractionId"
+                  @click="removeBookmark(item.attractionId)"
+                >
+                  <OsIcon name="close" :size="12"/>
+                </button>
+              </li>
+            </ul>
+            <nav v-if="bookmarksPage > 0 || bookmarksData.hasNext" class="y2k-bm-pager">
+              <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksPage || bookmarksLoading" @click="loadBookmarks(bookmarksPage - 1)">이전</button>
+              <span class="os-mono os-meta">{{ bookmarksPage + 1 }}p</span>
+              <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksData.hasNext || bookmarksLoading" @click="loadBookmarks(bookmarksPage + 1)">다음</button>
+            </nav>
+          </template>
+        </div>
+      </section>
+    </div>
+
+    <AttractionDetailModal
+      :open="detailModalOpen"
+      :attraction-id="detailAttractionId"
+      @close="detailModalOpen = false"
+      @bookmark-changed="bookmarksOpen && loadBookmarks(bookmarksPage)"
+    />
   </div>
 </template>
 
@@ -553,6 +680,50 @@ defineExpose({ focusChat })
 }
 .y2k-planner-card__meta { display: flex; justify-content: space-between; align-items: center; }
 .y2k-hearts { font-size: 11px; letter-spacing: 3px; color: var(--os-blue-600); font-weight: 700; }
+.y2k-star-bookmarks-btn {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  transition: transform var(--os-fast), filter var(--os-fast);
+}
+.y2k-star-bookmarks-btn:hover {
+  transform: scale(1.18) rotate(-8deg);
+  filter: drop-shadow(0 2px 6px rgba(240, 90, 120, 0.45));
+}
+.y2k-bm-backdrop { z-index: 760; }
+.y2k-bm-modal {
+  width: min(460px, 100%);
+  max-height: min(80vh, 560px);
+  display: flex;
+  flex-direction: column;
+}
+.y2k-bm-title { display: inline-flex; align-items: center; gap: 6px; }
+.y2k-bm-close { color: var(--os-white); min-height: 22px; padding: 0 5px; }
+.y2k-bm-body { overflow: auto; display: grid; gap: 10px; }
+.y2k-bm-empty { padding: 24px 12px; }
+.y2k-bm-list { list-style: none; display: grid; gap: 6px; }
+.y2k-bm-item {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border: 1px solid var(--os-line); border-radius: var(--os-radius);
+  background: var(--os-white);
+}
+.y2k-bm-item:hover { border-color: var(--os-blue-400); background: var(--os-sky-25); }
+.y2k-bm-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px;
+  padding: 0; border: 0; background: transparent; text-align: left;
+}
+.y2k-bm-thumb {
+  width: 44px; height: 34px; border-radius: var(--os-radius-xs);
+  border: 1px solid var(--os-line); object-fit: cover; flex: none; background: var(--os-sky-50);
+}
+.y2k-bm-thumb--empty { display: grid; place-items: center; color: var(--os-blue-600); }
+.y2k-bm-copy { display: grid; min-width: 0; }
+.y2k-bm-copy strong { font-size: 13px; color: var(--os-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.y2k-bm-copy small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.y2k-bm-pager { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .y2k-planner-card__pill {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px;
   border: 1px solid rgba(255, 255, 255, .9); border-radius: 999px;
@@ -640,45 +811,78 @@ defineExpose({ focusChat })
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 
-/* Right Column: Cosmic Wave Player + Messenger */
+/* Right Column: Cosmic Audio Wave Music Player + Messenger */
 .y2k-wave-card {
   position: relative; padding: 12px 14px;
-  border: 1.5px solid #4d86ef; border-radius: 12px;
-  background: linear-gradient(155deg, #2758cb 0%, #1c3f9e 58%, #356be2 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), var(--os-shadow);
-  color: var(--os-white); display: grid; gap: 8px; flex: none;
+  border: 1.5px solid #5691ff; border-radius: 14px;
+  background: linear-gradient(160deg, #1b3fb0 0%, #10256e 52%, #1d47b8 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .38),
+    inset 0 -1px 0 rgba(56, 201, 245, .25),
+    var(--os-shadow);
+  color: var(--os-white); display: grid; gap: 9px; flex: none;
 }
 .y2k-wave-card.is-focused { border-color: var(--os-lime); }
 .y2k-wave-card__head { display: flex; justify-content: space-between; align-items: center; }
 .y2k-wave-card__title { display: inline-flex; align-items: center; gap: 6px; }
 .y2k-wave-card__kicker { color: var(--os-lime); }
-.y2k-wave-card__count { font-size: 11px; color: #c7e6ff; }
+.y2k-wave-card__count { font-size: 11px; color: #a5f3fc; font-weight: 700; }
 
-.y2k-soundwave {
-  height: 46px; padding: 3px 6px;
-  border: 1px solid rgba(124, 232, 255, .38); border-radius: 6px; background: rgba(11, 24, 62, .52);
+.y2k-wave-track {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
-.y2k-soundwave svg { width: 100%; height: 100%; }
-
-.y2k-wave-card__quote {
-  display: flex; flex-direction: column; gap: 3px; align-items: flex-start;
-  font-size: 11.5px; font-weight: 700; line-height: 1.3;
+.y2k-wave-track__copy {
+  display: grid; gap: 1px; min-width: 0;
 }
-.y2k-wave-card__quote span { padding: 1px 5px; border-radius: 2px; background: var(--os-lime); color: var(--os-ink); }
+.y2k-wave-track__title {
+  font-size: 12.5px; font-weight: 750; color: #ffffff;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.y2k-wave-track__sub {
+  font-size: 10.5px; color: #b8dcff;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.y2k-wave-eq {
+  flex: none; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid rgba(124, 232, 255, .4);
+  background: rgba(8, 18, 56, .55);
+  color: #7ce8ff; font-size: 9.5px; font-weight: 700;
+}
 
-.y2k-wave-card__meter { display: grid; gap: 3px; }
-.y2k-wave-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .24); overflow: hidden; }
-.y2k-wave-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--os-lime) 0%, #ff8bb3 55%, #7ce8ff 100%); }
-.y2k-wave-times { display: flex; justify-content: space-between; font-size: 10px; color: #c7e6ff; }
+.y2k-wave-card__meter { display: grid; gap: 4px; }
+.y2k-wave-bar {
+  position: relative; height: 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+  box-shadow: inset 0 1px 2px rgba(6, 12, 36, .45);
+}
+.y2k-wave-bar__fill {
+  position: relative; display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #2ef2d5 0%, #38c9f5 48%, #e9ff6e 100%);
+  box-shadow: 0 0 10px rgba(46, 242, 213, .65);
+}
+.y2k-wave-bar__knob {
+  position: absolute; right: -4px; top: 50%; transform: translateY(-50%);
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #ffffff; border: 2px solid #2ef2d5;
+  box-shadow: 0 0 8px rgba(46, 242, 213, .9);
+}
+.y2k-wave-times { display: flex; justify-content: space-between; font-size: 10px; color: #bfe6ff; }
 
 .y2k-wave-card__controls { display: flex; justify-content: space-between; gap: 6px; }
 .y2k-wave-btn {
-  flex: 1; height: 26px; display: grid; place-items: center;
-  border-radius: 6px; background: rgba(255, 255, 255, .14);
+  flex: 1; height: 28px; display: grid; place-items: center;
+  border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
   color: var(--os-white); font-size: 11px; font-weight: 700; text-decoration: none;
+  transition: background var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
 }
-.y2k-wave-btn:hover { background: rgba(255, 255, 255, .26); text-decoration: none; }
-.y2k-wave-btn--play { background: var(--os-lime); color: var(--os-ink); }
+.y2k-wave-btn:hover { background: rgba(255, 255, 255, .24); transform: translateY(-1px); text-decoration: none; }
+.y2k-wave-btn--play {
+  border-color: #d9f94d;
+  background: linear-gradient(180deg, #f6ff99 0%, #dffb52 100%);
+  color: var(--os-ink);
+  box-shadow: 0 4px 12px -4px rgba(233, 255, 110, .65);
+}
 .y2k-wave-btn--play:hover { filter: brightness(1.05); }
 
 /* Messenger Window */

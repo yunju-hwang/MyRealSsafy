@@ -17,6 +17,8 @@ const error = ref('')
 const message = ref('')
 const sentEmail = ref('')
 const socialTerms = ref(false)
+const pendingSocialProvider = ref('')
+const guardAllAgreed = ref(false)
 const termsModalTab = ref('')
 const socialReturnKey = 'tripbit.social-return'
 const termsUrl = import.meta.env.VITE_TERMS_URL
@@ -149,12 +151,26 @@ function sendVerification() {
   })
 }
 
-function socialLogin(provider) {
+function socialLogin(provider, forceAgree = false) {
+  if (!socialTerms.value && !forceAgree) {
+    guardAllAgreed.value = false
+    pendingSocialProvider.value = provider
+    return
+  }
+  if (forceAgree) socialTerms.value = true
+  pendingSocialProvider.value = ''
+  guardAllAgreed.value = false
   return run(async () => {
     const result = await api(`/auth/social/${provider}/authorize?termsAgreed=${socialTerms.value}`)
     try { sessionStorage.setItem(socialReturnKey, returnTarget.value || '/account') } catch {}
     openAuthorization(result.authorizationUrl)
   })
+}
+
+function agreeAndContinueSocial() {
+  const provider = pendingSocialProvider.value
+  if (!provider || !guardAllAgreed.value) return
+  socialLogin(provider, true)
 }
 
 onMounted(() => {
@@ -480,23 +496,40 @@ function submit() {
             v-for="(label, provider) in socialProviders"
             :key="provider"
             type="button"
-            class="os-btn"
+            class="social-btn"
+            :class="`social-btn--${provider.toLowerCase()}`"
             :disabled="busy"
             @click="socialLogin(provider)"
           >
-            {{ label }}로 로그인
+            <svg
+              v-if="provider === 'KAKAO'"
+              class="social-btn__logo"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                fill="#191919"
+                d="M12 3C6.48 3 2 6.58 2 11c0 2.86 1.87 5.36 4.68 6.77-.16.58-.59 2.13-.68 2.46-.11.42.15.41.32.3.13-.09 2.1-1.42 2.95-2 .87.13 1.78.2 2.73.2 5.52 0 10-3.58 10-8S17.52 3 12 3z"
+              />
+            </svg>
+            <svg
+              v-else-if="provider === 'NAVER'"
+              class="social-btn__logo"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                fill="#FFFFFF"
+                d="M15.17 12.64 8.53 3H3v18h5.83v-9.64L15.47 21H21V3h-5.83z"
+              />
+            </svg>
+            <span class="social-btn__label">{{ label }} 로그인</span>
           </button>
         </div>
-        <label class="os-check">
+        <label class="os-check auth-social__terms">
           <input v-model="socialTerms" type="checkbox">
-          <span>소셜 계정으로 처음 가입하는 경우 필수 약관에 동의합니다</span>
+          <span>[필수] 서비스 이용약관 및 개인정보 처리방침에 동의합니다</span>
         </label>
-        <div class="auth-terms__links">
-          <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('terms')">이용약관 보기</button>
-          <button type="button" class="os-btn os-btn--sm" @click="openTermsModal('privacy')">개인정보 처리방침 보기</button>
-          <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">외부 이용약관</a>
-          <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">외부 처리방침</a>
-        </div>
       </fieldset>
 
       <footer class="auth-footer">
@@ -509,6 +542,66 @@ function submit() {
         </template>
         <RouterLink v-else :to="{ path: '/login', query: returnQuery }">로그인으로 돌아가기</RouterLink>
       </footer>
+    </div>
+
+    <!-- Social Login Required Terms Guard Popup -->
+    <div
+      v-if="pendingSocialProvider"
+      class="auth-modal-backdrop"
+      role="presentation"
+      @click.self="pendingSocialProvider = ''"
+    >
+      <section
+        class="os-subwindow auth-guard-modal"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="social-terms-guard-title"
+      >
+        <header class="os-subwindow__bar auth-modal__bar">
+          <span id="social-terms-guard-title">필수 약관 동의 필요</span>
+          <button
+            type="button"
+            class="os-btn os-btn--ghost os-btn--sm auth-modal__close"
+            aria-label="알림 닫기"
+            @click="pendingSocialProvider = ''"
+          >
+            <OsIcon name="close" :size="13" />
+          </button>
+        </header>
+        <div class="os-subwindow__body auth-guard-body">
+          <div class="auth-guard-intro">
+            <p class="auth-guard-copy">
+              <strong>{{ socialProviders[pendingSocialProvider] }} 로그인</strong>을 진행하려면 먼저 필수 약관에 동의해 주세요.
+            </p>
+            <p class="os-meta">서비스 이용약관과 개인정보 처리방침 각각의 맨 아래에서 체크하면 동의 버튼이 활성화됩니다.</p>
+          </div>
+
+          <TermsView
+            :key="pendingSocialProvider"
+            modal
+            embedded
+            initial-tab="terms"
+            @update:all-agreed="guardAllAgreed = $event"
+          />
+
+          <div class="auth-guard-actions">
+            <span class="os-meta auth-guard-status">
+              {{ guardAllAgreed ? '필수 약관 2건 모두 동의됨' : '두 약관 모두 체크해 주세요' }}
+            </span>
+            <button
+              type="button"
+              class="os-btn os-btn--primary"
+              :disabled="!guardAllAgreed"
+              @click="agreeAndContinueSocial"
+            >
+              동의합니다
+            </button>
+            <button type="button" class="os-btn" @click="pendingSocialProvider = ''">
+              닫기
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- In-place Terms & Privacy Modal (preserves form inputs) -->
@@ -643,13 +736,117 @@ function submit() {
 
 .auth-social {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .auth-social__buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.social-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  transition: filter var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
+}
+
+.social-btn:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.social-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.social-btn:disabled {
+  opacity: 0.55;
+}
+
+.social-btn--kakao {
+  border: 1px solid #ecd400;
+  background: #fee500;
+  color: #191919;
+  box-shadow: 0 2px 6px rgba(25, 25, 25, 0.08);
+}
+
+.social-btn--naver {
+  border: 1px solid #02b552;
+  background: #03c75a;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(3, 199, 90, 0.22);
+}
+
+.social-btn__logo {
+  position: absolute;
+  left: 16px;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.social-btn__label {
+  line-height: 1;
+}
+
+.auth-social__terms {
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+.auth-guard-modal {
+  width: min(560px, 100%);
+  max-height: min(88dvh, 640px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--os-shadow-pop);
+}
+
+.auth-guard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 18px;
+}
+
+.auth-guard-intro {
+  display: grid;
+  gap: 4px;
+  flex: none;
+}
+
+.auth-guard-copy {
+  font-size: var(--os-text-md);
+  line-height: 1.5;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.auth-guard-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--os-line-soft);
+  flex: none;
+}
+
+.auth-guard-status {
+  margin-right: auto;
+  font-size: var(--os-text-xs);
 }
 
 .auth-footer {
