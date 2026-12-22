@@ -29,7 +29,7 @@ class TourImportService {
         if (provinceName == null) {
             throw new IllegalArgumentException("TourAPI에서 해당 시도 코드를 찾을 수 없습니다.");
         }
-        Map<String, String> districts = regionNames(client.regions(province), province);
+        Map<String, String> districts = districts(province);
         return importPage(province, provinceName, districts, type, page, size);
     }
 
@@ -40,7 +40,7 @@ class TourImportService {
         }
         int failures = 0;
         for (String province : provinces.keySet().stream().sorted().toList()) {
-            Map<String, String> districts = regionNames(client.regions(province), province);
+            Map<String, String> districts = districts(province);
             int page = 1;
             Result result;
             do {
@@ -114,6 +114,10 @@ class TourImportService {
         return inserted;
     }
 
+    private Map<String, String> districts(String province) {
+        return "36110".equals(province) ? Map.of() : regionNames(client.regions(province), province);
+    }
+
     private static Map<String, String> regionNames(List<JsonNode> items, String province) {
         Map<String, String> names = new HashMap<>();
         for (JsonNode item : items) {
@@ -125,7 +129,7 @@ class TourImportService {
             } else if (province != null && code.matches(province + "[0-9]{3}(?:0{5})?")) {
                 code = code.substring(2, 5);
             }
-            if (code.matches(province == null ? "[0-9]{2}" : "[0-9]{3}")
+            if (code.matches(province == null ? "[0-9]{2}|36110" : "[0-9]{3}")
                     && !name.isEmpty() && name.length() <= 100) {
                 names.put(code, name);
             }

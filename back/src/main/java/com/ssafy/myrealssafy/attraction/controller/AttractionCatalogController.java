@@ -56,8 +56,8 @@ public class AttractionCatalogController {
             @RequestParam(name = "keyword", required = false) @Size(max = 100) String keyword,
             @RequestParam(name = "environmentType", required = false) EnvironmentType environmentType,
             @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
-            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
-            @RequestParam(name = "sort", defaultValue = "name,asc") String sort,
+            @RequestParam(name = "size", defaultValue = "24") @Min(1) @Max(100) int size,
+            @RequestParam(name = "sort", defaultValue = "popularity,desc") String sort,
             @AuthenticationPrincipal AccessSession session) {
         Long memberId = session == null ? null : session.memberId();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success("관광지 검색 완료",

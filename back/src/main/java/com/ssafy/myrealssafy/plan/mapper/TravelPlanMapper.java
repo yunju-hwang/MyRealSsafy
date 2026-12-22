@@ -32,6 +32,8 @@ public interface TravelPlanMapper {
 
     boolean isOwner(@Param("planId") long planId, @Param("memberId") long memberId);
 
+    String findSharedRole(@Param("planId") long planId, @Param("memberId") long memberId);
+
     List<DayRow> findDays(@Param("planId") long planId);
 
     List<Item> findItems(@Param("planId") long planId);

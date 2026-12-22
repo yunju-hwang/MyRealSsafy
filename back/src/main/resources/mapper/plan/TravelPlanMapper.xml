@@ -81,7 +81,10 @@
     </sql>
 
     <sql id="ownedConditions">
-        WHERE p.member_id = #{memberId} AND p.deleted_at IS NULL
+        WHERE p.deleted_at IS NULL AND (p.member_id = #{memberId} OR EXISTS (
+            SELECT 1 FROM plan_share_members sm JOIN plan_share_links sl USING (share_id)
+            WHERE sm.member_id = #{memberId} AND sl.plan_id = p.plan_id
+        ))
         <if test="status != null">
             AND p.status = #{status}
         </if>
@@ -108,6 +111,12 @@
         JOIN regions r ON r.region_id = p.region_id
         JOIN members m ON m.member_id = p.member_id
         WHERE p.plan_id = #{planId} AND p.deleted_at IS NULL
+    </select>
+
+    <select id="findSharedRole" resultType="string">
+        SELECT sl.access_role FROM plan_share_members sm JOIN plan_share_links sl USING (share_id)
+        WHERE sm.member_id = #{memberId} AND sl.plan_id = #{planId}
+        ORDER BY (sl.access_role = 'EDITOR') DESC LIMIT 1
     </select>
 
     <select id="isOwner" resultType="boolean">

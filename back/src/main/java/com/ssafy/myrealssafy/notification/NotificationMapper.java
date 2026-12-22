@@ -53,6 +53,14 @@ public interface NotificationMapper {
     void rewardGranted(@Param("memberId") long memberId, @Param("rewardHistoryId") long rewardHistoryId);
 
     @Insert("""
+            INSERT INTO notifications (member_id, notification_type, title, content, target_url)
+            VALUES (#{memberId}, 'REGION_LANDMARK_AVAILABLE', '획득할 수 있는 랜드마크가 있어요',
+                    CONCAT(#{regionName}, '에서 ', #{name}, ' 수집품을 받을 수 있어요.'), '/collection')
+            """)
+    void regionLandmarkAvailable(@Param("memberId") long memberId, @Param("regionName") String regionName,
+                                 @Param("name") String name);
+
+    @Insert("""
             INSERT INTO notifications (member_id, notification_type, title, target_url)
             SELECT member_id, #{type}, #{title}, CONCAT('/posts/', #{postId})
             FROM members WHERE member_id = #{memberId} AND status = 'ACTIVE'

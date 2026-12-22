@@ -78,17 +78,45 @@
 
 실행 전 공공데이터포털의 인증키 호출 잔여량을 확인한다. TourAPI 요청 실패 시 작업이 멈추고 이미 저장한 데이터는 남는다. 같은 명령으로 다시 실행하면 기존 콘텐츠 ID는 갱신된다. 특정 실패 페이지만 재시도하려면 로그에서 시도 코드와 페이지를 확인해 단일 페이지 명령에 입력한다.
 
-### 부산 중심 관광지 순위 수집
+### 중심 관광지 순위 수집
 
 1. 기존 DB에 [006 마이그레이션](database/migrations/006-attraction-hub-rankings.sql)을 적용한다. 신규 DB는 기준 스키마에 테이블이 포함된다.
 2. 기본 관광지 수집을 먼저 실행한다. [기초지자체 중심 관광지 API](https://www.data.go.kr/data/15128559/openapi.do)의 인증키는 `back/.env`의 `TOUR_HUB_API_KEY`로 설정한다.
 3. `back/.env`의 설정을 프로세스 환경에 불러온 상태에서 `back` 폴더에서 아래 명령을 실행한다.
 
 ```powershell
-.\gradlew.bat importTourHubRankings -PhubMonth=202611
+.\gradlew.bat importTourHubRankings -PhubMonth=202611 -PhubProvince=ALL
 ```
 
-기준 월 인수를 생략하면 한국 시간 기준 지난달을 요청한다. 부산 16개 구·군에서 전체 페이지를 받은 뒤 해당 월 자료를 한 트랜잭션에서 교체한다. 같은 구·군에서 정규화된 이름이 일치하고 좌표가 가까운 관광지만 연결한다. 연결이 모호한 순위는 원본과 함께 미연결 상태로 저장한다. 관광지 탐색의 중심 관광지 우선 정렬과 챗봇은 최신 순위를 사용하고, AI 항로 설계소는 취향과 동선에 맞는 중심 관광지를 우선 고려한다.
+기준 월을 생략하면 한국 시간 기준 지난달을 요청한다. `hubProvince`에는 `ALL` 또는 시도 코드(예: 서울 `11`, 부산 `26`, 세종 `36`)를 사용한다. 기본값은 부산 `26`이다. TourAPI의 법정동 코드를 기준으로 모든 페이지를 받은 시도의 데이터를 트랜잭션으로 갱신한다. 빈 응답을 받은 시군구의 기존 데이터는 유지된다. 같은 시군구에서 정규화된 이름과 좌표가 일치하는 관광지를 연결하며, 모호한 순위는 미연결 상태로 저장한다. 관광지 탐색과 챗봇은 최신 순위를 사용하고, AI 항로 설계소는 취향과 동선에 맞는 중심 관광지를 우선 고려한다.
+
+### 지역 대표 명소 관리
+
+[007 마이그레이션](database/migrations/007-attraction-regional-highlights.sql)은 `attraction_regional_highlights` 테이블과 대표 명소 54곳의 초기 순서를 등록한다. 신규 DB도 기준 스키마를 적용한 뒤 초기 목록을 넣을 때 007을 실행한다. 다시 실행해도 기존 지역·콘텐츠 ID의 설정은 보존된다.
+
+- `region_code`는 상위 지역의 `regions.region_code`이고, `content_id`는 `attractions.content_id`이다.
+- `display_order`가 작을수록 먼저 표시된다. 지역·콘텐츠 ID가 같은 행을 수정하면 API가 다음 조회부터 반영한다. 제외하고 싶을 때는 `is_active = FALSE`로 바꾼다.
+- 다음 SQL은 부산 대표 명소 조회, 기존 항목 순서 변경, 새 항목 등록의 예다.
+
+```sql
+SELECT h.content_id, a.title, h.display_order, h.is_active
+FROM attraction_regional_highlights h
+LEFT JOIN attractions a ON a.content_id = h.content_id
+WHERE h.region_code = '26'
+ORDER BY h.display_order, h.content_id;
+
+UPDATE attraction_regional_highlights
+SET display_order = 2
+WHERE region_code = '26' AND content_id = 126078;
+
+INSERT INTO attraction_regional_highlights (region_code, content_id, display_order)
+SELECT r.region_code, a.content_id, 7
+FROM attractions a
+JOIN regions d ON d.region_id = a.region_id
+JOIN regions r ON r.region_id = COALESCE(d.parent_region_id, d.region_id)
+WHERE r.region_code = '26' AND a.title = '송정해수욕장' AND a.is_active
+ON DUPLICATE KEY UPDATE content_id = attraction_regional_highlights.content_id;
+```
 
 ### 기존 DB에 여행 계획 대표 지역 적용
 

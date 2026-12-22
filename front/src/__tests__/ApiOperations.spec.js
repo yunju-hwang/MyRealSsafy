@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import AdminOperations from '../AdminOperations.vue'
 import TripExpenses from '../planner/TripExpenses.vue'
 import PlanManagement from '../planner/PlanManagement.vue'
+import ExploreView from '../ExploreView.vue'
 import { useAuth } from '../stores/auth'
 
 function session(role = 'USER') {
@@ -13,6 +14,57 @@ function session(role = 'USER') {
   auth.member = { memberId: 9, role }
   return { pinia, auth }
 }
+
+it('requests 24 attractions with the selected sort, defaulting to popularity', async () => {
+  const router = createRouter({
+    history: createMemoryHistory(), routes: [{ path: '/explore', component: { render: () => null } }],
+  })
+  await router.push('/explore')
+  const queries = []
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    const request = new URL(url, 'http://localhost:8081')
+    const listing = request.pathname.endsWith('/attractions')
+    if (listing) queries.push(request.searchParams)
+    return new Response(JSON.stringify({
+      success: true,
+      data: listing ? { content: [], totalElements: 0, hasNext: false }
+        : request.pathname.endsWith('/attraction-types') ? [
+          { typeId: 12, typeName: '명소' }, { typeId: 38, typeName: '쇼핑' },
+        ] : [],
+    }))
+  }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const view = mount(ExploreView, { global: { plugins: [createPinia(), router] } })
+  try {
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(queries[0].get('size')).toBe('24')
+    expect(queries[0].get('sort')).toBe('popularity,desc')
+    const sort = view.get('select[aria-label="정렬"]')
+    await sort.setValue('name,asc')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(queries[1].get('size')).toBe('24')
+    expect(queries[1].get('sort')).toBe('name,asc')
+    await sort.setValue('type:38')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(queries[2].get('typeId')).toBe('38')
+    expect(queries[2].get('sort')).toBe('popularity,desc')
+    await view.findAll('button').find(button => button.text() === '명소').trigger('click')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(sort.element.value).toBe('type:12')
+    expect(queries[3].get('typeId')).toBe('12')
+    await sort.setValue('')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(queries[4].has('typeId')).toBe(false)
+    expect(queries[4].get('sort')).toBe('popularity,desc')
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('shows an optimized order and only saves it after confirmation with the returned version', async () => {
   const { pinia, auth } = session()
