@@ -173,11 +173,18 @@ class CommunityService {
         if (request.imageUrls() != null && request.imageUrls().stream().anyMatch(url -> !validImageUrl(url))) {
             throw invalid("첨부 이미지 URL을 확인해 주세요.");
         }
+        // 비공개 이미지는 작성자만 볼 수 있어 게시글에서는 깨져 보인다.
+        if ((request.imageUrls() != null && request.imageUrls().stream().anyMatch(url -> url.contains(PRIVATE_MEDIA)))
+                || (request.content() != null && request.content().contains(PRIVATE_MEDIA))) {
+            throw invalid("커뮤니티에는 PUBLIC으로 업로드한 이미지를 사용해 주세요.");
+        }
         if ((request.planId() != null && !mapper.canSharePlan(request.planId(), memberId))
                 || (request.islandId() != null && !mapper.canShareIsland(request.islandId(), memberId))) {
             throw forbidden("본인의 공개 여행 계획과 여행섬만 공유할 수 있습니다.");
         }
     }
+
+    private static final String PRIVATE_MEDIA = "/api/v1/media/private/";
 
     private static boolean validImageUrl(String value) {
         try {

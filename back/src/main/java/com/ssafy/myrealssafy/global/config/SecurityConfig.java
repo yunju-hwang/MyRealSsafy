@@ -116,6 +116,7 @@ public class SecurityConfig {
         var draftRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records/draft");
         var createFreeRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/records");
         var uploadImage = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/media/images");
+        var importImage = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/media/images/from-url");
         var createRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/visits/{visitId}/records");
         var updateRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/records/{recordId}");
         var deleteRecord = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/records/{recordId}");
@@ -156,7 +157,7 @@ public class SecurityConfig {
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
                 .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, authorizeNaverLink, confirmSocialLink, updateProfile, replacePreferences,
-                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, recommendTransport, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
+                        addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, recommendTransport, importImage, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
                         verifyRegionArrival, checkRegionArrival, createPlanShare, acceptPlanShare, revokePlanShare,
                         draftRecord, createRecord, createFreeRecord, uploadImage, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,
                         createPost, editPost, deletePost, addComment, editComment, deleteComment, likePost, unlikePost, acceptAnswer,

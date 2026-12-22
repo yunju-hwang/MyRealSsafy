@@ -1849,6 +1849,22 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void imageImportRequiresLoginAndRejectsInternalAddresses() throws Exception {
+        String path = "/api/v1/media/images/from-url";
+        String payload = "{\"url\":\"%s\",\"visibility\":\"PUBLIC\"}";
+        mvc.perform(post(path).contentType("application/json").content(payload.formatted("https://example.com/a.png")))
+                .andExpect(status().isUnauthorized());
+        String bearer = "Bearer " + activeAccessToken();
+        for (String url : java.util.List.of("http://127.0.0.1/a.png", "http://169.254.169.254/latest/meta-data", "file:///etc/passwd",
+                "http://[::1]/a.png", "http://2130706433/a.png", "https://example.com:6379/a.png")) {
+            mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(payload.formatted(url)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+        }
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(payload.formatted("http://localhost/a.png")))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("IMAGE_DOWNLOAD_FAILED"));
+    }
+
+    @Test
     void transportRecommendationRequiresLoginAndValidLocationAndTime() throws Exception {
         String path = "/api/v1/transport/recommendations";
         String payload = """

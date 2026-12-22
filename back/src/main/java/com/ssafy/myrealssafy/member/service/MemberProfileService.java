@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy.member.service;
 
 import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.media.LocalImages;
 import com.ssafy.myrealssafy.member.dto.MemberProfileResponse;
 import com.ssafy.myrealssafy.member.mapper.MemberProfileMapper;
 import java.net.URI;
@@ -14,9 +15,11 @@ import tools.jackson.databind.JsonNode;
 public class MemberProfileService {
 
     private final MemberProfileMapper mapper;
+    private final LocalImages images;
 
-    public MemberProfileService(MemberProfileMapper mapper) {
+    public MemberProfileService(MemberProfileMapper mapper, LocalImages images) {
         this.mapper = mapper;
+        this.images = images;
     }
 
     public MemberProfileResponse getProfile(long memberId) {
@@ -51,7 +54,13 @@ public class MemberProfileService {
         String imageUrl = null;
         if (updateImage && !changes.get("profileImageUrl").isNull()) {
             imageUrl = text(changes.get("profileImageUrl"), "프로필 이미지 URL을 확인해 주세요.");
-            validateImageUrl(imageUrl);
+            if (imageUrl.startsWith("/")) {
+                if (!images.isOwnPublicImage(memberId, imageUrl)) {
+                    throw invalid("프로필 이미지는 본인이 PUBLIC으로 업로드한 이미지여야 합니다.");
+                }
+            } else {
+                validateImageUrl(imageUrl);
+            }
         }
 
         try {
