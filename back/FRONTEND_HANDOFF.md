@@ -63,6 +63,20 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
+### KTX 자동 추천, 식사·카페·숙소, 찜 반영
+
+- `transportType`이 `PUBLIC_TRANSPORT`(또는 `대중교통`)이고 `ktx`와 `bus`를 보내지 않으면 서버가 KTX를 자동으로 골라 `data.proposedPlan.train`에 넣습니다. 이를 위해 `POST /ai/plan-suggestions`에 출발지를 추가해 주세요.
+  - `"origin": {"latitude": 37.4979, "longitude": 127.0276}` 또는 `"originStation": "SEOUL"` 중 하나. 둘 다 있으면 `origin`을 사용합니다.
+  - `"departureTime": "08:00"`은 출발지에서 나설 수 있는 시각이며 생략하면 08:00입니다.
+- `data.proposedPlan.transportInfo`의 `status`와 `message`를 표시해 주세요. `APPLIED`(적용), `ORIGIN_REQUIRED`(출발지 필요), `NOT_NEEDED`(가까운 거리), `NO_MATCH`(맞는 편 없음), `OVER_BUDGET`(예산 초과), `UNAVAILABLE`(시간표 조회 실패)입니다. 어떤 상태여도 일정은 만들어집니다. 직접 고른 교통편이 있거나 대중교통이 아니면 `null`입니다.
+- `days[].items`에 식당과 카페가 함께 들어갑니다. `kind`는 `ATTRACTION`, `MEAL`, `CAFE`이고 하루 최대 6개입니다. 열차나 버스가 적용된 첫날에는 `startTime`, `endTime`이 들어갑니다.
+- 식당·카페의 `price`는 `perPerson`(1인 금액), `level`(`LOW`, `MID`, `HIGH`), `source`입니다. `source`가 `ESTIMATED`면 상호로 추정한 금액이므로 "추정"을 꼭 표시해 주세요. `MEAL`의 `estimatedCost`가 0인 이유는 기본 식비(`budgetEstimate.meals`)에 이미 들어 있기 때문입니다.
+- `reason`은 "찜한 장소예요." 같은 추천 이유이며 `null`일 수 있습니다.
+- `data.proposedPlan.lodgings`는 숙소 후보입니다. `checkIn`과 `nights`가 같은 숙소끼리 묶어 최대 3곳을 보여주세요. `pricePerNight`와 `totalPrice`는 전체 인원 요금이고, `priceSource`가 `TOUR_API`면 비수기 주중 최저가, `ESTIMATED`면 추정치입니다. `overBudget`이 `true`면 예산보다 비싼 곳입니다. 당일 여행이면 빈 배열이고, 이전 제안은 `null`일 수 있습니다.
+- 숙소는 후보만 제공하며 제안을 승인해도 일정에 저장되지 않습니다. 식당과 카페는 방문지로 함께 저장됩니다.
+- 같은 지역에서 찜한 관광지·식당·카페·숙소를 먼저 추천합니다. 추가로 보낼 값은 없습니다. 동선에서 너무 먼 찜은 빠질 수 있습니다.
+- 자연어 수정에서 "다른 식당으로 바꿔줘", "숙소 바꿔줘"처럼 요청하면 이전에 추천한 곳을 제외하고 다시 고릅니다.
+
 ### 날씨를 반영한 일정
 
 - `POST /ai/plan-suggestions`와 자연어 수정 응답의 `data.proposedPlan.days[].weather`에 날짜별 예보가 들어갑니다. 요청 형식은 그대로입니다. 이전에 만든 제안은 `weather`가 없거나 `null`일 수 있습니다.
@@ -77,7 +91,7 @@
 - `data[]`의 `trainNumber`, `grade`, `origin`, `destination`, `departureAt`, `arrivalAt`, `adultFare`로 결과를 표시합니다. `adultFare`는 성인 편도 운임이며 `null`이면 확인 불가입니다. 조회 결과가 비어 있으면 시간·날짜를 바꿔 다시 검색할 수 있게 해 주세요. 시간표는 예약 가능 좌석을 의미하지 않습니다.
 - `POST /ai/plan-suggestions`의 기존 본문에 `"ktx": {"origin":"SEOUL","destination":"BUSAN","date":"YYYY-MM-DD","time":"11:00","mode":"ARRIVE_BY","trainNumber":"선택한 열차 번호","departureAt":"조회 응답의 출발 시각"}`를 넣어 주세요. `trainNumber`는 앞의 0을 포함해 조회 응답의 문자열 그대로 전달합니다. 서버가 다시 조회해 해당 열차의 도착 시각과 운임을 사용합니다. `regionId`에는 도착지 시·도의 실제 ID, `startDate`에는 열차 도착일을 넣어 주세요. 적용한 열차는 `data.proposedPlan.train`에 들어 있습니다.
 - 선택한 열차가 재조회 결과에 없으면 `422 KTX_SELECTION_UNAVAILABLE`이므로 다시 조회해 선택하게 해 주세요. 선택값을 생략한 기존 요청은 첫 번째 추천편을 사용합니다.
-- 도착일 `days[0].items`에는 가능한 명소·식당·카페가 `kind` (`ATTRACTION`, `MEAL`, `CAFE`)와 `startTime`, `endTime`으로 내려옵니다. 시간이 부족하거나 가까운 후보가 없으면 일부 항목 또는 도착일 관광이 생략될 수 있습니다. 표시 시각은 도착 후 이동을 고려한 제안이며 영업시간이나 예약 가능 여부를 보증하지 않습니다.
+- 도착일 `days[0].items`에는 대표 명소와 찜한 장소를 우선한 명소·식당·카페가 `kind` (`ATTRACTION`, `MEAL`, `CAFE`)와 `startTime`, `endTime`으로 내려옵니다. 시간이 부족하거나 가까운 후보가 없으면 일부 항목 또는 도착일 관광이 생략될 수 있습니다. 표시 시각은 도착 후 이동을 고려한 제안이며 영업시간이나 예약 가능 여부를 보증하지 않습니다.
 - `budgetEstimate.intercityFare`는 인원수만큼의 편도 성인 운임입니다. `KTX_API_NOT_CONFIGURED`는 서버에 TAGO 열차정보 활용 승인 인증키 `TAGO_TRAIN_API_KEY`가 필요한 상태입니다. `KTX_NO_MATCHING_TRAIN`이면 검색 조건을, `KTX_DESTINATION_MISMATCH`면 도착역과 여행 지역을 확인하게 해 주세요.
 
 ### 고속·시외버스 시간표

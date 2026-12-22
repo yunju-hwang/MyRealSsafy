@@ -1,0 +1,76 @@
+package com.ssafy.myrealssafy.ai.service;
+
+import com.ssafy.myrealssafy.global.api.ApiException;
+import com.ssafy.myrealssafy.global.geo.GeoDistance;
+import com.ssafy.myrealssafy.transport.KtxTimetable;
+import com.ssafy.myrealssafy.transport.TransportRecommender;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Component;
+
+/** 대중교통 여행에서 사용자가 열차를 고르지 않았을 때 KTX를 자동으로 고른다. 실패해도 일정은 만들어진다. */
+@Component
+public class PlannerTransport {
+    private static final Pattern TRANSIT = Pattern.compile("대중교통|기차|열차|KTX|TRAIN|PUBLIC_TRANS", Pattern.CASE_INSENSITIVE);
+    private static final double NEARBY_METERS = 25_000;
+    private final TransportRecommender recommender;
+
+    PlannerTransport(TransportRecommender recommender) { this.recommender = recommender; }
+
+    static boolean transit(String transportType) { return TRANSIT.matcher(Objects.toString(transportType, "")).find(); }
+
+    Choice choose(long memberId, PlannerWeather.Point origin, List<PlannerWeather.Point> destinations, LocalDate date, LocalTime time,
+                  List<String> themes, int travelers, BigDecimal budget, long minimumLocalCost) {
+        if (origin == null) return none(Status.ORIGIN_REQUIRED, "출발지를 알려주시면 조건에 맞는 KTX를 자동으로 추천해 드려요.");
+        if (destinations.isEmpty()) return none(Status.NO_MATCH, "여행지 근처의 역을 찾지 못했어요.");
+        double fromLatitude = origin.latitude().doubleValue(), fromLongitude = origin.longitude().doubleValue();
+        if (GeoDistance.meters(fromLatitude, fromLongitude, destinations.get(0).latitude().doubleValue(),
+                destinations.get(0).longitude().doubleValue()) < NEARBY_METERS) {
+            return none(Status.NOT_NEEDED, "여행지가 가까워 KTX가 필요하지 않아요.");
+        }
+        Long maxFare = null;
+        if (budget != null) {
+            // 현지에서 꼭 필요한 비용을 남기고 교통비가 전체 예산의 절반을 넘지 않게 한다.
+            var room = budget.subtract(BigDecimal.valueOf(minimumLocalCost)).min(budget.divide(BigDecimal.valueOf(2), 0, RoundingMode.DOWN));
+            maxFare = room.divide(BigDecimal.valueOf(travelers), 0, RoundingMode.DOWN).longValue();
+            if (maxFare <= 0) return none(Status.OVER_BUDGET, "예산이 빠듯해 KTX를 일정에 넣지 않았어요.");
+        }
+        try {
+            var time0 = time == null ? LocalTime.of(8, 0) : time;
+            boolean overBudget = false;
+            for (var destination : destinations) {
+                double toLatitude = destination.latitude().doubleValue(), toLongitude = destination.longitude().doubleValue();
+                var pick = recommender.pickKtx(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time0, themes, maxFare);
+                if (pick.isEmpty()) {
+                    overBudget |= maxFare != null && recommender.pickKtx(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude,
+                            date, time0, themes, null).isPresent();
+                    continue;
+                }
+                var found = pick.get();
+                var train = found.train();
+                return new Choice(train, new Info(Status.APPLIED, "%s역 %s 출발 %s 열차를 자동으로 추천했어요. 좌석은 예매 전에 확인해 주세요.".formatted(
+                        train.origin().label, train.departureAt().toLocalTime(), train.grade()), found.leaveAt(), found.reachAt(), found.totalMinutes()));
+            }
+            if (overBudget) {
+                return none(Status.OVER_BUDGET, "예산에 맞는 KTX가 없어 일정에 넣지 않았어요.");
+            }
+            return none(Status.NO_MATCH, "출발일에 맞는 KTX를 찾지 못했어요. 다른 교통편을 확인해 주세요.");
+        } catch (ApiException ex) {
+            return none(Status.UNAVAILABLE, "KTX 시간표를 조회하지 못해 일정만 만들었어요.");
+        }
+    }
+
+    private static Choice none(Status status, String message) { return new Choice(null, new Info(status, message, null, null, null)); }
+
+    record Choice(KtxTimetable.Train train, Info info) {}
+
+    public enum Status { APPLIED, ORIGIN_REQUIRED, NOT_NEEDED, NO_MATCH, OVER_BUDGET, UNAVAILABLE }
+
+    public record Info(Status status, String message, LocalDateTime leaveAt, LocalDateTime reachAt, Integer totalMinutes) {}
+}

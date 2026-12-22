@@ -32,7 +32,7 @@ import org.springframework.stereotype.Service;
 
 /** 출발지와 여행지 좌표로 열차·고속버스·시외버스·시내버스를 비교해 취향에 맞는 순서로 추천한다. */
 @Service
-class TransportRecommender {
+public class TransportRecommender {
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private static final int WALK_LIMIT = 1_500;
     private static final int CITY_BUS_LIMIT = 40_000;
@@ -76,6 +76,41 @@ class TransportRecommender {
         return new Result(style.style(), style.style().label, style.source(), Math.round(distance), travelers(request),
                 summary(options, style.style(), sources), options, List.copyOf(sources), NOTICES);
     }
+
+    /** 출발지에서 여행지까지 취향과 요금 상한에 맞는 KTX 한 편을 고른다. 여행 시작일에 도착하는 편만 사용한다. */
+    public java.util.Optional<KtxPick> pickKtx(long memberId, double fromLatitude, double fromLongitude, double toLatitude,
+            double toLongitude, LocalDate date, LocalTime time, List<String> themes, Long maxFare) {
+        var now = LocalDateTime.now(KOREA);
+        // 당일 여행이면 지금부터 준비할 시간을 남긴다.
+        var earliest = now.plusMinutes(30).truncatedTo(ChronoUnit.MINUTES);
+        var start = date.atTime(time).isBefore(earliest) ? earliest : date.atTime(time);
+        if (!start.toLocalDate().equals(date)) return java.util.Optional.empty();
+        var request = new Request(new Place(fromLatitude, fromLongitude), new Place(toLatitude, toLongitude), date,
+                start.toLocalTime(), TimeMode.DEPART_AFTER, 1, null, themes);
+        if (meters(request.origin(), request.destination()) < INTERCITY_MINIMUM) return java.util.Optional.empty();
+        var found = new ArrayList<Departure>();
+        int served = 0;
+        for (var pair : pairs(hubs(Mode.TRAIN), request.origin(), request.destination())) {
+            var rows = departures(Mode.TRAIN, pair, date).stream()
+                    .filter(row -> row.grade().toUpperCase(java.util.Locale.ROOT).startsWith("KTX")).toList();
+            found.addAll(rows);
+            if (!rows.isEmpty() && ++served == PAIRS_WITH_SERVICE) break;
+        }
+        var options = found.stream().filter(row -> row.arrivalAt().toLocalDate().equals(date))
+                .filter(row -> row.fare() != null && (maxFare == null || row.fare() <= maxFare))
+                .map(row -> option(row, request, now)).filter(Objects::nonNull).toList();
+        var ranked = rank(options, resolveStyle(memberId, request).style(), request);
+        if (ranked.isEmpty()) return java.util.Optional.empty();
+        var best = ranked.get(0);
+        var selection = best.planSelection().ktx();
+        return trains.trains(KtxTimetable.Station.valueOf((String) selection.get("origin")),
+                        KtxTimetable.Station.valueOf((String) selection.get("destination")), date).stream()
+                .filter(train -> train.trainNumber().equals(best.number()) && train.departureAt().equals(best.departureAt())).findFirst()
+                .map(train -> new KtxPick(train, best.leaveAt(), best.reachAt(), best.totalMinutes()));
+    }
+
+    /** leaveAt과 reachAt은 역까지의 추정 이동 시간을 포함한다. */
+    public record KtxPick(KtxTimetable.Train train, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
 
     private StyleChoice resolveStyle(long memberId, Request request) {
         if (request.style() != null) return new StyleChoice(request.style(), "REQUEST");

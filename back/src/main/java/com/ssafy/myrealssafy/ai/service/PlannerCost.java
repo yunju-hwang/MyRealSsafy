@@ -14,21 +14,49 @@ final class PlannerCost {
 
     private PlannerCost() {}
 
+    /** 식비는 1인 하루, 객실은 2인 1실 1박 기준의 추정 금액이다. */
+    enum Tier {
+        LOW(15_000, 50_000), MID(30_000, 100_000), HIGH(50_000, 200_000);
+        final long meals;
+        final long room;
+
+        Tier(long meals, long room) {
+            this.meals = meals;
+            this.room = room;
+        }
+    }
+
+    /** 고정 비용이 예산의 70%를 넘지 않는 가장 높은 등급을 고르고, 취향으로 정한 상한은 넘지 않는다. */
+    static Tier tier(int days, int travelers, String transport, BigDecimal budget, Tier maximum) {
+        if (budget == null) return maximum;
+        for (int index = maximum.ordinal(); index > 0; index--) {
+            var tier = Tier.values()[index];
+            var fixed = limit(days, travelers, transport, null, tier);
+            long total = fixed.meals() + fixed.transport() + fixed.lodging();
+            if (BigDecimal.valueOf(total).compareTo(budget.multiply(new BigDecimal("0.7"))) <= 0) return tier;
+        }
+        return Tier.LOW;
+    }
+
     static Limit limit(int days, int travelers, String transport, BigDecimal budget) {
+        return limit(days, travelers, transport, budget, Tier.LOW);
+    }
+
+    static Limit limit(int days, int travelers, String transport, BigDecimal budget, Tier tier) {
         long personDays = (long) days * travelers;
-        long meals = 15_000L * personDays;
+        long meals = tier.meals * personDays;
         long transit = switch (Objects.toString(transport, "").strip().toUpperCase(Locale.ROOT)) {
             case "도보", "자전거", "WALK", "WALKING", "BICYCLE", "BIKE" -> 0;
             case "렌터카", "RENTAL_CAR" -> 60_000L * days;
             case "자가용", "CAR" -> 15_000L * days;
             default -> 4_000L * personDays;
         };
-        long lodging = 50_000L * (days - 1) * ((travelers + 1L) / 2);
+        long lodging = tier.room * (days - 1) * ((travelers + 1L) / 2);
         long fixed = meals + transit + lodging;
-        if (budget == null) return new Limit(meals, transit, lodging, null);
+        if (budget == null) return new Limit(meals, transit, lodging, null, tier);
         if (budget.compareTo(BigDecimal.valueOf(fixed)) < 0) throw insufficient();
         BigDecimal daily = budget.subtract(BigDecimal.valueOf(fixed)).divide(BigDecimal.valueOf(days), 0, RoundingMode.DOWN);
-        return new Limit(meals, transit, lodging, daily.longValueExact());
+        return new Limit(meals, transit, lodging, daily.longValueExact(), tier);
     }
 
     static long stop(String name, int type, int travelers) {
@@ -49,12 +77,12 @@ final class PlannerCost {
                 "현재 추정 비용으로는 인원·기간에 맞는 일정을 배정하기 어려워요. 예산이나 여행 조건을 조정해 주세요.");
     }
 
-    record Limit(long meals, long transport, long lodging, Long dailyActivityLimit) {
+    record Limit(long meals, long transport, long lodging, Long dailyActivityLimit, Tier tier) {
         boolean permits(long cost) { return dailyActivityLimit == null || cost <= dailyActivityLimit; }
 
         Estimate estimate(long activities) {
             return new Estimate("KRW", meals, transport, lodging, activities, meals + transport + lodging + activities, null,
-                    List.of("식비는 1인 하루 15,000원 기준", "숙박은 2인 1실, 1박 50,000원 기준",
+                    List.of("식비는 1인 하루 %,d원 기준".formatted(tier.meals), "숙박은 2인 1실, 1박 %,d원 기준".formatted(tier.room),
                             "음식점 방문 활동비는 추가 간식·식음료 기준", "시설별 실시간 요금 대신 유형별 추정치 사용",
                             "출발지 왕복 교통비와 쇼핑·개인 지출 제외"));
         }

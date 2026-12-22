@@ -63,7 +63,7 @@ public class PlannerWeather {
                 var indoor = input.candidates().stream()
                         .filter(candidate -> "INDOOR".equals(candidate.environment()) && !used.contains(candidate.id()))
                         .filter(candidate -> AiPlanSuggestionService.distance(current, candidate) <= maxDistance)
-                        .min(Comparator.comparingInt(Candidate::preferenceScore).reversed()
+                        .min(Comparator.comparingInt(PlannerRoute::score).reversed()
                                 .thenComparingDouble(candidate -> AiPlanSuggestionService.distance(current, candidate)));
                 if (indoor.isEmpty()) {
                     items.add(item);
@@ -128,7 +128,7 @@ public class PlannerWeather {
                 .map(item -> new Point(item.latitude(), item.longitude())).orElse(fallback);
     }
 
-    private static Point center(List<Candidate> candidates) {
+    static Point center(List<Candidate> candidates) {
         var latitudes = candidates.stream().map(Candidate::latitude).filter(Objects::nonNull).sorted().toList();
         var longitudes = candidates.stream().map(Candidate::longitude).filter(Objects::nonNull).sorted().toList();
         return latitudes.isEmpty() || longitudes.isEmpty() ? null
