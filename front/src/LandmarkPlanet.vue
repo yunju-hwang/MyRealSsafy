@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import OsIcon from '@/os/OsIcon.vue'
 import { collectionRegions, REGION_LANDMARK_MAP } from './collectionGeography'
 import CollectionFigurine from './CollectionFigurine.vue'
@@ -14,6 +14,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['region'])
 
+const svgUid = useId()
 const hoveredRegion = ref('')
 const spotlightStep = ref(0)
 let spotlightTimer = null
@@ -29,7 +30,7 @@ onBeforeUnmount(() => {
   if (spotlightTimer) clearInterval(spotlightTimer)
 })
 
-const mapRegion = region => (region === '세종' ? '대전' : region)
+const mapRegion = region => region
 
 const activeRegions = computed(() => new Set(
   Object.entries(REGION_LANDMARK_MAP)
@@ -45,12 +46,13 @@ const ownedRegions = computed(() => new Set(
 
 const anchors = {
   서울: [228, 76],
-  경기: [256, 108],
+  경기: [256, 106],
   인천: [185, 92],
   강원: [318, 66],
   충북: [286, 130],
   충남: [195, 154],
-  대전: [244, 174],
+  세종: [236, 149],
+  대전: [247, 174],
   전북: [222, 206],
   전남: [204, 273],
   광주: [215, 240],
@@ -61,6 +63,28 @@ const anchors = {
   부산: [356, 251],
   제주: [211, 319],
   독도: [448, 134],
+}
+
+/* Pastel wave palette ordered north → south for the 4-second top-to-bottom coloring sweep */
+const wavePalette = {
+  강원: '#7ee8fa',
+  경기: '#8cc7ff',
+  서울: '#ffe47a',
+  인천: '#9ee6ff',
+  독도: '#a3f7e8',
+  충북: '#a8f0c6',
+  충남: '#b7f5a2',
+  세종: '#e9ff6e',
+  경북: '#b9dbff',
+  대전: '#d6f98a',
+  대구: '#ffd39b',
+  전북: '#b5f3d7',
+  울산: '#ffc4d6',
+  경남: '#c8d6ff',
+  광주: '#ffe29c',
+  부산: '#9ad8ff',
+  전남: '#98f2d8',
+  제주: '#ffbfd9',
 }
 
 const pins = Object.entries(REGION_LANDMARK_MAP).map(([region, item]) => ({
@@ -98,19 +122,29 @@ function isHighlighted(areaId) {
 
 function regionFill(areaId) {
   const mapped = mapRegion(areaId)
-  if (props.selectedRegion === mapped) return '#cadcf6'
-  if (activeRegions.value.has(mapped)) return '#d6e7fc'
-  if (isHighlighted(areaId)) return '#e8f1fd'
-  if (ownedRegions.value.has(mapped)) return '#eef7ee'
+  if (props.selectedRegion === mapped) return '#bfd8ff'
+  if (activeRegions.value.has(mapped)) return '#cde2ff'
+  if (isHighlighted(areaId)) return '#e4f0ff'
+  if (ownedRegions.value.has(mapped)) return '#e2f6e5'
   return '#ffffff'
 }
 
 function regionStroke(areaId) {
   const mapped = mapRegion(areaId)
-  if (props.selectedRegion === mapped || isHighlighted(areaId)) return '#3d72e0'
-  if (activeRegions.value.has(mapped)) return '#2c5cc6'
-  if (ownedRegions.value.has(mapped)) return '#5aa95f'
-  return '#8ea3c9'
+  if (props.selectedRegion === mapped || isHighlighted(areaId)) return '#2f69e4'
+  if (activeRegions.value.has(mapped)) return '#2151c4'
+  if (ownedRegions.value.has(mapped)) return '#3db35c'
+  return '#7e9ed0'
+}
+
+function regionWaveStyle(areaId) {
+  const anchorY = anchors[areaId]?.[1] ?? 180
+  const normalized = Math.max(0, Math.min(1, (anchorY - 50) / 280))
+  const delaySec = (normalized * 2.1).toFixed(2)
+  return {
+    '--wave-color': wavePalette[areaId] || '#b8e8ff',
+    '--wave-delay': `${delaySec}s`,
+  }
 }
 </script>
 
@@ -118,47 +152,90 @@ function regionStroke(areaId) {
   <div class="atlas-stage" aria-label="대한민국 랜드마크 지도">
     <div class="atlas-canvas-wrap">
       <svg class="atlas-svg" viewBox="146 0 332 356" aria-hidden="true">
-        <!-- Subtle Cartographic Coordinate Grid -->
-        <g stroke="#dce6f5" stroke-width="0.6" pointer-events="none">
-          <line x1="146" y1="89" x2="478" y2="89" stroke-dasharray="3 3" />
-          <line x1="146" y1="178" x2="478" y2="178" stroke-dasharray="3 3" />
-          <line x1="146" y1="267" x2="478" y2="267" stroke-dasharray="3 3" />
-          <line x1="229" y1="0" x2="229" y2="356" stroke-dasharray="3 3" />
-          <line x1="312" y1="0" x2="312" y2="356" stroke-dasharray="3 3" />
-          <line x1="395" y1="0" x2="395" y2="356" stroke-dasharray="3 3" />
+        <defs>
+          <!-- Soft Spherical Ocean Aura -->
+          <radialGradient :id="`${svgUid}-ocean`" cx="46%" cy="44%" r="58%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
+            <stop offset="48%" stop-color="#e3f4ff" stop-opacity="0.72" />
+            <stop offset="85%" stop-color="#c6e4ff" stop-opacity="0.56" />
+            <stop offset="100%" stop-color="#9bcaff" stop-opacity="0.28" />
+          </radialGradient>
+
+          <!-- 4-Second Top-to-Bottom Sweeping Luminous Coloring Band -->
+          <linearGradient :id="`${svgUid}-sweep`" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38c9f5" stop-opacity="0" />
+            <stop offset="22%" stop-color="#38c9f5" stop-opacity="0.34" />
+            <stop offset="48%" stop-color="#e9ff6e" stop-opacity="0.52" />
+            <stop offset="74%" stop-color="#ff8fb8" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="#9b8cff" stop-opacity="0" />
+          </linearGradient>
+
+          <!-- Clip path combining every curved Korea region -->
+          <clipPath :id="`${svgUid}-korea-clip`">
+            <path v-for="area in collectionRegions" :key="'clip-' + area.id" :d="area.d" />
+          </clipPath>
+
+          <!-- Soft drop shadow for curved peninsula depth -->
+          <filter :id="`${svgUid}-shadow`" x="-10%" y="-10%" width="125%" height="125%">
+            <feDropShadow dx="2" dy="4" stdDeviation="3.2" flood-color="#2f69e4" flood-opacity="0.18" />
+          </filter>
+        </defs>
+
+        <!-- Spherical Globe Backdrop & Curved Latitude / Longitude Arcs -->
+        <circle cx="308" cy="178" r="166" :fill="`url(#${svgUid}-ocean)`" stroke="#b9d6fa" stroke-width="1" opacity="0.95" />
+        <g fill="none" stroke="#c3dcf9" stroke-width="0.75" stroke-dasharray="3 4" pointer-events="none" opacity="0.85">
+          <path d="M162 110 Q308 142 454 110" />
+          <path d="M144 178 Q308 214 472 178" />
+          <path d="M164 248 Q308 278 452 248" />
+          <path d="M242 18 Q208 178 242 338" />
+          <path d="M308 12 Q308 178 308 344" />
+          <path d="M374 18 Q408 178 374 338" />
         </g>
 
-        <!-- Crisp 1px Offset Drop Plate -->
-        <g transform="translate(2 3)" pointer-events="none">
-          <path
-            v-for="area in collectionRegions"
-            :key="'plate-' + area.id"
-            :d="area.d"
-            fill="#d7e4f7"
-          />
-        </g>
-
-        <!-- Interactive Regional Polygons -->
-        <g class="atlas-peninsula">
+        <!-- Curved Peninsula Base + Interactive Regional Polygons -->
+        <g class="atlas-peninsula" :filter="`url(#${svgUid}-shadow)`">
           <path
             v-for="area in collectionRegions"
             :key="area.id"
             :d="area.d"
             class="atlas-territory"
+            :style="regionWaveStyle(area.id)"
             :fill="regionFill(area.id)"
             :stroke="regionStroke(area.id)"
             :stroke-width="
               isHighlighted(area.id) || selectedRegion === mapRegion(area.id)
-                ? 1.6
+                ? 1.9
                 : metroEnclaves.has(area.id)
-                  ? 0.9
-                  : 1.1
+                  ? 1.05
+                  : 1.25
             "
+            stroke-linecap="round"
             stroke-linejoin="round"
             @mouseenter="hoveredRegion = mapRegion(area.id)"
             @mouseleave="hoveredRegion = ''"
             @click="emit('region', mapRegion(area.id))"
           />
+        </g>
+
+        <!-- 4-Second Top-to-Bottom Coloring Wave Overlay (per-region staggered + smooth curtain sweep) -->
+        <g v-if="!preview" pointer-events="none">
+          <path
+            v-for="area in collectionRegions"
+            :key="'wave-' + area.id"
+            :d="area.d"
+            class="atlas-region-wave"
+            :style="regionWaveStyle(area.id)"
+          />
+          <g :clip-path="`url(#${svgUid}-korea-clip)`">
+            <rect
+              class="atlas-sweep-band"
+              x="146"
+              y="-150"
+              width="332"
+              height="150"
+              :fill="`url(#${svgUid}-sweep)`"
+            />
+          </g>
         </g>
 
         <!-- Placement Pulse Ring -->
@@ -168,11 +245,11 @@ function regionStroke(areaId) {
           :transform="`translate(${spreadingPin.anchor.join(' ')})`"
           pointer-events="none"
         >
-          <circle class="atlas-pulse-ring" r="28" fill="none" stroke="#3d72e0" stroke-width="2" />
+          <circle class="atlas-pulse-ring" r="28" fill="none" stroke="#2f69e4" stroke-width="2.2" />
         </g>
       </svg>
 
-      <!-- 17 Interactive Landmark Pins -->
+      <!-- 18 Interactive Landmark Pins -->
       <button
         v-for="pin in preview ? [] : pins"
         :key="pin.region"
@@ -193,7 +270,7 @@ function regionStroke(areaId) {
         }"
         @mouseenter="hoveredRegion = pin.region"
         @mouseleave="hoveredRegion = ''"
-        @click="emit('region', pin.region)"
+        @click.stop="emit('region', pin.region)"
       >
         <span
           v-if="displayed.has(pin.id)"
@@ -234,7 +311,7 @@ function regionStroke(areaId) {
         v-if="guidedPin"
         type="button"
         class="os-btn os-btn--sm atlas-guide-btn"
-        @click="emit('region', guidedPin.region)"
+        @click.stop="emit('region', guidedPin.region)"
       >
         <OsIcon name="pin" :size="12" />
         <span>추천: <strong>{{ guidedPin.label }} {{ guidedPin.name }}</strong></span>
@@ -259,8 +336,8 @@ function regionStroke(areaId) {
 
 .atlas-canvas-wrap {
   position: relative;
-  width: min(100%, 420px);
-  max-height: calc(100% - 40px);
+  width: min(100%, 440px);
+  max-height: calc(100% - 42px);
   aspect-ratio: 332 / 356;
   margin: auto;
 }
@@ -273,7 +350,34 @@ function regionStroke(areaId) {
 
 .atlas-territory {
   cursor: pointer;
-  transition: fill var(--os-fast), stroke var(--os-fast);
+  transition: fill 220ms var(--os-ease), stroke 220ms var(--os-ease), stroke-width 220ms var(--os-ease);
+}
+
+/* 4-second top-to-bottom per-region pastel coloring wave */
+.atlas-region-wave {
+  fill: var(--wave-color, #9fe4ff);
+  opacity: 0;
+  animation: atlas-region-tint 4s ease-in-out var(--wave-delay, 0s) infinite;
+}
+
+@keyframes atlas-region-tint {
+  0%, 100% { opacity: 0; }
+  14% { opacity: 0.44; }
+  34% { opacity: 0.24; }
+  52% { opacity: 0; }
+}
+
+/* 4-second continuous north-to-south luminous coloring sweep band */
+.atlas-sweep-band {
+  animation: atlas-wave-sweep 4s cubic-bezier(0.42, 0, 0.25, 1) infinite;
+}
+
+@keyframes atlas-wave-sweep {
+  0% { transform: translateY(0px); opacity: 0; }
+  12% { opacity: 0.95; }
+  76% { opacity: 0.85; }
+  92% { transform: translateY(520px); opacity: 0; }
+  100% { transform: translateY(520px); opacity: 0; }
 }
 
 .atlas-pulse-ring {
@@ -307,19 +411,19 @@ function regionStroke(areaId) {
 .pin-figurine {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   padding: 2px;
   border: 1.5px solid var(--os-blue-500);
-  border-radius: var(--os-radius);
-  background: var(--os-white);
-  box-shadow: var(--os-shadow-sm);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #ffffff 0%, #eef7ff 100%);
+  box-shadow: 0 4px 10px -3px rgba(33, 81, 196, 0.36);
   transition: transform var(--os-fast), border-color var(--os-fast);
 }
 
 .mapped-map-tag:hover .pin-figurine,
 .mapped-map-tag.is-selected .pin-figurine {
-  transform: scale(1.12);
+  transform: scale(1.14);
   border-color: var(--os-blue-700);
 }
 
@@ -336,56 +440,58 @@ function regionStroke(areaId) {
 .pin-owned-dot {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid #2f7a35;
-  border-radius: var(--os-radius-sm);
+  width: 21px;
+  height: 21px;
+  border: 1.5px solid #288542;
+  border-radius: 999px;
   background: var(--os-grass-soft);
-  color: #2f7a35;
-  box-shadow: var(--os-shadow-sm);
+  color: #1d6e35;
+  box-shadow: 0 2px 6px rgba(40, 133, 66, 0.28);
   transition: transform var(--os-fast);
 }
 
 .mapped-map-tag:hover .pin-owned-dot,
 .mapped-map-tag.is-selected .pin-owned-dot {
-  transform: scale(1.16);
+  transform: scale(1.18);
 }
 
 .pin-uncollected-dot {
   width: 11px;
   height: 11px;
-  border: 1.5px solid var(--os-line-strong);
+  border: 1.5px solid var(--os-blue-500);
   border-radius: 50%;
-  background: var(--os-white);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1px 4px rgba(33, 81, 196, 0.24);
   transition: transform var(--os-fast), border-color var(--os-fast), background var(--os-fast);
 }
 
 .mapped-map-tag:hover .pin-uncollected-dot,
 .mapped-map-tag.is-selected .pin-uncollected-dot,
 .mapped-map-tag.is-focused .pin-uncollected-dot {
-  transform: scale(1.35);
-  border-color: var(--os-blue-500);
-  background: var(--os-sky-100);
+  transform: scale(1.38);
+  border-color: var(--os-blue-700);
+  background: var(--os-lime);
 }
 
 .pin-uncollected-dot.is-spotlight {
   border-color: var(--os-blue-500);
-  box-shadow: 0 0 0 3px rgba(61, 114, 224, 0.22);
+  box-shadow: 0 0 0 3.5px rgba(56, 201, 245, 0.34);
 }
 
 .map-hover-tooltip {
   position: absolute;
   left: 50%;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 7px);
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  padding: 5px 8px;
+  padding: 5px 9px;
   border: 1px solid var(--os-line-strong);
-  border-radius: var(--os-radius-sm);
-  background: var(--os-white);
+  border-radius: var(--os-radius);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
   box-shadow: var(--os-shadow-sm);
   color: var(--os-ink);
   white-space: nowrap;
@@ -439,7 +545,7 @@ function regionStroke(areaId) {
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: 999px;
   border: 1px solid var(--os-line-strong);
 }
 
@@ -455,7 +561,7 @@ function regionStroke(areaId) {
 
 .legend-swatch.is-locked {
   background: var(--os-white);
-  border-color: var(--os-line-strong);
+  border-color: var(--os-blue-400);
 }
 
 .atlas-guide-btn {

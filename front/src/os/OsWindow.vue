@@ -136,8 +136,18 @@ function onDragMove(event) {
   if (!dragging.value) return
   const nextX = originX + (event.clientX - startClientX)
   const nextY = originY + (event.clientY - startClientY)
-  dragX.value = Math.max(-360, Math.min(360, nextX))
-  dragY.value = Math.max(-120, Math.min(220, nextY))
+  const stage = windowEl.value?.parentElement
+  const stageW = stage?.clientWidth || window.innerWidth
+  const stageH = stage?.clientHeight || (window.innerHeight - 102)
+  const winW = windowEl.value?.offsetWidth || stageW
+  const winH = windowEl.value?.offsetHeight || stageH
+  const extraX = Math.max(0, (stageW - winW) / 2)
+  const overflowX = Math.max(240, winW - 140)
+  const maxX = Math.round(extraX + overflowX)
+  const minY = -Math.max(80, Math.round((stageH - winH) / 2))
+  const maxY = Math.max(180, Math.round(stageH - 64))
+  dragX.value = Math.max(-maxX, Math.min(maxX, nextX))
+  dragY.value = Math.max(minY, Math.min(maxY, nextY))
 }
 
 function stopDrag() {
@@ -210,24 +220,6 @@ defineExpose({
       </div>
 
       <div class="os-window__controls" role="group" aria-label="창 제어">
-        <button
-          type="button"
-          class="os-winbtn os-winbtn--size"
-          title="창 작게"
-          aria-label="창 작게"
-          @click="stepWindowSize(-1)"
-        >
-          <span class="os-winbtn__glyph" aria-hidden="true">−</span>
-        </button>
-        <button
-          type="button"
-          class="os-winbtn os-winbtn--size"
-          title="창 크게"
-          aria-label="창 크게"
-          @click="stepWindowSize(1)"
-        >
-          <span class="os-winbtn__glyph" aria-hidden="true">+</span>
-        </button>
         <button
           type="button"
           class="os-winbtn os-winbtn--min"
@@ -450,7 +442,17 @@ defineExpose({
 }
 
 @media (max-width: 720px) {
+  .os-window,
   .os-window--full,
-  .os-window--medium { width: 100%; height: 100%; border-radius: 6px; }
+  .os-window--medium,
+  .os-window--compact {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    max-height: 100%;
+    transform: none !important;
+    border-radius: 6px;
+  }
+  .os-resize { display: none; }
 }
 </style>

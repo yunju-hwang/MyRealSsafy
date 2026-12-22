@@ -41,6 +41,7 @@ if (!props.testOnly && regions.includes(route?.query.region)) trip.value.region 
 const itinerary = ref([])
 const focusedStep = ref(null)
 const proposal = ref(null)
+const previousProposal = ref(null)
 const approvedPlanId = ref(null)
 const approving = ref(false)
 const requestingProposal = ref(false)
@@ -167,6 +168,7 @@ watch(() => auth.member?.memberId, (id, previous) => {
   plannerPrompt.value = ''
   approvedPlanId.value = null
   proposal.value = null
+  previousProposal.value = null
   proposalVersions.value = []
   if (stage.value === 'loading' || stage.value === 'result') go('conditions')
 }, { immediate: true })
@@ -194,6 +196,7 @@ async function openPendingSuggestion(suggestionId) {
     if (attempt !== generation) return
     if (!detail?.proposedPlan?.days?.length) throw new Error('생성된 일정 상세 정보를 불러오지 못했어요.')
     proposal.value = detail
+    previousProposal.value = null
     proposalVersions.value = [detail]
     approvedPlanId.value = null
     go('result')
@@ -231,9 +234,10 @@ async function sendPlannerPrompt() {
     const result = await auth.request(`/ai/conversations/${id}/messages`, { method: 'POST', body })
     if (attempt !== generation) return
     if (modifying) {
+      previousProposal.value = proposal.value
       proposalVersions.value.push(result.suggestion)
       proposal.value = result.suggestion
-      notice.value = '수정된 일정을 확인하세요.'
+      notice.value = '수정된 일정을 타임라인에 색상으로 표시했어요.'
     } else {
       plannerReply.value = result
       await applyConditions(result.conditions || {}, () => attempt === generation)
@@ -256,6 +260,7 @@ async function rejectProposal() {
     if (attempt !== generation) return
     proposalVersions.value = proposalVersions.value.filter(item => item.suggestionId !== suggestionId)
     proposal.value = proposalVersions.value.at(-1) || null
+    previousProposal.value = null
     if (!proposal.value) go('conditions')
     notice.value = '일정 제안을 거절했어요.'
   } catch (error) {
@@ -401,6 +406,7 @@ async function generate(regenerate = false) {
     } })
     if (attempt !== generation) return
     proposal.value = result
+    previousProposal.value = null
     proposalVersions.value = [result]
     approvedPlanId.value = null
     go('result')
@@ -723,22 +729,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="stage === 'result' && proposalVersions.length > 1" class="planner-ai-version">
-          <label class="planner-ai-label">
-            <span>비교할 일정 제안</span>
-            <select
-              class="os-input planner-ai-select"
-              :value="proposal.suggestionId"
-              :disabled="plannerBusy || approving"
-              @change="proposal = proposalVersions.find(item => String(item.suggestionId) === $event.target.value)"
-            >
-              <option v-for="(item, index) in proposalVersions" :key="item.suggestionId" :value="item.suggestionId">
-                {{ index === 0 ? '원안' : '수정안 ' + index }}
-              </option>
-            </select>
-          </label>
-        </div>
-
         <form class="planner-ai-form" @submit.prevent="sendPlannerPrompt">
           <label class="planner-ai-label planner-ai-input-wrap">
             <span class="os-kicker">{{ stage === 'result' ? 'AI에게 일정 수정 요청' : 'AI에게 여행 조건 알려주기' }}</span>
@@ -779,6 +769,7 @@ onBeforeUnmount(() => {
       :trip="trip"
       :profile="profile"
       :proposal="proposal"
+      :previous-proposal="previousProposal"
       :approved-plan-id="approvedPlanId"
       :approving="approving"
       :saved="saved"

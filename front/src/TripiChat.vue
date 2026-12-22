@@ -1,48 +1,33 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
+import { useChatStore } from './stores/chat'
 
 const props = defineProps({
   inline: { type: Boolean, default: false },
 })
 const route = useRoute()
 const auth = useAuth()
+const chat = useChatStore()
 const opened = ref(false)
-const input = ref('')
 const trigger = ref(null)
 const field = ref(null)
 const closeButton = ref(null)
 const log = ref(null)
-const messages = ref([])
-const pending = ref(false)
-const error = ref('')
-const history = ref(null)
-const historyPage = ref(0)
-const selectedAttraction = ref(null)
-const plans = ref([])
-const plan = ref(null)
-const dayId = ref('')
-const actionNotice = ref('')
-let conversationId
-let sessionVersion = 0
+const input = computed({ get: () => chat.input, set: v => { chat.input = v } })
+const messages = computed({ get: () => chat.messages, set: v => { chat.messages = v } })
+const pending = computed({ get: () => chat.pending, set: v => { chat.pending = v } })
+const error = computed({ get: () => chat.error, set: v => { chat.error = v } })
+const history = computed({ get: () => chat.history, set: v => { chat.history = v } })
+const historyPage = computed({ get: () => chat.historyPage, set: v => { chat.historyPage = v } })
+const selectedAttraction = computed({ get: () => chat.selectedAttraction, set: v => { chat.selectedAttraction = v } })
+const plans = computed({ get: () => chat.plans, set: v => { chat.plans = v } })
+const plan = computed({ get: () => chat.plan, set: v => { chat.plan = v } })
+const dayId = computed({ get: () => chat.dayId, set: v => { chat.dayId = v } })
+const actionNotice = computed({ get: () => chat.actionNotice, set: v => { chat.actionNotice = v } })
 const suggestions = ['관광지는 어떻게 찾나요?', '여행 일정을 만들고 싶어요', '랜드마크는 어디서 보나요?']
-
-watch(() => auth.member?.memberId, () => {
-  sessionVersion++
-  conversationId = undefined
-  messages.value = []
-  input.value = ''
-  error.value = ''
-  pending.value = false
-  history.value = null
-  selectedAttraction.value = null
-  plans.value = []
-  plan.value = null
-  dayId.value = ''
-  actionNotice.value = ''
-}, { flush: 'sync' })
 
 function scrollLog() {
   if (log.value) log.value.scrollTop = log.value.scrollHeight
@@ -67,8 +52,8 @@ async function toggle(open, initialQuestion = '') {
 
 async function runAction(action) {
   if (!auth.member || pending.value) return
-  const session = sessionVersion
-  const active = () => session === sessionVersion
+  const session = chat.nextSession()
+  const active = () => chat.isSession(session)
   pending.value = true
   error.value = ''
   try {
@@ -98,7 +83,7 @@ function openConversation(id) {
   return runAction(async active => {
     const data = await auth.request(`/ai/conversations/${id}`)
     if (!active()) return
-    conversationId = id
+    chat.conversationId = id
     messages.value = data.messages.filter(item => ['USER', 'ASSISTANT'].includes(item.role))
       .map(item => item.role === 'USER' ? { text: item.content, from: 'user' } : replyMessage(item))
     history.value = null
@@ -109,13 +94,7 @@ function openConversation(id) {
 }
 
 function newConversation() {
-  conversationId = undefined
-  messages.value = []
-  input.value = ''
-  error.value = ''
-  history.value = null
-  selectedAttraction.value = null
-  actionNotice.value = ''
+  chat.resetConversation()
 }
 
 function removeConversation(id) {
@@ -123,7 +102,7 @@ function removeConversation(id) {
   return runAction(async active => {
     await auth.request(`/ai/conversations/${id}`, { method: 'DELETE' })
     if (!active()) return
-    if (conversationId === id) newConversation()
+    if (chat.conversationId === id) newConversation()
     else history.value = { ...history.value, content: history.value.content.filter(row => row.conversationId !== id) }
   })
 }
@@ -181,29 +160,29 @@ function addToPlan() {
 async function send(value) {
   const question = value.trim()
   if (!question || !auth.member || pending.value) return
-  const session = sessionVersion
+  const session = chat.nextSession()
   pending.value = true
   error.value = ''
   input.value = question
 
   try {
-    if (conversationId === undefined) {
+    if (chat.conversationId === undefined) {
       const conversation = await auth.request('/ai/conversations', {
         method: 'POST', body: { conversationType: 'CHATBOT' },
       })
-      if (session !== sessionVersion) return
-      conversationId = conversation.conversationId
+      if (!chat.isSession(session)) return
+      chat.conversationId = conversation.conversationId
     }
-    const reply = await auth.request(`/ai/conversations/${conversationId}/messages`, {
+    const reply = await auth.request(`/ai/conversations/${chat.conversationId}/messages`, {
       method: 'POST', body: { message: question },
     })
-    if (session !== sessionVersion) return
-    messages.value.push({ text: question, from: 'user' }, replyMessage(reply))
+    if (!chat.isSession(session)) return
+    chat.messages.push({ text: question, from: 'user' }, replyMessage(reply))
     input.value = ''
   } catch (failure) {
-    if (session === sessionVersion) error.value = failure.message
+    if (chat.isSession(session)) error.value = failure.message
   } finally {
-    if (session === sessionVersion) {
+    if (chat.isSession(session)) {
       pending.value = false
       await nextTick()
       scrollLog()

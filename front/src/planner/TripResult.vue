@@ -5,13 +5,14 @@ import { api } from '../api'
 import { candidatesFor, durationLabel, money, optimizeStops, transferMinutes } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
 import TravelMap from '../TravelMap.vue'
+import AttractionDetailModal from '../AttractionDetailModal.vue'
 import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
 
 const props = defineProps({
   trip: { type: Object, required: true }, profile: { type: Object, required: true },
   saved: Boolean, savedId: String, cover: String,
-  proposal: Object, approvedPlanId: Number, approving: Boolean,
+  proposal: Object, previousProposal: Object, approvedPlanId: Number, approving: Boolean,
 })
 const itinerary = defineModel({ type: Array, required: true })
 const emit = defineEmits(['edit', 'regenerate', 'save'])
@@ -20,12 +21,83 @@ const selectedStop = ref('')
 const dragging = ref(null)
 const adding = ref(false)
 const notice = ref('')
+const detailOpen = ref(false)
+const detailAttractionId = ref('')
+const detailFallbackPlace = ref(null)
 const days = computed(() => props.proposal
   ? props.proposal.proposedPlan.days.map(day => ({
     date: day.travelDate,
     stops: day.items.map(item => ({ id: String(item.attractionId), name: item.name, kind: '관광' })),
   }))
   : itinerary.value)
+
+const changedStopIdsByDay = computed(() => {
+  const map = new Map()
+  if (!props.proposal || !props.previousProposal) return map
+  if (props.proposal.suggestionId === props.previousProposal.suggestionId) return map
+  const prevDays = props.previousProposal.proposedPlan?.days || []
+  const currDays = props.proposal.proposedPlan?.days || []
+  currDays.forEach((day, idx) => {
+    const prevIds = new Set((prevDays[idx]?.items || []).map(item => String(item.attractionId)))
+    const added = new Set()
+    for (const item of day.items || []) {
+      const id = String(item.attractionId)
+      if (!prevIds.has(id)) added.add(id)
+    }
+    if (added.size) map.set(idx, added)
+  })
+  return map
+})
+
+const totalChangedStops = computed(() => {
+  let count = 0
+  for (const set of changedStopIdsByDay.value.values()) count += set.size
+  return count
+})
+
+function isStopChanged(dIdx, stopId) {
+  return Boolean(changedStopIdsByDay.value.get(dIdx)?.has(String(stopId)))
+}
+
+function dayHasChanges(dIdx) {
+  return (changedStopIdsByDay.value.get(dIdx)?.size || 0) > 0
+}
+
+watch(changedStopIdsByDay, nextMap => {
+  if (!nextMap.size) return
+  if (!nextMap.has(dayIndex.value)) {
+    const firstChanged = [...nextMap.keys()][0]
+    if (firstChanged != null) dayIndex.value = firstChanged
+  }
+})
+
+function openStopDetail(stop) {
+  if (!stop) return
+  selectedStop.value = String(stop.id)
+  if (props.proposal && /^[1-9]\d*$/.test(String(stop.id))) {
+    detailAttractionId.value = String(stop.id)
+    const serverStop = serverStopById.value.get(String(stop.id))
+    detailFallbackPlace.value = {
+      name: stop.name,
+      address: serverStop?.description || '',
+    }
+  } else {
+    detailAttractionId.value = ''
+    const demo = places.find(p => p.name === stop.name)
+    detailFallbackPlace.value = {
+      name: stop.name,
+      type: stop.kind || demo?.type || '관광지',
+      region: props.trip.region,
+      address: demo?.address || '',
+      description: stop.description || demo?.description || '',
+    }
+  }
+  detailOpen.value = true
+}
+
+function closeStopDetail() {
+  detailOpen.value = false
+}
 const active = computed(() => days.value[dayIndex.value] || { stops: [] })
 const serverStops = ref([])
 const mapStatus = ref('')
@@ -181,13 +253,14 @@ function reasonFor(stop) {
         type="button"
         role="tab"
         class="os-tab"
-        :class="{ 'is-active': dayIndex === index }"
+        :class="{ 'is-active': dayIndex === index, 'has-changes': dayHasChanges(index) }"
         :aria-selected="dayIndex === index"
         :aria-pressed="dayIndex === index"
         @click="selectDay(index)"
       >
         <span class="os-mono">DAY {{ index + 1 }}</span>
         <span v-if="day.date" class="res-tab-date os-mono">{{ day.date.slice(5) }}</span>
+        <span v-if="dayHasChanges(index)" class="res-tab-changed" aria-label="수정된 일정 포함">NEW</span>
       </button>
     </div>
 
@@ -211,7 +284,13 @@ function reasonFor(stop) {
           </button>
         </div>
 
-        <p v-if="!proposal" class="os-meta res-doc-hint">순서를 드래그하거나 위·아래 버튼으로 바꿀 수 있어요.</p>
+        <p v-if="!proposal" class="os-meta res-doc-hint">순서를 드래그하거나 위·아래 버튼으로 바꿀 수 있어요. 관광지를 클릭하면 상세 정보를 볼 수 있어요.</p>
+        <p v-else class="os-meta res-doc-hint">
+          관광지를 클릭하면 상세 정보를 볼 수 있어요.
+          <span v-if="totalChangedStops" class="os-badge os-badge--lime res-change-summary">
+            수정 반영 {{ totalChangedStops }}곳 강조 표시 중
+          </span>
+        </p>
         <p v-if="notice" class="os-alert os-alert--info" role="status">{{ notice }}</p>
 
         <div class="res-timeline">
@@ -230,7 +309,16 @@ function reasonFor(stop) {
               ↓ {{ trip.transport }} · 예상 {{ transferMinutes(active.stops[index - 1], stop, trip.transport) }}분
             </p>
 
-            <article class="tp-stop os-panel">
+            <article
+              class="tp-stop os-panel res-stop-clickable"
+              :class="{ 'is-changed': isStopChanged(dayIndex, stop.id) }"
+              tabindex="0"
+              role="button"
+              :aria-label="`${stop.name} 상세 보기`"
+              @click="openStopDetail(stop)"
+              @keydown.enter.prevent="openStopDetail(stop)"
+              @keydown.space.prevent="openStopDetail(stop)"
+            >
               <div class="res-stop-lead">
                 <button
                   v-if="!proposal"
@@ -238,6 +326,7 @@ function reasonFor(stop) {
                   type="button"
                   draggable="true"
                   :aria-label="stop.name + ' 순서 드래그'"
+                  @click.stop
                   @dragstart="dragging = index; $event.dataTransfer.setData('text/plain', String(index))"
                   @dragend="dragging = null"
                 >
@@ -248,7 +337,10 @@ function reasonFor(stop) {
               </div>
 
               <div v-if="proposal" class="res-stop-copy">
-                <small class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
+                <div class="res-stop-meta-line">
+                  <small class="os-meta os-mono">{{ active.date }} · 방문 순서 {{ index + 1 }}</small>
+                  <span v-if="isStopChanged(dayIndex, stop.id)" class="os-badge os-badge--lime res-new-badge">수정 반영</span>
+                </div>
                 <h3>{{ stop.name }}</h3>
                 <p v-if="serverStopById.get(stop.id)?.description" class="res-stop-desc">
                   {{ serverStopById.get(stop.id).description }}
@@ -263,7 +355,11 @@ function reasonFor(stop) {
                 <p v-if="stop.realIndex !== undefined" class="os-badge os-badge--sun">획득 후보 랜드마크 · {{ stop.name }}</p>
               </div>
 
-              <div v-if="!proposal" class="res-stop-actions">
+              <div v-if="proposal" class="res-stop-detail-cta">
+                <span class="os-btn os-btn--sm os-btn--ghost">상세 보기</span>
+              </div>
+
+              <div v-if="!proposal" class="res-stop-actions" @click.stop>
                 <button type="button" class="os-btn os-btn--sm os-btn--icon" :aria-label="stop.name + ' 위로'" :disabled="index === 0" @click="move(index, index - 1)">↑</button>
                 <button type="button" class="os-btn os-btn--sm os-btn--icon" :aria-label="stop.name + ' 아래로'" :disabled="index === active.stops.length - 1" @click="move(index, index + 1)">↓</button>
                 <button type="button" class="os-btn os-btn--sm" @click="replace(index)">재추천</button>
@@ -333,10 +429,17 @@ function reasonFor(stop) {
             </strong>
             <p class="os-meta">여행지에서 방문을 인증하면 랜드마크를 수집할 수 있어요.</p>
           </div>
-          <RouterLink class="os-btn os-btn--sm" to="/island">랜드마크 보기</RouterLink>
+          <RouterLink class="os-btn os-btn--sm" to="/collection">수집품 보기</RouterLink>
         </div>
       </aside>
     </div>
+
+    <AttractionDetailModal
+      :open="detailOpen"
+      :attraction-id="detailAttractionId"
+      :fallback-place="detailFallbackPlace"
+      @close="closeStopDetail"
+    />
   </div>
 </template>
 
@@ -504,6 +607,54 @@ function reasonFor(stop) {
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
+}
+
+.res-stop-clickable {
+  cursor: pointer;
+  transition: border-color var(--os-fast), background var(--os-fast), transform var(--os-fast);
+}
+
+.res-stop-clickable:hover {
+  border-color: var(--os-blue-400);
+  background: var(--os-sky-25);
+}
+
+.res-stop-clickable.is-changed {
+  border-color: var(--os-lime-border);
+  background: linear-gradient(135deg, rgba(244, 255, 178, 0.72) 0%, rgba(232, 252, 240, 0.88) 100%);
+  box-shadow: inset 4px 0 0 #66b828, 0 4px 12px -6px rgba(68, 138, 24, 0.32);
+}
+
+.res-stop-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.res-new-badge {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.res-tab-changed {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--os-lime);
+  color: var(--os-ink);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.res-change-summary {
+  margin-left: 6px;
+}
+
+.res-stop-detail-cta {
+  flex: none;
+  align-self: center;
 }
 
 .res-stop-lead {

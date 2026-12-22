@@ -6,8 +6,12 @@ import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
 import { useAuth } from './stores/auth'
 
-const props = defineProps({ regionId: [String, Number], typeId: [String, Number] })
-const emit = defineEmits(['select'])
+const props = defineProps({
+  regionId: [String, Number],
+  typeId: [String, Number],
+  bookmarksActive: { type: Boolean, default: false },
+})
+const emit = defineEmits(['select', 'open-bookmarks'])
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
@@ -130,10 +134,10 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
           type="button"
           role="tab"
           class="os-btn os-btn--sm"
-          :class="{ 'is-active': view === 'bookmarks' && expanded }"
-          :aria-selected="view === 'bookmarks' && expanded"
+          :class="{ 'is-active': bookmarksActive }"
+          :aria-selected="bookmarksActive"
           :disabled="busy"
-          @click="load('bookmarks')"
+          @click="emit('open-bookmarks')"
         >
           <OsIcon name="star" :size="13" />
           <span>북마크</span>
