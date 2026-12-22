@@ -50,9 +50,12 @@ public class AiSuggestionDecisionService {
         }
         var proposal = readValidProposal(row.proposedPlan());
         var train = proposal.train();
-        String description = train == null ? null : "%s %s편 · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(
-                train.grade(), train.trainNumber(), stationName(train.origin()), train.departureAt(),
-                stationName(train.destination()), train.arrivalAt());
+        var bus = proposal.bus();
+        String description = bus != null ? "%s 버스 · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(
+                bus.grade(), bus.originName(), bus.departureAt(), bus.destinationName(), bus.arrivalAt())
+                : train == null ? null : "%s %s편 · %s %s 출발 → %s %s 도착 (TAGO 시간표)".formatted(
+                train.grade(), train.trainNumber(), train.origin().label + "역", train.departureAt(),
+                train.destination().label + "역", train.arrivalAt());
         var input = new PlanCreateRequest(proposal.title(), proposal.regionId(), proposal.startDate(), proposal.endDate(),
                 proposal.travelerCount(), proposal.budget(), description, proposal.transportType(), false);
         var created = plans.create(memberId, input);
@@ -196,7 +199,7 @@ public class AiSuggestionDecisionService {
         for (int i = 0; i < proposal.days().size(); i++) {
             var day = proposal.days().get(i);
             if (day == null || !proposal.startDate().plusDays(i).equals(day.travelDate())
-                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null))
+                    || day.items() == null || (day.items().isEmpty() && (i != 0 || proposal.train() == null && proposal.bus() == null))
                     || day.items().size() > 3) {
                 throw invalidProposal();
             }
@@ -213,10 +216,6 @@ public class AiSuggestionDecisionService {
 
     private static ApiException invalidProposal() {
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_SUGGESTION_INVALID", "저장된 제안 일정을 적용할 수 없습니다.");
-    }
-
-    private static String stationName(com.ssafy.myrealssafy.transport.KtxTimetable.Station station) {
-        return station == com.ssafy.myrealssafy.transport.KtxTimetable.Station.SEOUL ? "서울역" : "부산역";
     }
 
     private static ApiException notPending() {

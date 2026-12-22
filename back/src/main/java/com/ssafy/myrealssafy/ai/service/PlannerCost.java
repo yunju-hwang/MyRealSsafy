@@ -66,7 +66,7 @@ final class PlannerCost {
             if (fare == null) return this;
             var notes = new java.util.ArrayList<>(assumptions);
             notes.removeIf(note -> note.startsWith("출발지 왕복"));
-            notes.add("조회한 편도 KTX 성인 운임 포함, 귀가 교통비와 개인 지출 제외");
+            notes.add("조회한 편도 열차·버스 성인 운임 포함, 귀가 교통비와 개인 지출 제외");
             return new Estimate(currency, meals, transport, lodging, activities, total + fare, fare, List.copyOf(notes));
         }
     }

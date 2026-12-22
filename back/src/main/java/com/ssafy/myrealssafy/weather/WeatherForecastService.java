@@ -21,12 +21,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class WeatherForecastService {
+    public static final int FORECAST_DAYS = 5;
+    static final BigDecimal RAIN_THRESHOLD = BigDecimal.valueOf(70);
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Logger log = LoggerFactory.getLogger(WeatherForecastService.class);
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final OpenWeatherForecastClient provider;
     private final String prefix;
+    private volatile Instant dayWeatherPausedUntil = Instant.EPOCH;
 
     public WeatherForecastService(StringRedisTemplate redis, JsonMapper json,
             @Value("${app.weather.api-key}") String key, @Value("${app.weather.redis-key-prefix}") String prefix) {
@@ -86,6 +89,33 @@ public class WeatherForecastService {
                         batch.fetchedAt(), forecast.weatherCondition(), forecast.temperature(),
                         forecast.precipitationProbability())));
     }
+
+    /** 관광 시간대(09~21시)의 하루 날씨를 요약한다. 예보 범위 밖이거나 조회에 실패하면 비어 있다. */
+    public Optional<DayWeather> dayWeather(BigDecimal latitude, BigDecimal longitude, LocalDate date) {
+        LocalDate today = LocalDate.now(SEOUL);
+        if (date.isBefore(today) || date.isAfter(today.plusDays(FORECAST_DAYS))) return Optional.empty();
+        if (!configured() || Instant.now().isBefore(dayWeatherPausedUntil)) return Optional.empty();
+        var batch = forecasts(Location.of(latitude, longitude));
+        // 예보 서버 장애가 날짜 수만큼 일정 생성을 늦추지 않도록 잠시 조회를 멈춘다.
+        if (batch.isEmpty()) dayWeatherPausedUntil = Instant.now().plusSeconds(60);
+        return batch.flatMap(found -> summarize(found.forecasts(), date));
+    }
+
+    static Optional<DayWeather> summarize(List<Forecast> forecasts, LocalDate date) {
+        var daytime = forecasts.stream().filter(row -> {
+            var at = row.forecastAt().atZone(SEOUL);
+            return at.toLocalDate().equals(date) && at.getHour() >= 9 && at.getHour() < 21;
+        }).toList();
+        if (daytime.isEmpty()) return Optional.empty();
+        var wettest = daytime.stream().max(java.util.Comparator.comparing(Forecast::precipitationProbability)).orElseThrow();
+        var temperatures = daytime.stream().map(Forecast::temperature).sorted().toList();
+        return Optional.of(new DayWeather(wettest.weatherCondition(), temperatures.get(0), temperatures.get(temperatures.size() - 1),
+                wettest.precipitationProbability(), wettest.precipitationProbability().compareTo(RAIN_THRESHOLD) >= 0));
+    }
+
+    /** weatherCondition은 강수확률이 가장 높은 시간대의 날씨다. */
+    public record DayWeather(String weatherCondition, BigDecimal minTemperature, BigDecimal maxTemperature,
+                             BigDecimal precipitationProbability, boolean rainy) {}
 
     static Optional<Forecast> selectForecast(List<Forecast> forecasts, Instant visitAt) {
         // 방문 시각에 해당하는 3시간 예보 구간이 없으면 예보를 제공하지 않는다.

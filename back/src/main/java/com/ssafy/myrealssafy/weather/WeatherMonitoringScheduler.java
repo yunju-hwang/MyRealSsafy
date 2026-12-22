@@ -27,7 +27,6 @@ import tools.jackson.databind.json.JsonMapper;
 class WeatherMonitoringScheduler {
     private static final Logger log = LoggerFactory.getLogger(WeatherMonitoringScheduler.class);
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    private static final BigDecimal RAIN_THRESHOLD = BigDecimal.valueOf(70);
 
     private final WeatherMonitoringMapper mapper;
     private final StringRedisTemplate redis;
@@ -79,14 +78,14 @@ class WeatherMonitoringScheduler {
         if (sameVisit && !previous.fetchedAt().isBefore(batch.fetchedAt())) return;
 
         BigDecimal pop = forecast.get().precipitationProbability();
-        boolean risky = "OUTDOOR".equals(target.indoorType()) && pop.compareTo(RAIN_THRESHOLD) >= 0;
+        boolean risky = "OUTDOOR".equals(target.indoorType()) && pop.compareTo(WeatherForecastService.RAIN_THRESHOLD) >= 0;
         String episode = null;
         if (risky) {
             episode = sameVisit && previous.riskEpisode() != null ? previous.riskEpisode() : batch.fetchedAt().toString();
         }
         boolean uncertainEpisode = risky && (!sameVisit || previous.uncertainEpisode()
                 || (previous.riskEpisode() == null
-                    && previous.forecast().precipitationProbability().compareTo(RAIN_THRESHOLD) >= 0));
+                    && previous.forecast().precipitationProbability().compareTo(WeatherForecastService.RAIN_THRESHOLD) >= 0));
         var current = new Snapshot(target.attractionId(), visitAt, batch.fetchedAt(), forecast.get(), episode,
                 uncertainEpisode);
         if (risky) {

@@ -46,10 +46,10 @@ public interface AttractionCatalogMapper {
 
     record RecommendationRow(long attractionId, String name, int typeId, String address,
                              BigDecimal latitude, BigDecimal longitude, int score, long popularity,
-                             Integer hubRank, Integer landmarkPriority) {
+                             Integer hubRank, Integer landmarkPriority, String environmentType) {
         public RecommendationRow(long attractionId, String name, int typeId, String address,
                                  BigDecimal latitude, BigDecimal longitude, int score, long popularity) {
-            this(attractionId, name, typeId, address, latitude, longitude, score, popularity, null, null);
+            this(attractionId, name, typeId, address, latitude, longitude, score, popularity, null, null, "UNKNOWN");
         }
     }
 

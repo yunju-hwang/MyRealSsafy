@@ -23,19 +23,25 @@ class KtxArrivalPlanner {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern MEAL = Pattern.compile("식당|밥집|우동|국밥|백반|국수|정식|찌개|면옥|분식|초밥|밀면|냉면|김밥|비빔밥|곰탕|순대|횟집|갈비|만두");
     private static final Pattern TRANSPORT_OR_SERVICE = Pattern.compile("열차|기차역|철도역|공항|버스.*터미널|여객.*터미널|관광안내소|주차장|택시승강장");
+    private static final Pattern INDOOR = Pattern.compile("박물관|미술관|전시관|기념관|과학관|문학관|체험관|역사관|아쿠아리움");
     private final AttractionCatalogService attractions;
 
     KtxArrivalPlanner(AttractionCatalogService attractions) { this.attractions = attractions; }
 
     Day schedule(Train train, Day suggested, Set<Long> laterStops, Set<Long> landmarks, List<String> themes, int travelers,
                  PlannerCost.Limit limit) {
-        var station = train.destination();
+        return schedule(train.arrivalAt(), train.destination().latitude, train.destination().longitude,
+                suggested, laterStops, landmarks, themes, travelers, limit, false);
+    }
+
+    Day schedule(LocalDateTime arrivalAt, double arrivalLatitude, double arrivalLongitude, Day suggested, Set<Long> laterStops,
+                 Set<Long> landmarks, List<String> themes, int travelers, PlannerCost.Limit limit, boolean rainy) {
         var used = new HashSet<>(laterStops);
         var preferredIds = suggested.items().stream().map(Item::attractionId).toList();
         boolean frugal = themes.stream().anyMatch(theme -> theme.matches(".*(짠돌|절약|가성비|산책|이동 최소화|BUDGET).*"));
         boolean foodFirst = themes.stream().anyMatch(theme -> theme.matches(".*(맛집|미식|먹방|FOOD).*"));
         var kinds = new ArrayList<>(List.of(Kind.ATTRACTION, Kind.MEAL, Kind.CAFE));
-        LocalDateTime clock = train.arrivalAt().plusMinutes(30);
+        LocalDateTime clock = arrivalAt.plusMinutes(30);
         LocalTime arrivalBuffer = clock.toLocalTime();
         if ((foodFirst && arrivalBuffer.isAfter(LocalTime.of(11, 0)) && arrivalBuffer.isBefore(LocalTime.of(14, 30)))
                 || (arrivalBuffer.isAfter(LocalTime.of(11, 30)) && arrivalBuffer.isBefore(LocalTime.of(13, 30)))
@@ -44,13 +50,22 @@ class KtxArrivalPlanner {
         }
 
         var items = new ArrayList<Item>();
-        double latitude = station.latitude;
-        double longitude = station.longitude;
+        double latitude = arrivalLatitude;
+        double longitude = arrivalLongitude;
         long spent = 0;
         for (Kind kind : kinds) {
             long spentSoFar = spent;
-            List<NearbyAttraction> nearby = attractions.nearby(latitude, longitude, items.isEmpty() ? 4500 : 1800,
-                    kind == Kind.ATTRACTION ? 12L : 39L, 0, 100).content();
+            int radius = items.isEmpty() ? 4500 : 1800;
+            List<NearbyAttraction> nearby = List.of();
+            // 비 예보가 있으면 야외 명소보다 박물관·미술관 같은 문화시설을 먼저 찾는다.
+            boolean indoorFirst = rainy && kind == Kind.ATTRACTION;
+            if (indoorFirst) {
+                nearby = attractions.nearby(latitude, longitude, radius, 14L, 0, 100).content().stream()
+                        .filter(candidate -> INDOOR.matcher(candidate.name()).find() && !used.contains(candidate.attractionId())).toList();
+            }
+            if (nearby.isEmpty()) {
+                nearby = attractions.nearby(latitude, longitude, radius, kind == Kind.ATTRACTION ? 12L : 39L, 0, 100).content();
+            }
             var place = nearby.stream().filter(candidate -> !used.contains(candidate.attractionId()))
                     .filter(candidate -> kind != Kind.ATTRACTION || !TRANSPORT_OR_SERVICE.matcher(candidate.name()).find())
                     .filter(candidate -> kind == Kind.ATTRACTION || CAFE.matcher(candidate.name()).find() == (kind == Kind.CAFE))

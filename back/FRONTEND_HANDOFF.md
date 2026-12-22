@@ -63,13 +63,51 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
-### 서울역↔부산역 KTX와 도착일 동선
+### 날씨를 반영한 일정
 
-- 로그인 후 `GET /transport/ktx?origin=SEOUL&destination=BUSAN&date=YYYY-MM-DD&time=11:00&mode=ARRIVE_BY`를 호출해 주세요. 역 값은 `SEOUL`, `BUSAN`, 날짜·시간은 한국 시간입니다. `DEPART_AFTER`는 지정 시간 이후 빠른 출발편, `ARRIVE_BY`는 지정 시간 안에 도착하는 편 중 늦게 도착하는 순으로 최대 10건을 반환합니다. 날짜는 열차 출발일입니다.
+- `POST /ai/plan-suggestions`와 자연어 수정 응답의 `data.proposedPlan.days[].weather`에 날짜별 예보가 들어갑니다. 요청 형식은 그대로입니다. 이전에 만든 제안은 `weather`가 없거나 `null`일 수 있습니다.
+- `status`가 `FORECASTED`면 `weatherCondition`(OpenWeather 영문 값, 예: `Rain`, `Clouds`), `minTemperature`, `maxTemperature`(℃), `precipitationProbability`(%), `rainy`를 표시해 주세요. 09~21시 기준이며 `rainy`는 강수확률 70% 이상입니다.
+- `NOT_YET_AVAILABLE`은 예보 범위(오늘부터 5일 뒤)를 벗어난 날짜, `UNAVAILABLE`은 예보 조회 실패입니다. 두 경우에도 일정은 정상적으로 만들어집니다.
+- `message`가 있으면 그날 일정 위에 그대로 보여주세요. 비 예보가 있는 날은 실내 장소를 우선하며, 사용자가 이름을 직접 요청한 장소와 가까운 실내 후보가 없는 장소는 유지됩니다.
+- 값은 제안을 만든 시점의 예보입니다. 최신 예보는 기존 날씨 조회 API를 사용해 주세요.
+
+### KTX와 도착일 동선
+
+- 로그인 후 `GET /transport/ktx?origin=SEOUL&destination=BUSAN&date=YYYY-MM-DD&time=11:00&mode=ARRIVE_BY`를 호출해 주세요. 역 값은 `SEOUL`, `BUSAN`, `DONGDAEGU`, `GANGNEUNG` 등 서버 `KtxTimetable.Station`의 주요 역이고, 날짜·시간은 한국 시간입니다. `DEPART_AFTER`는 지정 시간 이후 빠른 출발편, `ARRIVE_BY`는 지정 시간 안에 도착하는 편 중 늦게 도착하는 순으로 최대 10건을 반환합니다. 날짜는 열차 출발일입니다.
 - `data[]`의 `trainNumber`, `grade`, `origin`, `destination`, `departureAt`, `arrivalAt`, `adultFare`로 결과를 표시합니다. `adultFare`는 성인 편도 운임이며 `null`이면 확인 불가입니다. 조회 결과가 비어 있으면 시간·날짜를 바꿔 다시 검색할 수 있게 해 주세요. 시간표는 예약 가능 좌석을 의미하지 않습니다.
-- `POST /ai/plan-suggestions`의 기존 본문에 `"ktx": {"origin":"SEOUL","destination":"BUSAN","date":"YYYY-MM-DD","time":"11:00","mode":"ARRIVE_BY"}`를 추가하면 그 조건의 첫 번째 추천편을 적용합니다. `regionId`에는 도착지 시·도의 실제 ID, `startDate`에는 열차 도착일을 넣어 주세요. 적용한 열차는 `data.proposedPlan.train`에 들어 있습니다.
+- `POST /ai/plan-suggestions`의 기존 본문에 `"ktx": {"origin":"SEOUL","destination":"BUSAN","date":"YYYY-MM-DD","time":"11:00","mode":"ARRIVE_BY","trainNumber":"선택한 열차 번호","departureAt":"조회 응답의 출발 시각"}`를 넣어 주세요. `trainNumber`는 앞의 0을 포함해 조회 응답의 문자열 그대로 전달합니다. 서버가 다시 조회해 해당 열차의 도착 시각과 운임을 사용합니다. `regionId`에는 도착지 시·도의 실제 ID, `startDate`에는 열차 도착일을 넣어 주세요. 적용한 열차는 `data.proposedPlan.train`에 들어 있습니다.
+- 선택한 열차가 재조회 결과에 없으면 `422 KTX_SELECTION_UNAVAILABLE`이므로 다시 조회해 선택하게 해 주세요. 선택값을 생략한 기존 요청은 첫 번째 추천편을 사용합니다.
 - 도착일 `days[0].items`에는 가능한 명소·식당·카페가 `kind` (`ATTRACTION`, `MEAL`, `CAFE`)와 `startTime`, `endTime`으로 내려옵니다. 시간이 부족하거나 가까운 후보가 없으면 일부 항목 또는 도착일 관광이 생략될 수 있습니다. 표시 시각은 도착 후 이동을 고려한 제안이며 영업시간이나 예약 가능 여부를 보증하지 않습니다.
 - `budgetEstimate.intercityFare`는 인원수만큼의 편도 성인 운임입니다. `KTX_API_NOT_CONFIGURED`는 서버에 TAGO 열차정보 활용 승인 인증키 `TAGO_TRAIN_API_KEY`가 필요한 상태입니다. `KTX_NO_MATCHING_TRAIN`이면 검색 조건을, `KTX_DESTINATION_MISMATCH`면 도착역과 여행 지역을 확인하게 해 주세요.
+
+### 고속·시외버스 시간표
+
+- 로그인 후 `GET /transport/buses/terminals?type=EXPRESS&keyword=서울&page=0&size=20`으로 터미널을 검색합니다. `type`은 `EXPRESS`(고속), `INTERCITY`(시외)입니다. 시외버스는 선택적으로 `cityCode`를 붙일 수 있습니다. `data.content`의 `terminalId`, `name`을 선택지에 사용해 주세요.
+- `GET /transport/buses?type=EXPRESS&originId=출발터미널ID&destinationId=도착터미널ID&date=YYYY-MM-DD&time=09:00&mode=DEPART_AFTER`로 운행편을 조회합니다. `time`과 `mode`는 함께 생략하거나 함께 보냅니다. 모드는 `DEPART_AFTER`, `ARRIVE_BY`이며 `data[]`에 `originName`, `destinationName`, `grade`, `departureAt`, `arrivalAt`, `adultFare`가 들어갑니다. 도착 시각과 요금이 제공되지 않으면 `null`을 표시합니다.
+- 버스 배차는 며칠 앞까지만 공개되므로 먼 날짜는 빈 배열이 올 수 있습니다. 버스 키(`TAGO_EXPRESS_BUS_API_KEY`, `TAGO_INTERCITY_BUS_API_KEY`)를 비워 두면 서버가 `TAGO_TRAIN_API_KEY`를 함께 사용합니다. 키가 없으면 `503 BUS_API_NOT_CONFIGURED`, 활용승인 전이면 `503 BUS_API_NOT_APPROVED`, 호출 한도 초과면 `503 BUS_API_LIMIT_EXCEEDED`입니다.
+
+### 취향별 교통편 추천
+
+- 로그인 후 `POST /transport/recommendations`에 출발지와 여행지 좌표를 보내 주세요. 열차(KTX·ITX·무궁화호), 고속버스, 시외버스, 시내버스를 함께 비교합니다.
+
+```json
+{
+  "origin": {"latitude": 37.4979, "longitude": 127.0276},
+  "destination": {"latitude": 35.1587, "longitude": 129.1604},
+  "date": "YYYY-MM-DD", "time": "08:00", "mode": "DEPART_AFTER",
+  "travelerCount": 2, "style": "CHEAPEST", "preferences": ["짠돌이"]
+}
+```
+
+- `mode`는 `DEPART_AFTER`(이 시각 이후 출발지에서 출발), `ARRIVE_BY`(이 시각까지 여행지에 도착)입니다. `travelerCount`, `style`, `preferences`는 생략할 수 있습니다.
+- `style`은 `CHEAPEST`(짠돌이), `BALANCED`(균형), `FASTEST`(효율)입니다. 생략하면 `preferences` 문구, 회원이 저장한 여행 취향, `BALANCED` 순으로 정하고 `data.styleSource`로 근거를 알려 줍니다.
+- `data.options[]`는 추천 순서이며 최대 8개입니다. `tags`의 `RECOMMENDED`, `CHEAPEST`, `FASTEST`를 배지로 표시해 주세요. `leaveAt`~`reachAt`과 `totalMinutes`는 출발지부터 여행지까지, `departureAt`~`arrivalAt`은 열차·버스 시각입니다. `farePerPerson`은 `ticketFare`와 역·터미널 이동비 `transferFare`의 합이고 `null`이면 요금 미제공입니다. `data.summary`는 추천 이유 문장입니다.
+- `access`, `egress`는 역·터미널까지의 추정 이동입니다. 1순위 추천편에는 직통 시내버스가 있으면 `cityBus`(노선 번호, 승하차 정류소)가 들어갑니다. 25km 미만의 이동에는 시내버스와 도보만 비교합니다.
+- `data.sources[]`는 교통수단별 조회 상태입니다. `NOT_CONFIGURED`(키·승인 필요), `UNAVAILABLE`(일시 오류), `NO_SERVICE`, `OUT_OF_RANGE`여도 나머지 수단의 결과는 그대로 옵니다.
+- `reference: true`인 버스는 배차가 아직 공개되지 않은 날짜라 내일 배차를 옮겨 보여주는 참고 정보입니다. 이 표시를 화면에 꼭 넣어 주세요. `planSelection`이 `null`이라 일정에 적용할 수 없습니다.
+- 사용자가 고른 편은 `planSelection.ktx` 또는 `planSelection.bus`를 `POST /ai/plan-suggestions` 본문의 `ktx` 또는 `bus`에 그대로 넣어 주세요. `planSelection.regionCode`와 같은 `regionCode`의 지역을 `regionId`로, `planSelection.startDate`를 `startDate`로 보내야 합니다. 버스는 `data.proposedPlan.bus`에 저장되고, 도착 터미널부터 첫날 동선과 예산을 계산합니다.
+- 버스 적용 오류는 `422 BUS_SELECTION_UNAVAILABLE`(재조회 필요), `400 BUS_DESTINATION_MISMATCH`(지역·시작일 불일치), `422 BUS_FARE_UNAVAILABLE`(예산이 있는데 요금 미제공)입니다. `ktx`와 `bus`를 함께 보내면 `400 INVALID_TRANSPORT_SELECTION`입니다.
+- 시내버스는 `TAGO_CITY_BUS_API_KEY`(비우면 열차 키)로 조회하며 공공데이터포털의 버스정류소정보와 버스노선정보 승인이 모두 필요합니다. TAGO 미제공 지역과 환승 경로는 결과에 나오지 않습니다.
 
 ## 로컬 사진 업로드와 Markdown 일기
 

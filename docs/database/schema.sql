@@ -1,4 +1,4 @@
--- MY REAL SSAFY / ERD v2.0 / 33 tables
+-- MY REAL SSAFY / ERD v2.0 / 42 tables (migrations 001-012 included)
 -- MySQL 8.0.16+; fresh database only. No destructive DROP statements.
 -- Refresh tokens: Redis, not MySQL.
 CREATE DATABASE IF NOT EXISTS myrealssafy CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -442,15 +442,20 @@ CREATE TABLE island_likes (
 
 CREATE TABLE travel_records (
     record_id BIGINT AUTO_INCREMENT NOT NULL,
-    visit_id BIGINT NOT NULL UNIQUE,
+    visit_id BIGINT UNIQUE,
+    member_id BIGINT NOT NULL,
     title VARCHAR(150) NOT NULL,
     content TEXT,
+    content_format VARCHAR(10) NOT NULL DEFAULT 'PLAIN_TEXT',
     is_public BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at DATETIME,
     PRIMARY KEY (record_id),
-    CONSTRAINT fk_travel_records_1 FOREIGN KEY (visit_id) REFERENCES visit_records (visit_id)
+    CONSTRAINT fk_travel_records_1 FOREIGN KEY (visit_id) REFERENCES visit_records (visit_id),
+    KEY ix_travel_records_member_created (member_id, deleted_at, created_at, record_id),
+    CONSTRAINT fk_travel_records_member FOREIGN KEY (member_id) REFERENCES members (member_id),
+    CONSTRAINT ck_travel_records_content_format CHECK (content_format IN ('PLAIN_TEXT', 'MARKDOWN'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE travel_photos (
@@ -620,3 +625,95 @@ CREATE TABLE rag_chunks (
         REFERENCES rag_documents (document_id) ON DELETE CASCADE,
     INDEX ix_rag_embedding_model (embedding_model)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 아래 초기 데이터의 한글이 접속 문자셋과 관계없이 저장되도록 한다.
+SET NAMES utf8mb4;
+
+-- 지역 도착 보상 (008)
+CREATE TABLE region_arrival_rewards (
+    region_code VARCHAR(2) NOT NULL PRIMARY KEY,
+    region_name VARCHAR(100) NOT NULL,
+    object_id BIGINT NOT NULL,
+    FOREIGN KEY (object_id) REFERENCES island_objects (object_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE region_arrival_claims (
+    member_id BIGINT NOT NULL,
+    region_code VARCHAR(2) NOT NULL,
+    member_object_id BIGINT NOT NULL UNIQUE,
+    PRIMARY KEY (member_id, region_code),
+    FOREIGN KEY (region_code) REFERENCES region_arrival_rewards (region_code),
+    FOREIGN KEY (member_object_id, member_id) REFERENCES member_objects (member_object_id, member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO island_objects (object_code, name, category, image_url)
+VALUES ('REGION_ARRIVAL_11', '경복궁', 'LANDMARK', 'https://tong.visitkorea.or.kr/cms/resource/98/3487598_image2_1.jpg'),
+       ('REGION_ARRIVAL_26', '광안대교', 'LANDMARK', 'https://tong.visitkorea.or.kr/cms/resource/77/3368477_image2_1.jpg')
+ON DUPLICATE KEY UPDATE object_id = island_objects.object_id;
+
+INSERT INTO region_arrival_rewards (region_code, region_name, object_id)
+SELECT '11', '서울특별시', object_id FROM island_objects WHERE object_code = 'REGION_ARRIVAL_11'
+UNION ALL
+SELECT '26', '부산광역시', object_id FROM island_objects WHERE object_code = 'REGION_ARRIVAL_26'
+ON DUPLICATE KEY UPDATE object_id = region_arrival_rewards.object_id;
+
+-- 여행 일정 공유 (009)
+CREATE TABLE plan_share_links (
+    share_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    plan_id BIGINT NOT NULL,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    access_role VARCHAR(6) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    CONSTRAINT ck_plan_share_role CHECK (access_role IN ('VIEWER', 'EDITOR')),
+    FOREIGN KEY (plan_id) REFERENCES travel_plans (plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE plan_share_members (
+    share_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    PRIMARY KEY (share_id, member_id),
+    KEY ix_plan_share_member (member_id),
+    FOREIGN KEY (share_id) REFERENCES plan_share_links (share_id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members (member_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 지역 수집 알림과 전국 보상 (010)
+CREATE TABLE region_arrival_alerts (
+    member_id BIGINT NOT NULL,
+    region_code VARCHAR(2) NOT NULL,
+    PRIMARY KEY (member_id, region_code),
+    FOREIGN KEY (member_id) REFERENCES members (member_id) ON DELETE CASCADE,
+    FOREIGN KEY (region_code) REFERENCES region_arrival_rewards (region_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO island_objects (object_code, name, category, image_url)
+VALUES
+    ('REGION_ARRIVAL_27', '대구 83타워', 'LANDMARK', '/landmarks/trophy-3d.png'),
+    ('REGION_ARRIVAL_28', '인천대교', 'LANDMARK', '/landmarks/incheon-bridge-3d.png'),
+    ('REGION_ARRIVAL_29', '무등산 주상절리대', 'LANDMARK', '/landmarks/trophy-3d.png'),
+    ('REGION_ARRIVAL_30', '대전 한빛탑', 'LANDMARK', '/landmarks/trophy-3d.png'),
+    ('REGION_ARRIVAL_31', '간절곶 소망우체통', 'LANDMARK', '/landmarks/trophy-3d.png'),
+    ('REGION_ARRIVAL_41', '수원 화성', 'LANDMARK', '/landmarks/hwaseong-3d.png'),
+    ('REGION_ARRIVAL_43', '단양 도담삼봉', 'LANDMARK', '/landmarks/dodam-3d.png'),
+    ('REGION_ARRIVAL_44', '공주 무령왕릉', 'LANDMARK', '/landmarks/muryeong-3d.png'),
+    ('REGION_ARRIVAL_46', '순천만 습지', 'LANDMARK', '/landmarks/suncheon-3d.png'),
+    ('REGION_ARRIVAL_47', '경주 첨성대', 'LANDMARK', '/landmarks/cheomseongdae-3d.png'),
+    ('REGION_ARRIVAL_48', '통영 거북선', 'LANDMARK', '/landmarks/trophy-3d.png'),
+    ('REGION_ARRIVAL_50', '한라산', 'LANDMARK', '/landmarks/hallasan-3d.png'),
+    ('REGION_ARRIVAL_51', '설악산', 'LANDMARK', '/landmarks/seoraksan-3d.png'),
+    ('REGION_ARRIVAL_52', '전주 한옥마을', 'LANDMARK', '/landmarks/hanok-3d.png'),
+    ('REGION_ARRIVAL_99', '독도 등대', 'LANDMARK', '/landmarks/trophy-3d.png')
+ON DUPLICATE KEY UPDATE object_id = island_objects.object_id;
+
+INSERT INTO region_arrival_rewards (region_code, region_name, object_id)
+SELECT RIGHT(object_code, 2),
+       CASE RIGHT(object_code, 2)
+           WHEN '27' THEN '대구광역시' WHEN '28' THEN '인천광역시' WHEN '29' THEN '광주광역시'
+           WHEN '30' THEN '대전·세종' WHEN '31' THEN '울산광역시' WHEN '41' THEN '경기도'
+           WHEN '43' THEN '충청북도' WHEN '44' THEN '충청남도' WHEN '46' THEN '전라남도'
+           WHEN '47' THEN '경상북도' WHEN '48' THEN '경상남도' WHEN '50' THEN '제주특별자치도'
+           WHEN '51' THEN '강원특별자치도' WHEN '52' THEN '전북특별자치도' WHEN '99' THEN '울릉도·독도'
+       END, object_id
+FROM island_objects
+WHERE object_code REGEXP '^REGION_ARRIVAL_(27|28|29|30|31|41|43|44|46|47|48|50|51|52|99)$'
+ON DUPLICATE KEY UPDATE object_id = region_arrival_rewards.object_id;

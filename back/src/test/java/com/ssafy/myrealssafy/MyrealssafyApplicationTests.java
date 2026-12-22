@@ -1848,4 +1848,19 @@ class MyrealssafyApplicationTests {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void transportRecommendationRequiresLoginAndValidLocationAndTime() throws Exception {
+        String path = "/api/v1/transport/recommendations";
+        String payload = """
+                {"origin":{"latitude":%s,"longitude":126.9707},"destination":{"latitude":35.1151,"longitude":129.0414},
+                 "date":"2020-01-01","time":"09:00","mode":"DEPART_AFTER"}
+                """;
+        mvc.perform(post(path).contentType("application/json").content(payload.formatted("37.5547")))
+                .andExpect(status().isUnauthorized());
+        String bearer = "Bearer " + activeAccessToken();
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(payload.formatted("0")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mvc.perform(post(path).header("Authorization", bearer).contentType("application/json").content(payload.formatted("37.5547")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_TRANSPORT_QUERY"));
+    }
 }
