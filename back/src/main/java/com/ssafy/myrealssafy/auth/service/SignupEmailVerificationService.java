@@ -56,7 +56,13 @@ public class SignupEmailVerificationService {
             String code = UUID.randomUUID().toString().replace("-", "");
             // 원본 코드는 메일로만 전달하고, Redis에는 이메일과 코드의 해시를 남긴다.
             redis.opsForValue().set(key, digest(code), CODE_TTL);
-            mail.sendSignupVerification(email, code);
+            try {
+                mail.sendSignupVerification(email, code);
+            } catch (ApiException ex) {
+                // 받지 못한 코드를 지우고, 1분을 기다리지 않고 바로 다시 요청할 수 있게 한다.
+                redis.delete(List.of(key, key + ":cooldown"));
+                throw ex;
+            }
         } catch (DataAccessException ex) {
             throw unavailable();
         }
