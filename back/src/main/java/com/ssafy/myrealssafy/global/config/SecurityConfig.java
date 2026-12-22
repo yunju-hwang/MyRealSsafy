@@ -51,6 +51,10 @@ public class SecurityConfig {
                 .matcher(HttpMethod.POST, "/api/v1/auth/social/{provider}/withdrawal/authorize");
         var confirmSocialWithdrawal = PathPatternRequestMatcher.withDefaults()
                 .matcher(HttpMethod.DELETE, "/api/v1/auth/social/withdrawal");
+        var authorizeNaverLink = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/social/NAVER/link/authorize");
+        var confirmSocialLink = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.POST, "/api/v1/auth/social/link");
         var withdraw = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/v1/members/me");
         var updateProfile = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, "/api/v1/members/me");
         var replacePreferences = PathPatternRequestMatcher.withDefaults()
@@ -149,7 +153,7 @@ public class SecurityConfig {
         return http
                 .addFilterBefore(new AccessTokenFilter(tokens, jsonMapper, publicAuth),
                         AuthorizationFilter.class)
-                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, updateProfile, replacePreferences,
+                .csrf(csrf -> csrf.ignoringRequestMatchers(signup, signupEmailVerification, login, refresh, logout, changePassword, resetRequest, reset, withdraw, authorizeSocialWithdrawal, confirmSocialWithdrawal, authorizeNaverLink, confirmSocialLink, updateProfile, replacePreferences,
                         addBookmark, removeBookmark, createPlan, patchPlan, deletePlan, addPlanItem, deletePlanItem, reorderPlanItems, optimizeRoute, createExpense, patchExpense, removeExpense, patchPlanStatus, patchPlanVisibility, copyPlan, createAiConversation, deleteAiConversation, sendAiMessage, createSuggestion, approveSuggestion, rejectSuggestion, verifyVisit, saveIslandPlacements, updateIsland, addIslandLike, removeIslandLike,
                         verifyRegionArrival, checkRegionArrival, createPlanShare, acceptPlanShare, revokePlanShare,
                         draftRecord, createRecord, createFreeRecord, uploadImage, updateRecord, deleteRecord, addRecordPhoto, deleteRecordPhoto, createHotPlace, updateHotPlace, deleteHotPlace,

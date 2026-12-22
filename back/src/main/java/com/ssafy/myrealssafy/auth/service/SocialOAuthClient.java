@@ -13,12 +13,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class SocialOAuthClient {
     private final RestClient client;
+    private final JsonMapper json = JsonMapper.builder().build();
     private final Map<Provider, Credentials> credentials;
 
     SocialOAuthClient(@Value("${app.social.kakao-id}") String kakaoId,
@@ -59,17 +62,55 @@ class SocialOAuthClient {
         } else {
             form.add("redirect_uri", config.callback());
         }
+        String stage = "TOKEN";
         try {
-            var token = client.post().uri(provider.tokenUrl).contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(form).retrieve().body(JsonNode.class);
-            if (token == null || token.path("access_token").asText("").isBlank()) throw invalidResponse();
-            var profile = client.get().uri(provider.profileUrl)
-                    .headers(headers -> headers.setBearerAuth(token.path("access_token").asText()))
-                    .retrieve().body(JsonNode.class);
-            return parse(provider, profile);
+            var token = readJson(client.post().uri(provider.tokenUrl).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .accept(MediaType.APPLICATION_JSON).body(form).retrieve().body(String.class));
+            String accessToken = token.path("access_token").asText("");
+            if (accessToken.isBlank()) throw providerFailure(provider, stage, token.path("error").asText(""));
+
+            stage = "PROFILE";
+            var profile = readJson(client.get().uri(provider.profileUrl).accept(MediaType.APPLICATION_JSON)
+                    .headers(headers -> headers.setBearerAuth(accessToken)).retrieve().body(String.class));
+            if (provider == Provider.NAVER && !"00".equals(profile.path("resultcode").asText(""))) {
+                throw providerFailure(provider, stage, "");
+            }
+            try {
+                return parse(provider, profile);
+            } catch (ApiException ex) {
+                throw providerFailure(provider, stage, "");
+            }
+        } catch (RestClientResponseException ex) {
+            throw providerFailure(provider, stage, readJson(ex.getResponseBodyAsString()).path("error").asText(""));
         } catch (RestClientException ex) {
-            throw invalidResponse();
+            throw providerFailure(provider, stage, "");
         }
+    }
+
+    private JsonNode readJson(String body) {
+        if (body == null || body.isBlank()) return json.createObjectNode();
+        try {
+            var parsed = json.readTree(body);
+            return parsed != null && parsed.isObject() ? parsed : json.createObjectNode();
+        } catch (tools.jackson.core.JacksonException ex) {
+            return json.createObjectNode();
+        }
+    }
+
+    private static ApiException providerFailure(Provider provider, String stage, String error) {
+        String name = provider == Provider.NAVER ? "네이버" : "카카오";
+        if ("TOKEN".equals(stage)) {
+            if ("invalid_client".equals(error) || "unauthorized_client".equals(error)) {
+                return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SOCIAL_PROVIDER_CREDENTIALS_REJECTED",
+                        name + "에서 앱 인증 정보를 거부했습니다. Client ID와 Client Secret을 확인해 주세요.");
+            }
+            if ("invalid_grant".equals(error) || "invalid_request".equals(error)) {
+                return new ApiException(HttpStatus.BAD_GATEWAY, "SOCIAL_TOKEN_REQUEST_REJECTED",
+                        name + "에서 토큰 발급 요청을 거부했습니다. 콜백 주소를 확인하고 로그인 버튼부터 다시 시도해 주세요.");
+            }
+            return new ApiException(HttpStatus.BAD_GATEWAY, "SOCIAL_TOKEN_FAILED", name + " 접근 토큰을 받지 못했습니다.");
+        }
+        return new ApiException(HttpStatus.BAD_GATEWAY, "SOCIAL_PROFILE_FAILED", name + " 회원 프로필을 받지 못했습니다.");
     }
 
     static Identity parse(Provider provider, JsonNode profile) {
@@ -93,6 +134,10 @@ class SocialOAuthClient {
                 || !validCallback(provider, config.callback())) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SOCIAL_PROVIDER_NOT_CONFIGURED",
                     provider.name() + " 로그인 키와 콜백 주소를 확인해 주세요.");
+        }
+        if (provider == Provider.NAVER && config.id().equals(config.secret())) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SOCIAL_PROVIDER_NOT_CONFIGURED",
+                    "네이버 Client ID와 Client Secret에 같은 값이 설정되어 있습니다. 개발자센터의 Client Secret을 확인해 주세요.");
         }
         return config;
     }

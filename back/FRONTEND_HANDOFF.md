@@ -47,7 +47,15 @@
 
 - `GET /auth/social/{provider}/authorize?termsAgreed=true`를 `credentials: 'include'`로 호출한 뒤 `data.authorizationUrl`로 브라우저를 이동시켜 주세요. 성공 콜백은 백엔드가 처리하고 `/login?social=success`로 돌려보냅니다. 기존 세션 복구 흐름을 사용해 주세요.
 - 로컬 OAuth 콜백은 카카오 `http://localhost:8081/api/v1/auth/social/KAKAO/callback`, 네이버 `http://localhost:8081/api/v1/auth/social/NAVER/callback`입니다. 브라우저 로그인 시작에도 `localhost`를 일관되게 쓰고, 개발자센터의 콜백과 백엔드 `.env`의 URL을 문자 단위로 맞춰 주세요.
-- 8081의 현재 설정으로 실제 인가 화면을 열면 카카오 `KOE004`(카카오 로그인 활성화 필요), 네이버 `207`(TRIPBIT 서비스 설정 오류)가 반환됩니다. 앱 관리자가 카카오 로그인을 활성화하고 인가 URI를 해당 REST API 키에 등록해야 합니다. 네이버는 애플리케이션의 웹 서비스 URL·Callback URL과 개발 상태의 테스트 계정 권한을 확인해 주세요. 코드에서는 잘못된 로컬 설정을 `SOCIAL_PROVIDER_NOT_CONFIGURED`로 표시합니다.
+- 카카오의 `KOE004`는 카카오 로그인 활성화 설정을 확인하고, 네이버의 `207`은 개발자센터에 등록한 Callback URL을 확인해 주세요. 백엔드에서 확인할 수 있는 잘못된 로컬 설정은 `SOCIAL_PROVIDER_NOT_CONFIGURED`로 표시합니다.
+
+### 기존 계정에 네이버 연결
+
+- 계정 설정에서 `GET /auth/social/connections`를 로그인 상태로 호출하세요. `data.providers`에 `NAVER`가 있으면 연결 완료를 표시합니다.
+- 네이버 연결 버튼은 현재 로그인 세션으로 `POST /auth/social/NAVER/link/authorize`를 호출하고, 응답의 `data.authorizationUrl`로 같은 브라우저 탭을 이동시킵니다. 일반 로그인용 `GET /auth/social/NAVER/authorize`와 경로가 다릅니다.
+- 네이버 인증이 끝나면 백엔드가 `/account?social=link_confirm`으로 돌아오게 합니다. 계정 설정에서 기존 로그인 세션을 복원하고 연결 확인을 보여 주세요. 사용자가 확인하면 `POST /auth/social/link`를 같은 세션으로 호출합니다. `auth.request`의 `credentials: 'include'`가 있어야 5분짜리 HttpOnly 연결 쿠키가 전달됩니다. 본문은 필요 없습니다.
+- 최종 `200`의 `data.providers`로 화면을 갱신하고 `social` 쿼리를 제거해 주세요. `/account?social=link_error&code=...`는 인증 실패 또는 취소를 안내하면 됩니다. `SOCIAL_LINK_CONFLICT`는 다른 회원에 이미 연결된 네이버 계정이거나 이 회원의 네이버 연결이 이미 있다는 뜻이고, `INVALID_SOCIAL_LINK_PROOF`는 같은 세션에서 연결을 다시 시작해야 한다는 뜻입니다.
+- 네이버 연결 완료 후 일반 카카오 로그인과 일반 네이버 로그인 모두 같은 회원으로 로그인합니다. 연결 과정에서 계정 이메일은 변경하지 않습니다.
 
 ## AI 여행 플래너 예산·취향
 

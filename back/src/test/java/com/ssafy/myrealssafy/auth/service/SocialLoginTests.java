@@ -18,6 +18,16 @@ import static org.mockito.Mockito.*;
 
 class SocialLoginTests {
     @Test
+    void rejectsNaverIdCopiedIntoSecretBeforeSendingAnAuthorizationRequest() {
+        var client = new SocialOAuthClient("", "", "", "naver-example-id", "naver-example-id",
+                "http://localhost:8081/api/v1/auth/social/NAVER/callback");
+
+        var error = assertThrows(ApiException.class,
+                () -> client.authorize(SocialOAuthClient.Provider.NAVER, "state"));
+        assertEquals("SOCIAL_PROVIDER_NOT_CONFIGURED", error.code());
+    }
+
+    @Test
     void existingEmailIsNeverLinkedAutomatically() {
         var social = mock(SocialLoginMapper.class);
         var signup = mock(SignupMapper.class);
@@ -102,6 +112,64 @@ class SocialLoginTests {
         assertThrows(ApiException.class, () -> service.confirmWithdrawal(session, result.withdrawalProof()));
         verify(withdrawals).withdrawSocial(7, "KAKAO", "123");
         verifyNoMoreInteractions(withdrawals);
+    }
+
+    @Test
+    void naverLinkProofIsBoundToInitiatingSessionAndConsumedOnce() {
+        var client = mock(SocialOAuthClient.class);
+        var accounts = mock(SocialLoginAccounts.class);
+        var redis = mock(StringRedisTemplate.class);
+        var social = mock(SocialLoginMapper.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        var service = new SocialLoginService(client, accounts, redis, social, mock(MemberWithdrawalService.class), "test");
+        var session = new AccessSession(7, "session-a", "USER");
+        var provider = SocialOAuthClient.Provider.NAVER;
+        when(client.authorize(eq(provider), anyString())).thenAnswer(call ->
+                URI.create("https://example.com/authorize?state=" + call.getArgument(1)));
+        var start = service.authorizeNaverLink(session);
+        String state = UriComponentsBuilder.fromUri(start.authorizationUrl()).build().getQueryParams().getFirst("state");
+        String stateKey = "test:social:state:NAVER:" + state + ":" + start.browserKey();
+        when(values.getAndDelete(stateKey)).thenReturn("link:7:session-a", (String) null);
+        when(client.exchange(provider, "code", state)).thenReturn(new SocialOAuthClient.Identity("naver-subject", null, false));
+
+        var callback = service.callback("NAVER", state, start.browserKey(), "code", null);
+        assertNull(callback.refreshToken());
+        verifyNoInteractions(accounts);
+        String proofKey = "test:social:link:7:session-a:" + callback.linkProof();
+        verify(values).set(proofKey, "naver-subject", SocialLoginService.STATE_TTL);
+        when(values.getAndDelete(proofKey)).thenReturn("naver-subject", (String) null);
+        when(social.findProviders(7)).thenReturn(java.util.List.of("KAKAO", "NAVER"));
+
+        assertThrows(ApiException.class, () -> service.confirmLink(new AccessSession(7, "session-b", "USER"), callback.linkProof()));
+        assertEquals(java.util.List.of("KAKAO", "NAVER"), service.confirmLink(session, callback.linkProof()).providers());
+        assertThrows(ApiException.class, () -> service.confirmLink(session, callback.linkProof()));
+        verify(accounts).link(7, "NAVER", "naver-subject");
+        verifyNoMoreInteractions(accounts);
+    }
+
+    @Test
+    void connectedNaverAndKakaoSubjectsLogInToTheSameExistingMember() {
+        var social = mock(SocialLoginMapper.class);
+        var signup = mock(SignupMapper.class);
+        var tokens = mock(LoginTokenService.class);
+        when(social.lockActiveMemberForLink(7)).thenReturn(7L);
+        when(social.insertAccount(7, "NAVER", "naver-subject")).thenReturn(1);
+        when(social.lockMember(7)).thenReturn(new SocialLoginMapper.Member(7, "여행자", "USER", "ACTIVE"));
+        var accounts = new SocialLoginAccounts(social, signup, tokens);
+        when(social.findMemberId("NAVER", "taken")).thenReturn(8L);
+        when(social.findMemberId("NAVER", "naver-subject")).thenReturn((Long) null);
+        assertEquals("SOCIAL_LINK_CONFLICT", assertThrows(ApiException.class, () -> accounts.link(7, "NAVER", "taken")).code());
+        accounts.link(7, "NAVER", "naver-subject");
+        when(social.findMemberId("KAKAO", "kakao-subject")).thenReturn(7L);
+        when(social.findMemberId("NAVER", "naver-subject")).thenReturn(7L);
+        when(tokens.issue(7, "USER")).thenReturn(new LoginTokenService.Tokens("access", "refresh"));
+
+        assertEquals("refresh", accounts.login("KAKAO", new SocialOAuthClient.Identity("kakao-subject", null, false), false));
+        assertEquals("refresh", accounts.login("NAVER", new SocialOAuthClient.Identity("naver-subject", null, false), false));
+        verify(tokens, times(2)).issue(7, "USER");
+        verifyNoInteractions(signup);
     }
 
     @Test
