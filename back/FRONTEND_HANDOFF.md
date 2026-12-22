@@ -123,9 +123,26 @@
 - 버스 적용 오류는 `422 BUS_SELECTION_UNAVAILABLE`(재조회 필요), `400 BUS_DESTINATION_MISMATCH`(지역·시작일 불일치), `422 BUS_FARE_UNAVAILABLE`(예산이 있는데 요금 미제공)입니다. `ktx`와 `bus`를 함께 보내면 `400 INVALID_TRANSPORT_SELECTION`입니다.
 - 시내버스는 `TAGO_CITY_BUS_API_KEY`(비우면 열차 키)로 조회하며 공공데이터포털의 버스정류소정보와 버스노선정보 승인이 모두 필요합니다. TAGO 미제공 지역과 환승 경로는 결과에 나오지 않습니다.
 
+## 이미지 붙여넣기와 프로필 사진
+
+이미지를 넣는 방법은 세 가지이고, 모두 `201` 응답의 `data.url`을 저장하면 됩니다.
+
+| 사용자 동작 | 호출 |
+|---|---|
+| 내 컴퓨터에서 파일 선택·끌어놓기 | `POST /media/images` (FormData) |
+| 이미지 자체를 복사해 붙여넣기 (캡처, 웹의 "이미지 복사") | `paste` 이벤트의 `clipboardData.files`에서 파일을 꺼내 `POST /media/images` |
+| 이미지 주소를 붙여넣기 | `POST /media/images/from-url` (JSON) |
+
+- `from-url` 본문은 `{"url": "https://...", "visibility": "PUBLIC"}`입니다. `data:image/...;base64,` 주소도 받습니다. `visibility`를 생략하면 `PRIVATE`입니다.
+- 붙여넣기에 파일과 글자가 함께 들어 있으면 파일을 먼저 사용해 주세요.
+- 프로필과 커뮤니티는 `PUBLIC`으로 올려야 합니다. 비공개 이미지를 넣으면 `400 VALIDATION_FAILED`입니다. 공개 일기는 `PUBLIC`, 비공개 일기는 `PRIVATE`입니다.
+- 프로필은 받은 `data.url`을 `PATCH /members/me`의 `profileImageUrl`로 보내 주세요. 본인이 `PUBLIC`으로 올린 이미지나 외부 `http(s)` 주소만 저장됩니다. `null`을 보내면 사진을 지웁니다.
+- `data.url`은 `/api/v1/media/...`로 시작하는 상대 주소입니다. `<img>`에 넣을 때 백엔드 주소(로컬은 `http://localhost:8081`)를 앞에 붙여 주세요. 저장할 때는 받은 값을 그대로 보냅니다. `profileImageUrl` 입력칸이 `type="url"`이면 상대 주소가 브라우저 검증에 걸리므로 바꿔 주세요.
+- 오류 코드: `400 INVALID_IMAGE`(이미지가 아님), `400 INVALID_IMAGE_URL`(주소 형식 오류), `413 IMAGE_TOO_LARGE`(5MB 초과), `422 IMAGE_DOWNLOAD_FAILED`(사이트가 막았거나 응답 없음), `503 IMAGE_DOWNLOAD_BUSY`(잠시 후 재시도). `message`를 그대로 보여주면 됩니다.
+
 ## 로컬 사진 업로드와 Markdown 일기
 
-- 로그인 후 `POST /media/images`에 `multipart/form-data`의 `file`(JPEG, PNG, GIF, 최대 5MB)과 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`)를 보내 주세요. 기존 JSON 요청 헬퍼가 본문을 직렬화한다면 파일 업로드는 `FormData`를 직접 전달하고 `Content-Type`은 브라우저가 설정하게 두세요.
+- 로그인 후 `POST /media/images`에 `multipart/form-data`의 `file`(JPEG, PNG, GIF, WebP, 최대 5MB)과 `visibility`(`PRIVATE` 기본값 또는 `PUBLIC`)를 보내 주세요. 기존 JSON 요청 헬퍼가 본문을 직렬화한다면 파일 업로드는 `FormData`를 직접 전달하고 `Content-Type`은 브라우저가 설정하게 두세요.
 - `201` 응답의 `data.url`이 파일 주소입니다. 공개 커뮤니티 글·공개 일기는 `PUBLIC`을 선택하고 사진 주소를 Markdown 이미지(`![설명](주소)`)로 삽입하거나, 일기 사진 목록에 붙일 때는 기존 `POST /records/{recordId}/photos`의 `imageUrl`로 전달해 주세요. 기존 파일 주소가 `/api/v1`로 시작하므로 API 주소에 `/api/v1`을 중복해서 붙이지 마세요.
 - 비공개 일기는 `PRIVATE`을 사용해 주세요. 비공개 이미지는 Bearer 토큰을 붙여 `fetch`한 뒤 Blob URL로 표시하고, 화면을 닫을 때 `URL.revokeObjectURL`로 정리하세요. 일기의 공개 여부를 바꿔도 기존 파일 권한은 그대로 유지되므로, 공개 전환 시 공개로 업로드한 이미지로 교체해야 합니다.
 - 일기를 저장·수정할 때 `content`에 Markdown 원문, `contentFormat: "MARKDOWN"`을 보내 주세요. `PLAIN_TEXT`는 줄바꿈을 유지한 텍스트로 표시하고, `MARKDOWN`만 제목·리스트·인용·체크리스트·이미지를 렌더링해 주세요. 렌더러의 원시 HTML은 끄고 링크·이미지 주소는 검증해 주세요. 게시글 이미지 표시에는 기존 게시글 본문의 Markdown 이미지 문법을 사용할 수 있습니다.
