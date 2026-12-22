@@ -7,6 +7,7 @@ import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import com.ssafy.myrealssafy.global.api.ApiException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +50,22 @@ public class SocialLoginService {
         return begin(provider, "withdraw:" + session.memberId() + ":" + session.sessionId(), true);
     }
 
+    public Authorization authorizeNaverLink(AccessSession session) {
+        return begin(Provider.NAVER, "link:" + session.memberId() + ":" + session.sessionId(), false);
+    }
+
+    public Connections connections(AccessSession session) {
+        return new Connections(social.findProviders(session.memberId()));
+    }
+
+    public Connections confirmLink(AccessSession session, String proof) {
+        if (!validNonce(proof)) throw invalidLinkProof();
+        String subject = consume(linkKey(session.memberId(), session.sessionId(), proof));
+        if (subject == null) throw invalidLinkProof();
+        accounts.link(session.memberId(), Provider.NAVER.name(), subject);
+        return connections(session);
+    }
+
     private Authorization begin(Provider provider, String payload, boolean withdrawal) {
         String state = nonce();
         String browserKey = nonce();
@@ -63,6 +80,7 @@ public class SocialLoginService {
         // 브라우저와 제공자가 일치하는 state만 1회 소비한다.
         String payload = consume(redisKey(provider, state, browserKey));
         if (payload == null) throw invalidState();
+        if (payload.startsWith("link:")) return callbackLink(provider, state, payload, code, error);
         if (error != null || code == null || code.isBlank() || code.length() > 2048) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SOCIAL_AUTH_CANCELLED", "소셜 인증을 완료하지 못했습니다.");
         }
@@ -76,9 +94,25 @@ public class SocialLoginService {
             // 콜백에서는 삭제하지 않고 최초 요청 세션에 묶인 탈퇴 확인 증표만 발급한다.
             String proof = nonce();
             store(proofKey(memberId, binding[2], proof), provider.name() + ":" + identity.subject());
-            return new Callback(null, proof);
+            return new Callback(null, proof, null, null);
         }
-        return new Callback(accounts.login(provider.name(), identity, Boolean.parseBoolean(payload)), null);
+        return new Callback(accounts.login(provider.name(), identity, Boolean.parseBoolean(payload)), null, null, null);
+    }
+
+    private Callback callbackLink(Provider provider, String state, String payload, String code, String error) {
+        if (provider != Provider.NAVER) throw invalidState();
+        if (error != null || code == null || code.isBlank() || code.length() > 2048) {
+            return new Callback(null, null, null, "SOCIAL_AUTH_CANCELLED");
+        }
+        try {
+            var identity = client.exchange(provider, code, state);
+            String[] binding = payload.split(":", 3);
+            String proof = nonce();
+            store(linkKey(Long.parseLong(binding[1]), binding[2], proof), identity.subject());
+            return new Callback(null, null, proof, null);
+        } catch (ApiException ex) {
+            return new Callback(null, null, null, ex.code());
+        }
     }
 
     public void confirmWithdrawal(AccessSession session, String proof) {
@@ -107,6 +141,14 @@ public class SocialLoginService {
 
     private String proofKey(long memberId, String sessionId, String proof) {
         return prefix + ":social:withdraw:" + memberId + ":" + sessionId + ":" + proof;
+    }
+
+    private String linkKey(long memberId, String sessionId, String proof) {
+        return prefix + ":social:link:" + memberId + ":" + sessionId + ":" + proof;
+    }
+
+    private static ApiException invalidLinkProof() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SOCIAL_LINK_PROOF", "같은 로그인 세션에서 네이버 계정 연결을 다시 시작해 주세요.");
     }
 
     private static ApiException invalidProof() {
@@ -145,7 +187,9 @@ public class SocialLoginService {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "인증 서비스를 이용할 수 없습니다.");
     }
 
-    public record Callback(String refreshToken, String withdrawalProof) {}
+    public record Callback(String refreshToken, String withdrawalProof, String linkProof, String linkError) {}
+
+    public record Connections(List<String> providers) {}
 
     public record Authorization(URI authorizationUrl, String browserKey) {}
 }

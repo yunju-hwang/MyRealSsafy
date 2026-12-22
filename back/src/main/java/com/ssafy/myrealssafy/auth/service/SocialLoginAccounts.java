@@ -24,6 +24,27 @@ class SocialLoginAccounts {
     }
 
     @Transactional
+    public void link(long memberId, String provider, String subject) {
+        if (social.lockActiveMemberForLink(memberId) == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "이용할 수 없는 계정입니다.");
+        }
+        String existing = social.findSubject(memberId, provider);
+        if (subject.equals(existing)) return;
+        if (existing != null || social.findMemberId(provider, subject) != null) throw linkConflict();
+        try {
+            if (social.insertAccount(memberId, provider, subject) != 1) {
+                throw new IllegalStateException("소셜 계정을 연결하지 못했습니다.");
+            }
+        } catch (DuplicateKeyException ex) {
+            throw linkConflict();
+        }
+    }
+
+    private static ApiException linkConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "SOCIAL_LINK_CONFLICT", "이미 연결된 네이버 계정이 있습니다.");
+    }
+
+    @Transactional
     public String login(String provider, SocialOAuthClient.Identity identity, boolean termsAgreed) {
         Long memberId = social.findMemberId(provider, identity.subject());
         if (memberId == null) {

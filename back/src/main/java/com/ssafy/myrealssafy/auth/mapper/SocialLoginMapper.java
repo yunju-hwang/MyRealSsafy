@@ -1,6 +1,7 @@
 package com.ssafy.myrealssafy.auth.mapper;
 
 import java.util.Map;
+import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -11,6 +12,15 @@ import org.apache.ibatis.annotations.Select;
 public interface SocialLoginMapper {
     @Select("SELECT member_id FROM social_accounts WHERE provider = #{provider} AND provider_user_id = #{subject}")
     Long findMemberId(@Param("provider") String provider, @Param("subject") String subject);
+
+    @Select("SELECT provider_user_id FROM social_accounts WHERE member_id = #{memberId} AND provider = #{provider}")
+    String findSubject(@Param("memberId") long memberId, @Param("provider") String provider);
+
+    @Select("SELECT provider FROM social_accounts WHERE member_id = #{memberId} ORDER BY provider")
+    List<String> findProviders(long memberId);
+
+    @Select("SELECT member_id FROM members WHERE member_id = #{memberId} AND status = 'ACTIVE' AND deleted_at IS NULL FOR UPDATE")
+    Long lockActiveMemberForLink(long memberId);
 
     @Select("""
             SELECT EXISTS (
