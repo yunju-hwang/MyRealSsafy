@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
 
@@ -18,23 +18,13 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'update:imagesValue', 'update:title'])
 
-let uid = 1
-const makeBlock = (type = 'paragraph', text = '', extra = {}) => ({
-  id: 'blk-' + (uid++),
-  type, // 'paragraph' | 'heading' | 'quote' | 'callout' | 'bullet' | 'image' | 'divider'
-  text,
-  url: extra.url || '',
-  caption: extra.caption || '',
-})
-
-const blockMenuItems = [
-  { type: 'paragraph', label: '본문 텍스트', hint: '일반 문단 작성', icon: 'edit' },
-  { type: 'heading', label: '소제목', hint: '섹션 제목 강조', icon: 'list' },
-  { type: 'image', label: '사진 블록', hint: '이미지 URL과 캡션 첨부', icon: 'explorer' },
-  { type: 'callout', label: '여행 팁 박스', hint: '강조하고 싶은 추천 포인트', icon: 'sparkle' },
-  { type: 'quote', label: '인용구', hint: '기억에 남는 한 줄', icon: 'info' },
-  { type: 'bullet', label: '글머리 목록', hint: '체크포인트·코스 나열', icon: 'check' },
-  { type: 'divider', label: '구분선', hint: '이야기 흐름 나누기', icon: 'minimize' },
+const formatTools = [
+  { type: 'heading', label: '소제목', hint: '소제목 삽입 (##)' },
+  { type: 'image', label: '사진 삽입', hint: '사진 삽입 (내 컴퓨터에서 찾기 또는 이미지 주소)' },
+  { type: 'callout', label: '여행 팁', hint: '여행 팁 강조 박스 삽입' },
+  { type: 'quote', label: '인용구', hint: '인용구 삽입' },
+  { type: 'bullet', label: '글머리 목록', hint: '글머리 목록 삽입' },
+  { type: 'divider', label: '구분선', hint: '구분선 삽입' },
 ]
 
 function isWebUrl(value) {
@@ -54,75 +44,101 @@ function isSafeImageUrl(value) {
   return isWebUrl(raw)
 }
 
-function parseToBlocks(content, imagesText) {
+function parseInlineImages(content) {
+  const list = []
   const lines = String(content || '').split('\n')
-  const parsed = []
-  const inlineUrls = new Set()
-
-  for (const rawLine of lines) {
-    const line = rawLine.trimEnd()
-    if (!line.trim()) continue
-
-    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
-    if (imgMatch && isSafeImageUrl(imgMatch[2])) {
-      inlineUrls.add(imgMatch[2])
-      parsed.push(makeBlock('image', '', { caption: imgMatch[1], url: imgMatch[2] }))
-      continue
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].trimEnd().match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
+    if (match && isSafeImageUrl(match[2])) {
+      list.push({ caption: match[1] || '사진 설명', url: match[2], lineIndex: i })
     }
-    if (/^---+$/.test(line.trim())) {
-      parsed.push(makeBlock('divider'))
-      continue
-    }
-    if (line.startsWith('## ')) {
-      parsed.push(makeBlock('heading', line.slice(3)))
-      continue
-    }
-    if (line.startsWith('> 💡 ')) {
-      parsed.push(makeBlock('callout', line.slice(4)))
-      continue
-    }
-    if (line.startsWith('> ')) {
-      parsed.push(makeBlock('quote', line.slice(2)))
-      continue
-    }
-    if (line.startsWith('- ')) {
-      parsed.push(makeBlock('bullet', line.slice(2)))
-      continue
-    }
-    parsed.push(makeBlock('paragraph', line))
   }
-
-  // Append any extra URLs from imagesValue that aren't already inline
-  const extraUrls = String(imagesText || '')
-    .split('\n')
-    .map(u => u.trim())
-    .filter(u => isSafeImageUrl(u) && !inlineUrls.has(u))
-  for (const url of extraUrls) {
-    parsed.push(makeBlock('image', '', { url }))
-  }
-
-  return parsed.length ? parsed : [makeBlock('paragraph', '')]
+  return list
 }
 
-const blocks = ref(parseToBlocks(props.modelValue, props.imagesValue))
-const activeBlockId = ref(blocks.value[0]?.id || '')
-const slashMenuBlockId = ref('')
+const bodyText = ref(String(props.modelValue || ''))
+const extraImageUrls = ref(
+  String(props.imagesValue || '')
+    .split('\n')
+    .map(u => u.trim())
+    .filter(u => isWebUrl(u)),
+)
+const bodyTextareaRef = ref(null)
+const quickFileInput = ref(null)
 const uploading = ref(false)
 const uploadError = ref('')
-const quickFileInput = ref(null)
-const pendingUploadBlockId = ref('')
-const blocksPaneRef = ref(null)
-const bodyHeight = ref(280)
+const showImageUrlBar = ref(false)
+const imageUrlDraft = ref('')
+const imageCaptionDraft = ref('')
+const bodyHeight = ref(300)
 const isResizingBody = ref(false)
 let resizeStartY = 0
-let resizeOriginHeight = 280
-const blockInputs = new Map()
+let resizeOriginHeight = 300
 let internalSync = false
+
+const previewImages = computed(() => {
+  const inline = parseInlineImages(bodyText.value)
+  const seen = new Set(inline.map(item => item.url))
+  const combined = [...inline]
+  for (const url of extraImageUrls.value) {
+    if (isSafeImageUrl(url) && !seen.has(url)) {
+      seen.add(url)
+      combined.push({ caption: '첨부 사진', url, lineIndex: -1 })
+    }
+  }
+  return combined
+})
+
+function collectWebImages(content, extras) {
+  const urls = []
+  const seen = new Set()
+  for (const item of parseInlineImages(content)) {
+    if (isWebUrl(item.url) && !seen.has(item.url) && urls.length < 10) {
+      seen.add(item.url)
+      urls.push(item.url)
+    }
+  }
+  for (const url of extras) {
+    if (isWebUrl(url) && !seen.has(url) && urls.length < 10) {
+      seen.add(url)
+      urls.push(url)
+    }
+  }
+  return urls.join('\n')
+}
+
+function syncUp() {
+  internalSync = true
+  emit('update:modelValue', bodyText.value)
+  emit('update:imagesValue', collectWebImages(bodyText.value, extraImageUrls.value))
+  nextTick(() => {
+    internalSync = false
+  })
+}
+
+watch(bodyText, syncUp)
+
+watch(() => props.modelValue, nextVal => {
+  if (internalSync) return
+  const normalized = String(nextVal || '')
+  if (normalized !== bodyText.value) {
+    bodyText.value = normalized
+  }
+})
+
+watch(() => props.imagesValue, nextVal => {
+  if (internalSync) return
+  const inlineSet = new Set(parseInlineImages(bodyText.value).map(item => item.url))
+  extraImageUrls.value = String(nextVal || '')
+    .split('\n')
+    .map(u => u.trim())
+    .filter(u => isWebUrl(u) && !inlineSet.has(u))
+})
 
 function onResizePointerMove(event) {
   if (!isResizingBody.value) return
   const next = resizeOriginHeight + (event.clientY - resizeStartY)
-  bodyHeight.value = Math.round(Math.max(150, Math.min(920, next)))
+  bodyHeight.value = Math.round(Math.max(160, Math.min(920, next)))
 }
 
 function stopBodyResize() {
@@ -138,62 +154,127 @@ function startBodyResize(event) {
   event.preventDefault()
   isResizingBody.value = true
   resizeStartY = event.clientY
-  resizeOriginHeight = blocksPaneRef.value?.getBoundingClientRect().height || bodyHeight.value
+  resizeOriginHeight = bodyTextareaRef.value?.getBoundingClientRect().height || bodyHeight.value
   window.addEventListener('pointermove', onResizePointerMove)
   window.addEventListener('pointerup', stopBodyResize)
   window.addEventListener('pointercancel', stopBodyResize)
 }
 
 function resetBodyHeight() {
-  bodyHeight.value = 280
+  bodyHeight.value = 300
 }
 
-function setInputRef(id, el) {
-  if (el) blockInputs.set(id, el)
-  else blockInputs.delete(id)
-}
-
-function serializeBlocks(list) {
-  const contentLines = []
-  const imageUrls = []
-  const seen = new Set()
-
-  for (const blk of list) {
-    if (blk.type === 'divider') {
-      contentLines.push('---')
-    } else if (blk.type === 'heading') {
-      if (blk.text.trim()) contentLines.push(`## ${blk.text.trim()}`)
-    } else if (blk.type === 'callout') {
-      if (blk.text.trim()) contentLines.push(`> 💡 ${blk.text.trim()}`)
-    } else if (blk.type === 'quote') {
-      if (blk.text.trim()) contentLines.push(`> ${blk.text.trim()}`)
-    } else if (blk.type === 'bullet') {
-      if (blk.text.trim()) contentLines.push(`- ${blk.text.trim()}`)
-    } else if (blk.type === 'image') {
-      const url = String(blk.url || '').trim()
-      if (url && isSafeImageUrl(url)) {
-        const cap = String(blk.caption || '').replace(/[\[\]]/g, '').trim() || '사진 설명'
-        contentLines.push(`![${cap}](${url})`)
-        if (isWebUrl(url) && !seen.has(url) && imageUrls.length < 10) {
-          seen.add(url)
-          imageUrls.push(url)
-        }
-      }
-    } else {
-      if (blk.text.trim()) contentLines.push(blk.text)
+function insertAtCursor(snippet, moveOffset = null) {
+  const el = bodyTextareaRef.value
+  const current = bodyText.value
+  const start = el ? el.selectionStart : current.length
+  const end = el ? el.selectionEnd : current.length
+  const before = current.slice(0, start)
+  const after = current.slice(end)
+  bodyText.value = before + snippet + after
+  const cursorPos = start + (moveOffset == null ? snippet.length : moveOffset)
+  nextTick(() => {
+    if (bodyTextareaRef.value) {
+      bodyTextareaRef.value.focus()
+      bodyTextareaRef.value.setSelectionRange(cursorPos, cursorPos)
     }
-  }
-
-  return {
-    content: contentLines.join('\n\n'),
-    images: imageUrls.join('\n'),
-  }
+  })
 }
 
-function triggerFileUpload(targetBlockId = '') {
+function insertLineSyntax(prefix) {
+  const el = bodyTextareaRef.value
+  const current = bodyText.value
+  const start = el ? el.selectionStart : current.length
+  const end = el ? el.selectionEnd : current.length
+  const before = current.slice(0, start)
+  const selected = current.slice(start, end)
+  const after = current.slice(end)
+
+  if (selected) {
+    const formatted = selected
+      .split('\n')
+      .map(line => (line.trim() ? `${prefix}${line}` : line))
+      .join('\n')
+    const needsLeadingNewline = before.length > 0 && !before.endsWith('\n')
+    const chunk = (needsLeadingNewline ? '\n' : '') + formatted
+    bodyText.value = before + chunk + after
+    const pos = before.length + chunk.length
+    nextTick(() => {
+      if (bodyTextareaRef.value) {
+        bodyTextareaRef.value.focus()
+        bodyTextareaRef.value.setSelectionRange(pos, pos)
+      }
+    })
+    return
+  }
+
+  const lineStart = before.lastIndexOf('\n') + 1
+  const currentLineBeforeCursor = before.slice(lineStart)
+  const needsNewline = currentLineBeforeCursor.trim().length > 0
+  const snippet = (needsNewline ? '\n' : '') + prefix
+  insertAtCursor(snippet)
+}
+
+function applyTool(type) {
   if (props.disabled || uploading.value) return
   uploadError.value = ''
-  pendingUploadBlockId.value = targetBlockId
+  if (type === 'image') {
+    showImageUrlBar.value = !showImageUrlBar.value
+    return
+  }
+  if (type === 'heading') return insertLineSyntax('## ')
+  if (type === 'callout') return insertLineSyntax('> 💡 ')
+  if (type === 'quote') return insertLineSyntax('> ')
+  if (type === 'bullet') return insertLineSyntax('- ')
+  if (type === 'divider') {
+    const current = bodyText.value
+    const el = bodyTextareaRef.value
+    const start = el ? el.selectionStart : current.length
+    const before = current.slice(0, start)
+    const leading = !before.trim() ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+    insertAtCursor(`${leading}---\n\n`)
+  }
+}
+
+function insertMarkdownImage(url, caption) {
+  const safeCaption = String(caption || '').replace(/[\[\]]/g, '').trim() || '사진 설명'
+  const current = bodyText.value
+  const el = bodyTextareaRef.value
+  const start = el ? el.selectionStart : current.length
+  const before = current.slice(0, start)
+  const leading = !before ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  insertAtCursor(`${leading}![${safeCaption}](${url})\n`)
+}
+
+function submitImageUrl() {
+  const url = imageUrlDraft.value.trim()
+  if (!isSafeImageUrl(url)) {
+    uploadError.value = '안전한 HTTP 또는 HTTPS 이미지 주소를 입력해 주세요.'
+    return
+  }
+  uploadError.value = ''
+  insertMarkdownImage(url, imageCaptionDraft.value)
+  imageUrlDraft.value = ''
+  imageCaptionDraft.value = ''
+  showImageUrlBar.value = false
+}
+
+function removePreviewImage(img) {
+  if (props.disabled) return
+  if (img.lineIndex >= 0) {
+    const lines = bodyText.value.split('\n')
+    if (lines[img.lineIndex]?.includes(`(${img.url})`)) {
+      lines.splice(img.lineIndex, 1)
+      bodyText.value = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    }
+  }
+  extraImageUrls.value = extraImageUrls.value.filter(u => u !== img.url)
+  syncUp()
+}
+
+function triggerFileUpload() {
+  if (props.disabled || uploading.value) return
+  uploadError.value = ''
   quickFileInput.value?.click()
 }
 
@@ -205,13 +286,41 @@ function validateImageFile(file) {
   return ''
 }
 
-async function handleImageFileSelected(event) {
-  const input = event.target
-  const file = input?.files?.[0]
-  if (input) input.value = ''
-  if (!file) return
+async function normalizePastedImage(file) {
+  if (!file) return null
+  const extFromType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif' }
+  if (ALLOWED_IMAGE_TYPES.has(file.type)) {
+    if (file.name) return file
+    const ext = extFromType[file.type] || 'png'
+    return new File([file], `pasted-image.${ext}`, { type: file.type })
+  }
+  if (file.type?.startsWith('image/') && typeof createImageBitmap === 'function' && typeof document !== 'undefined') {
+    try {
+      const bitmap = await createImageBitmap(file)
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0)
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+        bitmap.close?.()
+        if (blob) {
+          const baseName = String(file.name || 'pasted-image').replace(/\.[^.]+$/, '') || 'pasted-image'
+          return new File([blob], `${baseName}.png`, { type: 'image/png' })
+        }
+      }
+    } catch {
+      // Fall back to regular validation message
+    }
+  }
+  return file
+}
 
-  const validationError = validateImageFile(file)
+async function uploadImageFile(file) {
+  if (props.disabled || uploading.value || !file) return
+  const normalized = await normalizePastedImage(file)
+  const validationError = validateImageFile(normalized)
   if (validationError) {
     uploadError.value = validationError
     return
@@ -221,215 +330,169 @@ async function handleImageFileSelected(event) {
   uploadError.value = ''
   try {
     const formData = new FormData()
-    formData.append('file', file)
+    formData.append('file', normalized)
     formData.append('visibility', 'PUBLIC')
     const data = await auth.request('/media/images', { method: 'POST', body: formData })
     const uploadedUrl = String(data?.url || '').trim()
     if (!isSafeImageUrl(uploadedUrl)) {
       throw new Error('올바르지 않은 이미지 주소가 반환되었습니다.')
     }
-
-    const defaultCaption = String(file.name || '').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '').trim() || '사진 설명'
-    const target = pendingUploadBlockId.value
-      ? blocks.value.find(b => b.id === pendingUploadBlockId.value)
-      : null
-
-    if (target) {
-      target.type = 'image'
-      target.url = uploadedUrl
-      if (!target.caption.trim()) target.caption = defaultCaption
-      focusBlock(target.id)
-    } else {
-      const idx = blocks.value.findIndex(b => b.id === activeBlockId.value)
-      const targetIdx = idx >= 0 ? idx : blocks.value.length - 1
-      const current = blocks.value[targetIdx]
-      if (current && current.type === 'paragraph' && !current.text.trim()) {
-        current.type = 'image'
-        current.url = uploadedUrl
-        current.caption = defaultCaption
-        focusBlock(current.id)
-      } else {
-        insertBlockAfter(targetIdx, 'image', { url: uploadedUrl, caption: defaultCaption })
-      }
-    }
+    const defaultCaption = String(normalized.name || '').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '').trim() || '사진 설명'
+    insertMarkdownImage(uploadedUrl, defaultCaption)
+    showImageUrlBar.value = false
   } catch (cause) {
     uploadError.value = cause.message || '사진 업로드에 실패했어요.'
   } finally {
     uploading.value = false
-    pendingUploadBlockId.value = ''
   }
 }
 
-function emitSerialized() {
-  internalSync = true
-  const { content, images } = serializeBlocks(blocks.value)
-  emit('update:modelValue', content)
-  emit('update:imagesValue', images)
-  nextTick(() => { internalSync = false })
+async function handleImageFileSelected(event) {
+  const input = event.target
+  const file = input?.files?.[0]
+  if (input) input.value = ''
+  if (!file) return
+  await uploadImageFile(file)
 }
 
-watch(blocks, emitSerialized, { deep: true })
-
-watch(() => props.modelValue, nextVal => {
-  if (internalSync) return
-  const current = serializeBlocks(blocks.value).content
-  if (nextVal !== current) {
-    blocks.value = parseToBlocks(nextVal, props.imagesValue)
-    activeBlockId.value = blocks.value[0]?.id || ''
-  }
-})
-
-function autoResize(event) {
-  const el = event?.target
-  if (!el || el.tagName !== 'TEXTAREA') return
-  el.style.height = 'auto'
-  el.style.height = Math.max(28, el.scrollHeight) + 'px'
-}
-
-function focusBlock(id) {
-  activeBlockId.value = id
-  nextTick(() => {
-    const el = blockInputs.get(id)
-    if (el) {
-      el.focus()
-      if (el.tagName === 'TEXTAREA') {
-        el.style.height = 'auto'
-        el.style.height = Math.max(28, el.scrollHeight) + 'px'
-      }
+function extractClipboardImageFile(clipboardData) {
+  const items = Array.from(clipboardData?.items || [])
+  for (const item of items) {
+    if (item.kind === 'file' && item.type?.startsWith('image/')) {
+      const f = item.getAsFile?.()
+      if (f) return f
     }
-  })
-}
-
-function insertBlockAfter(index, type = 'paragraph', extra = {}) {
-  const created = makeBlock(type, '', extra)
-  blocks.value.splice(index + 1, 0, created)
-  slashMenuBlockId.value = ''
-  focusBlock(created.id)
-}
-
-function appendBlock(type = 'paragraph') {
-  const idx = blocks.value.findIndex(b => b.id === activeBlockId.value)
-  const targetIdx = idx >= 0 ? idx : blocks.value.length - 1
-  const current = blocks.value[targetIdx]
-  if (current && current.type === 'paragraph' && !current.text.trim() && type !== 'paragraph') {
-    current.type = type
-    slashMenuBlockId.value = ''
-    focusBlock(current.id)
-    return
   }
-  insertBlockAfter(targetIdx, type)
+  const files = Array.from(clipboardData?.files || [])
+  return files.find(f => f.type?.startsWith('image/') || ALLOWED_IMAGE_EXT.test(f.name || '')) || null
 }
 
-function convertBlock(blk, nextType) {
-  if (blk.text.trim() === '/') blk.text = ''
-  blk.type = nextType
-  slashMenuBlockId.value = ''
-  focusBlock(blk.id)
-}
+function onBodyPaste(event) {
+  if (props.disabled) return
+  const clipboard = event.clipboardData
+  if (!clipboard) return
 
-function removeBlock(index) {
-  if (blocks.value.length <= 1) {
-    blocks.value[0] = makeBlock('paragraph', '')
-    focusBlock(blocks.value[0].id)
-    return
-  }
-  const prev = blocks.value[Math.max(0, index - 1)]
-  blocks.value.splice(index, 1)
-  slashMenuBlockId.value = ''
-  if (prev) focusBlock(prev.id)
-}
-
-function moveBlock(index, delta) {
-  const target = index + delta
-  if (target < 0 || target >= blocks.value.length) return
-  const [item] = blocks.value.splice(index, 1)
-  blocks.value.splice(target, 0, item)
-}
-
-function onBlockInput(blk, event) {
-  autoResize(event)
-  if (blk.text === '/') {
-    slashMenuBlockId.value = blk.id
-  } else if (slashMenuBlockId.value === blk.id && !blk.text.startsWith('/')) {
-    slashMenuBlockId.value = ''
-  }
-}
-
-function onBlockKeydown(blk, index, event) {
-  if (event.key === 'Escape' && slashMenuBlockId.value) {
-    slashMenuBlockId.value = ''
-    return
-  }
-  if (event.key === 'Enter' && !event.shiftKey) {
-    if (blk.type === 'heading' || blk.type === 'bullet' || blk.type === 'quote' || blk.type === 'callout') {
-      event.preventDefault()
-      const nextType = blk.type === 'bullet' && blk.text.trim() ? 'bullet' : 'paragraph'
-      insertBlockAfter(index, nextType)
-      return
-    }
-    if (blk.type === 'paragraph') {
-      event.preventDefault()
-      insertBlockAfter(index, 'paragraph')
-    }
-  } else if (event.key === 'Backspace' && !blk.text && blocks.value.length > 1) {
+  const pastedFile = extractClipboardImageFile(clipboard)
+  if (pastedFile) {
     event.preventDefault()
-    removeBlock(index)
+    uploadImageFile(pastedFile)
+    return
   }
-}
 
-function onBlockPaste(blk, index, event) {
-  const pasted = event.clipboardData?.getData('text')?.trim() || ''
-  if (isWebUrl(pasted) && /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(pasted)) {
+  const pastedText = clipboard.getData?.('text/plain')?.trim() || clipboard.getData?.('text')?.trim() || ''
+  if (isWebUrl(pastedText) && /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(pastedText)) {
     event.preventDefault()
-    if (!blk.text.trim() && blk.type === 'paragraph') {
-      blk.type = 'image'
-      blk.url = pasted
-    } else {
-      insertBlockAfter(index, 'image', { url: pasted })
+    insertMarkdownImage(pastedText, '사진 설명')
+    return
+  }
+
+  if (!pastedText) {
+    const html = clipboard.getData?.('text/html') || ''
+    const imgMatch = html.match(/<img[^>]+src=["'](https?:\/\/[^"'\s]+)["']/i)
+    if (imgMatch && isSafeImageUrl(imgMatch[1])) {
+      event.preventDefault()
+      insertMarkdownImage(imgMatch[1], '사진 설명')
     }
   }
 }
 
-function onDocClick(event) {
-  if (slashMenuBlockId.value && !event.target.closest?.('.nb-slash-wrap')) {
-    slashMenuBlockId.value = ''
+function onBodyDrop(event) {
+  if (props.disabled) return
+  const files = Array.from(event.dataTransfer?.files || [])
+  const imageFile = files.find(f => f.type?.startsWith('image/') || ALLOWED_IMAGE_EXT.test(f.name || ''))
+  if (imageFile) {
+    event.preventDefault()
+    uploadImageFile(imageFile)
   }
 }
 
-onMounted(() => document.addEventListener('click', onDocClick))
 onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocClick)
   stopBodyResize()
 })
 </script>
 
 <template>
   <div class="nb-editor">
-    <!-- Notion-like Quick Block Toolbar -->
-    <div class="nb-toolbar" role="toolbar" aria-label="블록 추가 도구">
+    <!-- Intuitive Icon-Only Toolbar -->
+    <div class="nb-toolbar" role="toolbar" aria-label="본문 서식 및 미디어 도구">
       <span class="os-kicker nb-toolbar__label">BLOCKS</span>
-      <button
-        type="button"
-        class="os-btn os-btn--lime os-btn--sm nb-tool-btn"
-        :disabled="disabled || uploading"
-        title="JPEG·PNG·GIF 최대 5MB 사진 업로드"
-        @click="triggerFileUpload()"
-      >
-        <OsIcon name="plus" :size="12" />
-        <span>{{ uploading ? '업로드 중…' : '사진 파일 업로드' }}</span>
-      </button>
-      <button
-        v-for="item in blockMenuItems"
-        :key="item.type"
-        type="button"
-        class="os-btn os-btn--sm nb-tool-btn"
-        :disabled="disabled || uploading"
-        :title="item.hint"
-        @click="appendBlock(item.type)"
-      >
-        <OsIcon :name="item.icon" :size="12" />
-        <span>{{ item.label }}</span>
-      </button>
+
+      <div class="nb-toolbar__actions">
+        <!-- Photo File Upload Icon Button -->
+        <button
+          type="button"
+          class="os-btn os-btn--lime os-btn--sm nb-icon-btn"
+          :disabled="disabled || uploading"
+          title="내 컴퓨터에서 사진 찾아 업로드 (JPEG·PNG·GIF, 최대 5MB)"
+          aria-label="사진 파일 업로드"
+          @click="triggerFileUpload"
+        >
+          <svg v-if="uploading" class="nb-svg nb-svg--spin" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M15 9a6 6 0 1 1-1.76-4.24" />
+          </svg>
+          <svg v-else class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.2" y="3.2" width="11.2" height="10.2" rx="1.8" />
+            <circle cx="5.7" cy="6.6" r="1.1" fill="currentColor" stroke="none" />
+            <path d="m2.8 11.4 2.8-2.6 2.3 2.1 1.7-1.5 2.4 2.4" />
+            <path d="M14.5 16v-4.8M12.6 13.1l1.9-1.9 1.9 1.9" />
+          </svg>
+        </button>
+
+        <span class="nb-toolbar__sep" aria-hidden="true" />
+
+        <!-- Formatting & Media Icon Buttons -->
+        <button
+          v-for="tool in formatTools"
+          :key="tool.type"
+          type="button"
+          class="os-btn os-btn--sm nb-icon-btn"
+          :class="{ 'is-active': tool.type === 'image' && showImageUrlBar }"
+          :disabled="disabled || uploading"
+          :title="tool.hint"
+          :aria-label="tool.label"
+          @click="applyTool(tool.type)"
+        >
+          <!-- Heading (H2) -->
+          <svg v-if="tool.type === 'heading'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4v10M9.5 4v10M3 9h6.5" />
+            <path d="M12.2 10.6c0-1 .8-1.6 1.7-1.6 1 0 1.6.6 1.6 1.4 0 .7-.4 1.2-1.2 1.8L12 14h3.6" stroke-width="1.5" />
+          </svg>
+
+          <!-- Image Insert (File or URL) -->
+          <svg v-else-if="tool.type === 'image'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.2" y="3.2" width="13.6" height="11.6" rx="1.8" />
+            <circle cx="6.2" cy="7" r="1.2" fill="currentColor" stroke="none" />
+            <path d="m3 12.8 3.6-3.4 2.7 2.5 2.1-1.9 3.6 3.2" />
+          </svg>
+
+          <!-- Travel Tip / Callout (Lightbulb) -->
+          <svg v-else-if="tool.type === 'callout'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 2.2a4.6 4.6 0 0 0-2.6 8.4c.5.4.8 1 .8 1.6v.4h3.6v-.4c0-.6.3-1.2.8-1.6A4.6 4.6 0 0 0 9 2.2Z" />
+            <path d="M7.2 14.6h3.6M7.9 16.4h2.2" />
+          </svg>
+
+          <!-- Quote -->
+          <svg v-else-if="tool.type === 'quote'" class="nb-svg" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+            <path d="M3.2 9.4c0-2.6 1.6-4.5 4-5.2l.5 1.3c-1.5.5-2.3 1.5-2.5 2.9H7c.6 0 1 .4 1 1v3.4c0 .6-.4 1-1 1H4.2c-.6 0-1-.4-1-1V9.4Zm6.8 0c0-2.6 1.6-4.5 4-5.2l.5 1.3c-1.5.5-2.3 1.5-2.5 2.9h1.8c.6 0 1 .4 1 1v3.4c0 .6-.4 1-1 1H11c-.6 0-1-.4-1-1V9.4Z" />
+          </svg>
+
+          <!-- Bullet List -->
+          <svg v-else-if="tool.type === 'bullet'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <circle cx="3.4" cy="4.8" r="1.1" fill="currentColor" stroke="none" />
+            <circle cx="3.4" cy="9" r="1.1" fill="currentColor" stroke="none" />
+            <circle cx="3.4" cy="13.2" r="1.1" fill="currentColor" stroke="none" />
+            <path d="M6.8 4.8h8.2M6.8 9h8.2M6.8 13.2h8.2" />
+          </svg>
+
+          <!-- Divider -->
+          <svg v-else class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M4.5 5h9" stroke-opacity="0.35" stroke-width="1.4" />
+            <path d="M2.2 9h13.6" stroke-width="2" />
+            <path d="M4.5 13h9" stroke-opacity="0.35" stroke-width="1.4" />
+          </svg>
+        </button>
+      </div>
+
       <input
         ref="quickFileInput"
         type="file"
@@ -440,14 +503,55 @@ onBeforeUnmount(() => {
       >
     </div>
 
+    <!-- Image Insert Bar (Browse Computer File or Paste Image URL) -->
+    <div v-if="showImageUrlBar" class="nb-url-bar">
+      <button
+        type="button"
+        class="os-btn os-btn--lime os-btn--sm nb-browse-btn"
+        :disabled="disabled || uploading"
+        @click="triggerFileUpload"
+      >
+        <OsIcon name="folder" :size="13" />
+        <span>{{ uploading ? '업로드 중…' : '내 컴퓨터에서 찾기' }}</span>
+      </button>
+      <input
+        v-model="imageUrlDraft"
+        type="text"
+        maxlength="500"
+        class="os-input nb-url-input"
+        :disabled="disabled || uploading"
+        placeholder="또는 이미지 주소 입력 (https://...)"
+        @keydown.enter.prevent="submitImageUrl"
+      >
+      <input
+        v-model="imageCaptionDraft"
+        type="text"
+        maxlength="120"
+        class="os-input nb-caption-input"
+        :disabled="disabled || uploading"
+        placeholder="사진 설명 (선택)"
+        @keydown.enter.prevent="submitImageUrl"
+      >
+      <button type="button" class="os-btn os-btn--primary os-btn--sm" :disabled="disabled || uploading" @click="submitImageUrl">
+        삽입
+      </button>
+      <button type="button" class="os-btn os-btn--ghost os-btn--sm" @click="showImageUrlBar = false">
+        닫기
+      </button>
+    </div>
+
+    <p v-if="uploading" class="os-alert os-alert--info" role="status">
+      <OsIcon name="sparkle" :size="14" />
+      <span>사진을 업로드해 본문에 삽입하는 중이에요…</span>
+    </p>
+
     <p v-if="uploadError" class="os-alert" role="alert">
       <OsIcon name="info" :size="14" />
       <span>{{ uploadError }}</span>
     </p>
 
-    <!-- Clean Notion Page Canvas -->
+    <!-- Free-Writing Clean Document Canvas -->
     <div class="nb-page os-well">
-      <!-- Borderless Big Document Title -->
       <input
         :value="title"
         class="nb-title-input"
@@ -460,198 +564,37 @@ onBeforeUnmount(() => {
         @input="emit('update:title', $event.target.value)"
       >
 
-      <p class="nb-page-hint">
-        Enter로 새 블록을 만들고, 빈 줄에 <code>/</code>를 입력하거나 위 버튼으로 소제목·사진·팁 박스를 자유롭게 배치해 보세요.
-      </p>
+      <div class="nb-title-rule" aria-hidden="true" />
 
-      <!-- Interactive Blocks List (Vertically Resizable) -->
-      <div
-        ref="blocksPaneRef"
-        class="nb-blocks"
+      <textarea
+        ref="bodyTextareaRef"
+        v-model="bodyText"
+        class="nb-body-textarea"
         :style="{ height: bodyHeight + 'px' }"
-      >
-        <div
-          v-for="(blk, index) in blocks"
-          :key="blk.id"
-          class="nb-block"
-          :class="[`nb-block--${blk.type}`, { 'is-active': activeBlockId === blk.id }]"
-          @focusin="activeBlockId = blk.id"
-        >
-          <!-- Left Gutter: + / Move / Delete Controls -->
-          <div class="nb-gutter">
-            <button
-              type="button"
-              class="nb-gutter-btn"
-              title="아래에 블록 추가"
-              aria-label="아래에 블록 추가"
-              :disabled="disabled"
-              @click="slashMenuBlockId = slashMenuBlockId === blk.id ? '' : blk.id"
-            >
-              +
-            </button>
-            <div class="nb-gutter-mini">
-              <button type="button" class="nb-mini-btn" title="위로 이동" aria-label="블록 위로" :disabled="disabled || index === 0" @click="moveBlock(index, -1)">↑</button>
-              <button type="button" class="nb-mini-btn" title="아래로 이동" aria-label="블록 아래로" :disabled="disabled || index === blocks.length - 1" @click="moveBlock(index, 1)">↓</button>
-              <button type="button" class="nb-mini-btn is-del" title="블록 삭제" aria-label="블록 삭제" :disabled="disabled" @click="removeBlock(index)">×</button>
-            </div>
-          </div>
+        :readonly="disabled"
+        aria-label="게시글 본문"
+        placeholder="여행 이야기를 자유롭게 작성해 보세요... (이미지 복사·붙여넣기 지원)"
+        @paste="onBodyPaste"
+        @dragover.prevent
+        @drop="onBodyDrop"
+      />
 
-          <!-- Block Content Area -->
-          <div class="nb-block-body nb-slash-wrap">
-            <!-- Heading Block -->
-            <input
-              v-if="blk.type === 'heading'"
-              :ref="el => setInputRef(blk.id, el)"
-              v-model="blk.text"
-              type="text"
-              class="nb-input nb-input--heading"
-              :readonly="disabled"
-              placeholder="소제목을 입력하세요..."
-              @keydown="onBlockKeydown(blk, index, $event)"
-            >
-
-            <!-- Callout Tip Block -->
-            <div v-else-if="blk.type === 'callout'" class="nb-callout-box">
-              <span class="nb-callout-icon" aria-hidden="true">💡</span>
-              <textarea
-                :ref="el => setInputRef(blk.id, el)"
-                v-model="blk.text"
-                rows="1"
-                class="nb-input nb-input--callout"
-                :readonly="disabled"
-                placeholder="여행 꿀팁이나 추천 포인트를 적어보세요..."
-                @input="onBlockInput(blk, $event)"
-                @keydown="onBlockKeydown(blk, index, $event)"
-              />
-            </div>
-
-            <!-- Quote Block -->
-            <div v-else-if="blk.type === 'quote'" class="nb-quote-box">
-              <textarea
-                :ref="el => setInputRef(blk.id, el)"
-                v-model="blk.text"
-                rows="1"
-                class="nb-input nb-input--quote"
-                :readonly="disabled"
-                placeholder="인용구나 인상 깊은 문장을 남겨보세요..."
-                @input="onBlockInput(blk, $event)"
-                @keydown="onBlockKeydown(blk, index, $event)"
-              />
-            </div>
-
-            <!-- Bullet List Block -->
-            <div v-else-if="blk.type === 'bullet'" class="nb-bullet-box">
-              <span class="nb-bullet-dot" aria-hidden="true">•</span>
-              <textarea
-                :ref="el => setInputRef(blk.id, el)"
-                v-model="blk.text"
-                rows="1"
-                class="nb-input nb-input--bullet"
-                :readonly="disabled"
-                placeholder="목록 항목 입력..."
-                @input="onBlockInput(blk, $event)"
-                @keydown="onBlockKeydown(blk, index, $event)"
-              />
-            </div>
-
-            <!-- Divider Block -->
-            <div v-else-if="blk.type === 'divider'" class="nb-divider-box">
-              <hr class="nb-divider-line">
-            </div>
-
-            <!-- Image Block -->
-            <div v-else-if="blk.type === 'image'" class="nb-image-box">
-              <div class="nb-image-upload-row">
-                <button
-                  type="button"
-                  class="os-btn os-btn--sm os-btn--lime"
-                  :disabled="disabled || uploading"
-                  @click="triggerFileUpload(blk.id)"
-                >
-                  <OsIcon name="plus" :size="12" />
-                  <span>{{ uploading && pendingUploadBlockId === blk.id ? '사진 업로드 중…' : '파일 선택 업로드' }}</span>
-                </button>
-                <span class="os-meta nb-image-limit">JPEG · PNG · GIF · 최대 5MB</span>
-              </div>
-              <div class="nb-image-inputs">
-                <input
-                  :ref="el => setInputRef(blk.id, el)"
-                  v-model="blk.url"
-                  type="text"
-                  maxlength="500"
-                  class="os-input nb-image-url"
-                  :readonly="disabled || uploading"
-                  placeholder="사진 업로드 또는 이미지 주소 입력 (https://...)"
-                >
-                <input
-                  v-model="blk.caption"
-                  type="text"
-                  maxlength="120"
-                  class="os-input nb-image-caption"
-                  :readonly="disabled || uploading"
-                  placeholder="사진 설명 (예: 해운대 노을)"
-                >
-              </div>
-              <figure v-if="isSafeImageUrl(blk.url)" class="nb-image-preview">
-                <img :src="blk.url.trim()" :alt="blk.caption || '사진 설명'" loading="lazy">
-                <figcaption v-if="blk.caption">{{ blk.caption }}</figcaption>
-              </figure>
-              <div v-else class="nb-image-empty">
-                <OsIcon name="explorer" :size="24" />
-                <span>사진 파일을 선택해 업로드하거나 안전한 이미지 주소를 입력하면 바로 미리보기 됩니다.</span>
-              </div>
-            </div>
-
-            <!-- Paragraph Block (default) -->
-            <textarea
-              v-else
-              :ref="el => setInputRef(blk.id, el)"
-              v-model="blk.text"
-              rows="1"
-              class="nb-input nb-input--paragraph"
-              :readonly="disabled"
-              placeholder="이야기를 자유롭게 작성하세요... ('/' 입력 시 블록 메뉴)"
-              @input="onBlockInput(blk, $event)"
-              @keydown="onBlockKeydown(blk, index, $event)"
-              @paste="onBlockPaste(blk, index, $event)"
-            />
-
-            <!-- Notion '/' Slash Command Popup -->
-            <div v-if="slashMenuBlockId === blk.id" class="nb-slash-menu" role="menu" aria-label="블록 종류 선택">
-              <p class="nb-slash-head os-kicker">블록 전환 · 추가</p>
-              <button
-                v-for="item in blockMenuItems"
-                :key="'s-' + item.type"
-                type="button"
-                role="menuitem"
-                class="nb-slash-item"
-                @click="blk.text.trim() === '/' || !blk.text.trim() ? convertBlock(blk, item.type) : insertBlockAfter(index, item.type)"
-              >
-                <OsIcon :name="item.icon" :size="14" />
-                <span class="nb-slash-copy">
-                  <strong>{{ item.label }}</strong>
-                  <small>{{ item.hint }}</small>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Bottom Quick Add Bar -->
-      <div class="nb-add-footer">
-        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('paragraph')">
-          + 문단 추가
-        </button>
-        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled || uploading" @click="triggerFileUpload()">
-          + 사진 파일 올리기
-        </button>
-        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('heading')">
-          + 소제목
-        </button>
-        <button type="button" class="os-btn os-btn--ghost os-btn--sm" :disabled="disabled" @click="appendBlock('callout')">
-          + 여행 팁
-        </button>
+      <!-- Attached / Inline Image Previews -->
+      <div v-if="previewImages.length" class="nb-image-strip" aria-label="첨부된 사진 미리보기">
+        <figure v-for="(img, idx) in previewImages" :key="img.url + '-' + idx" class="nb-image-preview">
+          <img :src="img.url" :alt="img.caption || '사진 설명'" loading="lazy">
+          <figcaption v-if="img.caption">{{ img.caption }}</figcaption>
+          <button
+            type="button"
+            class="nb-image-remove"
+            title="사진 제거"
+            aria-label="사진 제거"
+            :disabled="disabled"
+            @click="removePreviewImage(img)"
+          >
+            ×
+          </button>
+        </figure>
       </div>
 
       <!-- Vertical Drag Resize Handle -->
@@ -680,9 +623,10 @@ onBeforeUnmount(() => {
 .nb-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 7px 12px;
   border: 1px solid var(--os-line);
   border-radius: var(--os-radius);
   background: var(--os-sky-25);
@@ -692,10 +636,71 @@ onBeforeUnmount(() => {
   margin-right: 4px;
 }
 
-.nb-tool-btn {
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 11.5px;
+.nb-toolbar__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.nb-toolbar__sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--os-line);
+}
+
+.nb-icon-btn {
+  width: 32px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.nb-icon-btn.is-active {
+  background: var(--os-sky-100);
+  border-color: var(--os-blue-400);
+  color: var(--os-blue-700);
+}
+
+.nb-svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.nb-svg--spin {
+  animation: nb-spin 0.85s linear infinite;
+}
+
+@keyframes nb-spin {
+  to { transform: rotate(360deg); }
+}
+
+.nb-url-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: #f7fbff;
+}
+
+.nb-browse-btn {
+  white-space: nowrap;
+}
+
+.nb-url-input,
+.nb-caption-input {
+  min-height: 30px;
+  font-size: 12.5px;
 }
 
 .nb-page {
@@ -725,29 +730,91 @@ onBeforeUnmount(() => {
   color: #9cb2d4;
 }
 
-.nb-page-hint {
+.nb-title-rule {
+  height: 1px;
+  background: var(--os-line-soft);
+}
+
+.nb-body-textarea {
+  width: 100%;
+  min-height: 160px;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 4px 2px !important;
+  resize: none;
+  overflow-y: auto;
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.72;
+  color: var(--os-ink);
+}
+
+.nb-body-textarea:focus {
+  outline: none;
+  box-shadow: none !important;
+}
+
+.nb-body-textarea::placeholder {
+  color: #9cb2d4;
+}
+
+.nb-image-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--os-line);
+}
+
+.nb-image-preview {
+  position: relative;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--os-line);
+  border-radius: 8px;
+  background: #f9fcff;
+}
+
+.nb-image-preview img {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.nb-image-preview figcaption {
   font-size: 11.5px;
   color: var(--os-ink-3);
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--os-line-soft);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.nb-page-hint code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--os-sky-50);
-  color: var(--os-blue-700);
-  font-family: var(--os-font-mono);
-  font-weight: 700;
+.nb-image-remove {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+  background: rgba(20, 38, 79, 0.72);
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
 }
 
-.nb-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 150px;
-  overflow-y: auto;
-  padding-right: 4px;
+.nb-image-remove:hover:not(:disabled) {
+  background: #e11d48;
 }
 
 .nb-resize-handle {
@@ -784,292 +851,15 @@ onBeforeUnmount(() => {
   background: var(--os-blue-500);
 }
 
-.nb-block {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 6px;
-  align-items: start;
-  padding: 3px 4px;
-  border-radius: var(--os-radius);
-  transition: background var(--os-fast);
-}
-
-.nb-block:hover,
-.nb-block.is-active {
-  background: rgba(243, 249, 255, 0.72);
-}
-
-.nb-gutter {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding-top: 3px;
-  opacity: 0.42;
-  transition: opacity var(--os-fast);
-}
-
-.nb-block:hover .nb-gutter,
-.nb-block.is-active .nb-gutter {
-  opacity: 1;
-}
-
-.nb-gutter-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--os-line);
-  border-radius: 4px;
-  background: #ffffff;
-  color: var(--os-blue-600);
-  font-weight: 800;
-  line-height: 1;
-}
-
-.nb-gutter-btn:hover {
-  background: var(--os-lime-soft);
-  border-color: var(--os-lime-border);
-}
-
-.nb-gutter-mini {
-  display: flex;
-  gap: 1px;
-}
-
-.nb-mini-btn {
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--os-ink-3);
-  font-size: 10px;
-  line-height: 1;
-}
-
-.nb-mini-btn:hover:not(:disabled) {
-  background: var(--os-sky-100);
-  color: var(--os-blue-700);
-}
-
-.nb-mini-btn.is-del:hover:not(:disabled) {
-  background: var(--os-coral-soft);
-  color: var(--os-coral-dark);
-}
-
-.nb-block-body {
-  position: relative;
-  min-width: 0;
-}
-
-.nb-input {
-  width: 100%;
-  border: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  padding: 4px 2px !important;
-  resize: none;
-  overflow: hidden;
-  line-height: 1.65;
-  color: var(--os-ink);
-}
-
-.nb-input:focus {
-  box-shadow: none !important;
-}
-
-.nb-input--heading {
-  font-size: 17px;
-  font-weight: 800;
-  color: var(--os-blue-700);
-}
-
-.nb-callout-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--os-lime-border);
-  border-radius: 8px;
-  background: var(--os-lime-soft);
-}
-
-.nb-callout-icon {
-  font-size: 16px;
-  line-height: 1.6;
-  flex: none;
-}
-
-.nb-quote-box {
-  padding: 4px 12px;
-  border-left: 3.5px solid var(--os-blue-500);
-  background: var(--os-sky-25);
-  border-radius: 0 6px 6px 0;
-}
-
-.nb-input--quote {
-  color: var(--os-ink-2);
-  font-style: italic;
-}
-
-.nb-bullet-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding-left: 4px;
-}
-
-.nb-bullet-dot {
-  color: var(--os-blue-500);
-  font-weight: 900;
-  font-size: 16px;
-  line-height: 1.55;
-  flex: none;
-}
-
-.nb-divider-box {
-  padding: 10px 2px;
-}
-
-.nb-divider-line {
-  border: 0;
-  border-top: 1.5px solid var(--os-line);
-  margin: 0;
-}
-
-.nb-image-box {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px dashed var(--os-line-strong);
-  border-radius: 8px;
-  background: var(--os-sky-25);
-}
-
-.nb-image-upload-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.nb-image-limit {
-  font-size: 11px;
-}
-
-.nb-image-inputs {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 6px;
-}
-
-.nb-image-url,
-.nb-image-caption {
-  min-height: 30px;
-  font-size: 12.5px;
-}
-
-.nb-image-preview {
-  margin: 0;
-  display: grid;
-  gap: 5px;
-}
-
-.nb-image-preview img {
-  width: 100%;
-  max-height: 320px;
-  object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--os-line);
-  background: #ffffff;
-}
-
-.nb-image-preview figcaption {
-  font-size: 12px;
-  color: var(--os-ink-3);
-  text-align: center;
-}
-
-.nb-image-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 6px;
-  background: #ffffff;
-  color: var(--os-ink-3);
-  font-size: 12px;
-}
-
-/* Slash Command Popup */
-.nb-slash-menu {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 4px);
-  z-index: 40;
-  width: 240px;
-  padding: 6px;
-  border: 1.5px solid var(--os-line-strong);
-  border-radius: 10px;
-  background: #ffffff;
-  box-shadow: var(--os-shadow-pop);
-  display: grid;
-  gap: 2px;
-}
-
-.nb-slash-head {
-  padding: 2px 8px 4px;
-}
-
-.nb-slash-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--os-ink);
-  text-align: left;
-}
-
-.nb-slash-item:hover {
-  background: var(--os-lime-soft);
-}
-
-.nb-slash-copy {
-  display: grid;
-}
-
-.nb-slash-copy strong {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.nb-slash-copy small {
-  font-size: 10.5px;
-  color: var(--os-ink-3);
-}
-
-.nb-add-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--os-line);
-}
-
 @media (max-width: 640px) {
   .nb-page {
     padding: 12px;
   }
-  .nb-block {
-    grid-template-columns: 32px minmax(0, 1fr);
-  }
-  .nb-image-inputs {
+  .nb-url-bar {
     grid-template-columns: 1fr;
+  }
+  .nb-resize-handle {
+    margin: 2px -12px -12px;
   }
 }
 </style>
