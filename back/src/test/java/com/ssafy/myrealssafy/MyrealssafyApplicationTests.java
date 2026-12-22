@@ -1868,6 +1868,17 @@ class MyrealssafyApplicationTests {
     }
 
     @Test
+    void guestCanReadKoreanWeatherWithinRateLimit() throws Exception {
+        String path = "/api/v1/external/weather";
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L, 31L);
+        mvc.perform(get(path).param("latitude", "35.16").param("longitude", "129.16")).andExpect(status().isOk());
+        mvc.perform(get(path).param("latitude", "35.16").param("longitude", "129.16"))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+        mvc.perform(get(path).param("latitude", "48.85").param("longitude", "2.35")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/transport/ktx")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void imageImportRequiresLoginAndRejectsInternalAddresses() throws Exception {
         String path = "/api/v1/media/images/from-url";
         String payload = "{\"url\":\"%s\",\"visibility\":\"PUBLIC\"}";

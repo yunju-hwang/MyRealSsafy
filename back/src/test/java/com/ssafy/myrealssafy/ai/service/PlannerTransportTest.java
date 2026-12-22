@@ -78,8 +78,23 @@ class PlannerTransportTest {
         // 오후 늦게 도착하는 버스는 저렴해도 첫날 관광 시간을 빼앗으므로 고르지 않는다.
         when(recommender.pickBus(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), any())).thenReturn(bus(15));
         assertEquals("00011", transport.choose(1, SEOUL, List.of(BUSAN), date, null, List.of("짠돌이"), 1, null, 0).train().trainNumber());
-        var jeju = transport.choose(1, SEOUL, List.of(point("33.45", "126.55")), date, null, List.of(), 1, null, 0);
-        assertTrue(jeju.info().message().contains("항공료"));
+    }
+
+    @Test
+    void jejuUsesFlightAndIncludesAirfareInRequiredBudget() {
+        var jeju = List.of(point("33.45", "126.55"));
+        assertEquals(Status.NO_MATCH, transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, null, 0).info().status());
+        var flight = new com.ssafy.myrealssafy.transport.FlightTimetable.Flight("에어부산", "BX8651", com.ssafy.myrealssafy.transport.FlightTimetable.Airport.GIMPO,
+                com.ssafy.myrealssafy.transport.FlightTimetable.Airport.JEJU, date.atTime(10, 0), date.atTime(11, 10), 60_000L);
+        var found = Optional.of(new TransportRecommender.FlightPick(flight, date.atTime(8, 0), date.atTime(12, 0), 240));
+        when(recommender.pickFlight(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), isNull())).thenReturn(found);
+        when(recommender.pickFlight(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), eq(100_000L))).thenReturn(found);
+        // 예산 40만 원에서 현지 비용 20만 원을 빼면 왕복으로 1인 편도 10만 원까지 쓸 수 있다.
+        assertEquals("BX8651", transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, new BigDecimal("400000"), 200_000, true).flight().flightNumber());
+        var error = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,
+                () -> transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, new BigDecimal("210000"), 200_000, true));
+        assertEquals("AI_BUDGET_INSUFFICIENT", error.code());
+        assertTrue(error.getMessage().contains("320,000원"));
     }
 
     private Optional<TransportRecommender.BusPick> bus(int arrivalHour) {

@@ -97,7 +97,7 @@ final class PlannerCost {
                 List.of("일정에 넣은 식당·카페·숙소·관광지 금액을 합산", "식당을 정하지 않은 끼니는 간편식으로 계산",
                         "가격이 확인되지 않은 곳은 전국 평균이나 유형별 추정치 사용",
                         intercityFare == null ? "출발지 왕복 교통비와 쇼핑·개인 지출 제외"
-                                : "%s 열차·버스 성인 운임 포함, 쇼핑·개인 지출 제외".formatted(roundTrip ? "왕복" : "편도")));
+                                : "%s 열차·버스·항공 성인 운임 포함, 쇼핑·개인 지출 제외".formatted(roundTrip ? "왕복" : "편도")));
     }
 
     public record Estimate(String currency, long meals, long transport, long lodging, long activities,

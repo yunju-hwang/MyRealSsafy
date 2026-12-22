@@ -65,6 +65,24 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
+### 비로그인 날씨 조회
+
+- `GET /external/weather?latitude=35.16&longitude=129.16&date=YYYY-MM-DD`는 로그인 없이 호출할 수 있습니다. 토큰이 있으면 그대로 보내도 되지만, 만료된 토큰을 보내면 `401`이므로 비로그인 화면에서는 `api`를 사용해 주세요.
+- 국내 좌표만 받습니다(위도 33~39, 경도 124~132). `date`는 오늘부터 5일 뒤까지이고 생략하면 오늘입니다.
+- 비로그인 조회는 IP마다 1분에 30회까지이며 넘으면 `429 RATE_LIMIT_EXCEEDED`입니다. 같은 지역은 30분 동안 같은 예보가 오므로 반복 호출하지 않아도 됩니다.
+
+### 제주 여행과 항공편
+
+- 제주로 가거나 제주에서 출발하면 항공편을 자동으로 고릅니다. 렌터카·자가용 여행도 마찬가지입니다. 출발지(`origin`, `originStation` 또는 대화에서 말한 지역)가 필요하며, 없으면 `transportInfo.status`가 `ORIGIN_REQUIRED`이고 항공료가 예산에 들어가지 않습니다.
+- `data.proposedPlan.flight`, `returnFlight`에 `airline`, `flightNumber`, `origin`, `destination`, `departureAt`, `arrivalAt`, `adultFare`(1인 편도)가 있습니다. 공항 값은 `GIMPO`, `GIMHAE`, `JEJU` 같은 코드이니 화면에서 이름으로 바꿔 주세요. 안내 문구는 `transportInfo.message`, `returnInfo.message`입니다.
+- 요금은 시간표에 등록된 운임이라 실제 판매가와 다를 수 있습니다. "예매할 때 달라질 수 있어요"를 표시해 주세요.
+- 첫날은 도착 30분 뒤부터, 마지막 날은 출발 1시간 30분 전에 공항에 도착하도록 일정을 만듭니다.
+- 항공료를 내면 예산이 부족한 경우 `422 AI_BUDGET_INSUFFICIENT`이고 `message`에 항공료와 필요한 금액이 있습니다.
+- `transportOptions[]`에 `mode: "FLIGHT"`가 추가됐습니다. 다른 항공편을 고르면 그 항목의 `flight`를 `POST /ai/plan-suggestions`의 `flight`에 그대로 넣어 다시 생성해 주세요. `ktx`, `bus`, `flight`는 하나만 보낼 수 있습니다.
+- 오류: `400 FLIGHT_DESTINATION_MISMATCH`(도착 공항·출발일과 여행 지역·시작일이 다름), `422 FLIGHT_SELECTION_UNAVAILABLE`(시간표가 바뀜, 재조회 필요).
+- 텍스트로 조건을 받을 때 여행지가 제주면 자가용이어도 출발지를 묻습니다.
+- 육지에서 제주로 가는 일정에는 `ferryOptions[]`(최대 6개)가 있습니다. `port`(출발 항구), `ship`(배 이름), `departureAt`, `accessMinutes`(출발지에서 항구까지 자동차 추정 시간)만 제공하는 참고 정보입니다. 원본 자료의 도착 시각과 요금이 부정확해 제공하지 않으며, 일정에 적용할 수 없습니다. "도착 시각·요금·운항 여부는 선사에서 확인해 주세요"를 표시해 주세요.
+
 ### 버스 자동 추천과 날씨 변경 제안
 
 - 대중교통 일정에서 KTX가 없거나 예산을 넘으면 고속·시외버스를, 버스도 없으면 ITX·무궁화호를 자동으로 고릅니다. 절약 취향이면 14시 전에 도착하는 버스와 KTX를 비교합니다. 버스는 `data.proposedPlan.bus`, 돌아오는 버스는 `returnBus`입니다.
@@ -82,7 +100,7 @@
 - 일정 생성이 실패하면 조건 화면으로 돌아가더라도 오류 `message`가 눈에 띄게 보이도록 해 주세요. 생성에는 보통 5~10초가 걸립니다.
 - 출발지는 `origin`이나 `originStation`이 없으면 대화의 `origin`을 사용합니다.
 - 예산이 있으면 `budgetDetail.total`은 예산을 넘지 않습니다. 저렴한 숙소·식당으로 바꾸고, 그래도 넘으면 카페·유료 관광지·저녁 식당 순으로 뺍니다. 끝까지 맞출 수 없으면 `422 AI_BUDGET_INSUFFICIENT`이고 `message`에 필요한 금액이 있으니 그대로 보여주세요.
-- 시내버스·지하철 요금은 걷는 구간을 빼고 실제로 타는 횟수만큼 날짜별로 계산합니다(1인 1회 1,600원). 항공편과 배편 요금은 포함하지 않습니다.
+- 시내버스·지하철 요금은 걷는 구간을 빼고 실제로 타는 횟수만큼 날짜별로 계산합니다(1인 1회 1,600원). 배편 요금은 포함하지 않습니다.
 
 ### 이동 시간, 음식 가격, 항목별 예산, 행사
 

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 /** 대중교통 여행에서 사용자가 열차를 고르지 않았을 때 KTX를 자동으로 고른다. 실패해도 일정은 만들어진다. */
 @Component
 public class PlannerTransport {
-    private static final Pattern TRANSIT = Pattern.compile("대중교통|기차|열차|KTX|TRAIN|PUBLIC_TRANS", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSIT = Pattern.compile("대중교통|기차|열차|KTX|TRAIN|PUBLIC_TRANS|비행기|항공|FLIGHT", Pattern.CASE_INSENSITIVE);
     private static final double JEJU_LATITUDE = 33.7;
     private static final double NEARBY_METERS = 25_000;
     private final TransportRecommender recommender;
@@ -41,18 +41,22 @@ public class PlannerTransport {
                 destinations.get(0).longitude().doubleValue()) < NEARBY_METERS) {
             return none(Status.NOT_NEEDED, "여행지가 가까워 열차나 시외버스가 필요하지 않아요.");
         }
-        if (destinations.get(0).latitude().doubleValue() < JEJU_LATITUDE && fromLatitude > JEJU_LATITUDE) {
-            return none(Status.NO_MATCH, "제주는 비행기나 배로 이동해야 해요. 항공료와 배편 요금은 예산에 포함되지 않았어요.");
-        }
+        // 바다를 건너야 하면 항공편만 찾는다.
+        boolean overSea = destinations.get(0).latitude().doubleValue() < JEJU_LATITUDE != fromLatitude < JEJU_LATITUDE;
         Long maxFare = null;
         if (budget != null) {
             // 현지에서 꼭 필요한 비용을 남기고 교통비가 예산의 절반(왕복은 70%)을 넘지 않게 한다.
-            var room = budget.subtract(BigDecimal.valueOf(minimumLocalCost)).min(budget.multiply(new BigDecimal(roundTrip ? "0.7" : "0.5")));
+            var room = budget.subtract(BigDecimal.valueOf(minimumLocalCost));
+            // 항공편은 다른 방법이 없으므로 비중을 제한하지 않는다.
+            if (!overSea) room = room.min(budget.multiply(new BigDecimal(roundTrip ? "0.7" : "0.5")));
             maxFare = room.divide(BigDecimal.valueOf((long) travelers * (roundTrip ? 2 : 1)), 0, RoundingMode.DOWN).longValue();
-            if (maxFare <= 0) return none(Status.OVER_BUDGET, "예산이 빠듯해 지역 간 교통편을 일정에 넣지 않았어요.");
+            if (maxFare <= 0 && !overSea) return none(Status.OVER_BUDGET, "예산이 빠듯해 지역 간 교통편을 일정에 넣지 않았어요.");
         }
         try {
             var time0 = time == null ? LocalTime.of(8, 0) : time;
+            if (overSea) {
+                return chooseFlight(memberId, origin, destinations.get(0), date, time0, themes, travelers, maxFare, minimumLocalCost, roundTrip);
+            }
             boolean overBudget = false, frugal = recommender.frugal(memberId, themes);
             for (var destination : destinations) {
                 double toLatitude = destination.latitude().doubleValue(), toLongitude = destination.longitude().doubleValue();
@@ -85,13 +89,55 @@ public class PlannerTransport {
                         .filter(found -> found.train().arrivalAt().toLocalTime().isBefore(LocalTime.of(16, 0)));
                 if (pick.isPresent()) return applied(pick.get(), (overBudget ? "예산에 맞춰 KTX 대신 " : "") + "%s역 %s 출발 %s 열차를 추천했어요. 좌석은 예매 전에 확인해 주세요.");
             }
+            for (var destination : destinations) {
+                var flight = recommender.pickFlight(memberId, fromLatitude, fromLongitude, destination.latitude().doubleValue(),
+                        destination.longitude().doubleValue(), date, time0, themes, maxFare);
+                if (flight.isPresent()) return applied(flight.get(), "%s %s 출발 %s 항공편을 추천했어요. 요금은 예매할 때 달라질 수 있어요.");
+            }
             if (overBudget) {
                 return none(Status.OVER_BUDGET, "예산에 맞는 열차나 버스가 없어 일정에 넣지 않았어요.");
             }
             return none(Status.NO_MATCH, "출발일에 맞는 열차나 버스를 찾지 못했어요. 다른 교통편을 확인해 주세요.");
         } catch (ApiException ex) {
+            if ("AI_BUDGET_INSUFFICIENT".equals(ex.code())) throw ex;
             return none(Status.UNAVAILABLE, "교통편 시간표를 조회하지 못해 일정만 만들었어요.");
         }
+    }
+
+    /** 항공료를 빼고 일정을 만들면 실제로 갈 수 없는 예산이 되므로, 부족하면 필요한 금액을 알려준다. */
+    private Choice chooseFlight(long memberId, PlannerWeather.Point origin, PlannerWeather.Point destination, LocalDate date, LocalTime time,
+                                List<String> themes, int travelers, Long maxFare, long minimumLocalCost, boolean roundTrip) {
+        double fromLatitude = origin.latitude().doubleValue(), fromLongitude = origin.longitude().doubleValue();
+        double toLatitude = destination.latitude().doubleValue(), toLongitude = destination.longitude().doubleValue();
+        var pick = recommender.pickFlight(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes, maxFare);
+        if (pick.isPresent()) return applied(pick.get(), "%s %s 출발 %s 항공편을 추천했어요. 요금은 예매할 때 달라질 수 있어요.");
+        // 절약 취향으로 찾으면 가장 저렴한 편에 가까운 요금을 알 수 있다.
+        var cheapest = maxFare == null ? pick : recommender.pickFlight(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time,
+                List.of("짠돌이"), null);
+        if (cheapest.isEmpty()) return none(Status.NO_MATCH, "출발일에 맞는 항공편을 찾지 못했어요. 항공료는 예산에 포함되지 않았어요.");
+        long fare = cheapest.get().flight().adultFare();
+        long needed = minimumLocalCost + fare * travelers * (roundTrip ? 2 : 1);
+        throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "AI_BUDGET_INSUFFICIENT",
+                "%s 항공료(1인 편도 약 %,d원)를 포함하면 최소 약 %,d원이 필요해요. 예산을 늘리거나 기간·인원을 조정해 주세요.".formatted(
+                        roundTrip ? "왕복" : "편도", fare, (needed + 9_999) / 10_000 * 10_000));
+    }
+
+    /** 돌아오는 항공편. time은 관광을 마치고 공항으로 떠날 수 있는 시각이다. */
+    Choice returnFlight(long memberId, PlannerWeather.Point from, PlannerWeather.Point home, LocalDate date, LocalTime time, List<String> themes, Long maxFare) {
+        try {
+            return recommender.pickFlight(memberId, from.latitude().doubleValue(), from.longitude().doubleValue(), home.latitude().doubleValue(),
+                    home.longitude().doubleValue(), date, time, themes, maxFare)
+                    .map(found -> applied(found, "%s %s 출발 %s 항공편으로 돌아오도록 일정을 맞췄어요."))
+                    .orElseGet(() -> none(Status.NO_MATCH, "시간과 예산에 맞는 돌아오는 항공편을 찾지 못해 가는 편과 같은 요금으로 계산했어요."));
+        } catch (ApiException ex) {
+            return none(Status.UNAVAILABLE, "돌아오는 항공편을 조회하지 못해 가는 편과 같은 요금으로 계산했어요.");
+        }
+    }
+
+    private static Choice applied(TransportRecommender.FlightPick found, String message) {
+        var flight = found.flight();
+        return new Choice(null, null, flight, new Info(Status.APPLIED, message.formatted(flight.origin().label, flight.departureAt().toLocalTime(),
+                flight.airline() + " " + flight.flightNumber()), found.leaveAt(), found.reachAt(), found.totalMinutes()));
     }
 
     /** 마지막 날 돌아가는 열차. time은 관광을 마치고 역으로 떠날 수 있는 시각이다. */
@@ -113,14 +159,14 @@ public class PlannerTransport {
 
     private static Choice applied(TransportRecommender.KtxPick found, String message) {
         var train = found.train();
-        return new Choice(train, null, new Info(Status.APPLIED, message.formatted(train.origin().label, train.departureAt().toLocalTime(), train.grade()),
+        return new Choice(train, null, null, new Info(Status.APPLIED, message.formatted(train.origin().label, train.departureAt().toLocalTime(), train.grade()),
                 found.leaveAt(), found.reachAt(), found.totalMinutes()));
     }
 
     private static Choice applied(TransportRecommender.BusPick found, String prefix) {
         var ride = found.ride();
         String kind = ride.type() == com.ssafy.myrealssafy.transport.BusTimetable.Type.EXPRESS ? "고속버스" : "시외버스";
-        return new Choice(null, ride, new Info(Status.APPLIED, "%s%s %s 출발 %s를 추천했어요. %s".formatted(prefix, ride.originName(),
+        return new Choice(null, ride, null, new Info(Status.APPLIED, "%s%s %s 출발 %s를 추천했어요. %s".formatted(prefix, ride.originName(),
                 ride.departureAt().toLocalTime(), kind, Boolean.TRUE.equals(ride.reference())
                         ? "아직 배차가 나오지 않아 최근 시간표로 예상한 편이니 출발 전에 다시 확인해 주세요." : "좌석은 예매 전에 확인해 주세요."),
                 found.leaveAt(), found.reachAt(), found.totalMinutes()));
@@ -142,9 +188,10 @@ public class PlannerTransport {
         return List.of();
     }
 
-    static Choice none(Status status, String message) { return new Choice(null, null, new Info(status, message, null, null, null)); }
+    static Choice none(Status status, String message) { return new Choice(null, null, null, new Info(status, message, null, null, null)); }
 
-    record Choice(KtxTimetable.Train train, com.ssafy.myrealssafy.transport.BusTimetable.Ride bus, Info info) {}
+    record Choice(KtxTimetable.Train train, com.ssafy.myrealssafy.transport.BusTimetable.Ride bus,
+                  com.ssafy.myrealssafy.transport.FlightTimetable.Flight flight, Info info) {}
 
     public enum Status { APPLIED, ORIGIN_REQUIRED, NOT_NEEDED, NO_MATCH, OVER_BUDGET, UNAVAILABLE }
 

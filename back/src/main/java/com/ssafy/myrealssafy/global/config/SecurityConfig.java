@@ -190,7 +190,7 @@ public class SecurityConfig {
                                 "/api/v1/hot-places/{hotPlaceId:[0-9]+}", "/api/v1/posts", "/api/v1/posts/{postId:[0-9]+}",
                                 "/api/v1/posts/{postId:[0-9]+}/comments", "/api/v1/notices",
                                 "/api/v1/notices/{noticeId:[0-9]+}", "/api/v1/plans/{planId:[0-9]+}",
-                                "/api/v1/media/public/{owner}/{file}").permitAll()
+                                "/api/v1/media/public/{owner}/{file}", "/api/v1/external/weather").permitAll()
                         .requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/openapi.yaml").permitAll()
                         .anyRequest().authenticated())

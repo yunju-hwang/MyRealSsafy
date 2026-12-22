@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 class TagoApiTest {
-    private final TagoApi tago = new TagoApi("", "", "", "", JsonMapper.builder().build());
+    private final TagoApi tago = new TagoApi("", "", "", "", "", "", JsonMapper.builder().build());
 
     @Test
     void readsSingleItemAndEmptyItems() {

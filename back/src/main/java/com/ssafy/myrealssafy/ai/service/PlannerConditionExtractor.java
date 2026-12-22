@@ -34,7 +34,7 @@ class PlannerConditionExtractor {
             travelerCount는 양의 정수다. "혼자"는 1, "둘이서"나 "커플"은 2다. "가족"처럼 수를 알 수 없으면 null이다.
             budget은 인원 전체의 원 단위 금액이다. "1인당" 금액이고 인원을 알면 곱하고, 인원을 모르면 null이다.
             예산이 상관없거나 정하지 않았다고 하면 budgetUndecided를 true로 반환한다.
-            transportType은 PUBLIC_TRANSPORT(기차, KTX, 버스, 지하철), CAR(자가용), RENTAL_CAR, WALK, BICYCLE 중 하나다.
+            transportType은 PUBLIC_TRANSPORT(기차, KTX, 버스, 지하철, 비행기), CAR(자가용), RENTAL_CAR, WALK, BICYCLE 중 하나다.
             origin은 사는 곳이나 출발하는 곳이다. "대구 살아", "대구에서 출발"의 대구는 origin이며 regionId로 넣지 않는다.
             origin은 시·군·구나 역 이름까지만 적으며 상세 주소는 버린다.
             roundTrip은 왕복이면 true, 편도면 false다. departureTime은 출발지에서 나서는 시각이며 HH:mm이다.
