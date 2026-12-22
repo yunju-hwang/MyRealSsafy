@@ -9,6 +9,14 @@ import CollectionFigurine from '../CollectionFigurine.vue'
 import { collectionRegions, REGION_LANDMARK_MAP } from '../collectionGeography'
 import TravelCalendar from './TravelCalendar.vue'
 import OsIcon from '../os/OsIcon.vue'
+import {
+  KTX_STATIONS,
+  ktxStationLabel,
+  ktxStationRegion,
+  REGION_COORDS,
+  REGION_DEFAULT_STATION,
+  regionLabelFromCode,
+} from './transportCatalog'
 
 const props = defineProps({ profile: { type: Object, required: true }, uid: { type: String, default: 'tp' }, showBack: Boolean })
 const trip = defineModel({ type: Object, required: true })
@@ -116,17 +124,47 @@ const dateText = computed(() => trip.value.dateMode === '미정' ? '날짜 미�
 
 const wizardProgress = computed(() => Math.round(((activeStep.value + 1) / stepMeta.length) * 100))
 
-const ktxStations = [
-  { code: 'SEOUL', label: '서울역', region: '서울' },
-  { code: 'BUSAN', label: '부산역', region: '부산' },
-]
-const ktxStationLabel = code => ktxStations.find(s => s.code === code)?.label || code
-const ktxStationRegion = code => ktxStations.find(s => s.code === code)?.region || ''
+const ktxStations = KTX_STATIONS
+const transitToolTab = ref('ktx') // 'ktx' | 'recommend' | 'bus'
 
 const ktxResults = ref([])
 const ktxSearched = ref(false)
 const ktxLoading = ref(false)
 const ktxError = ref('')
+
+// 취향별 교통편 추천 (POST /transport/recommendations)
+const recStyle = ref('BALANCED') // '' | 'CHEAPEST' | 'BALANCED' | 'FASTEST'
+const recMode = ref('DEPART_AFTER')
+const recTime = ref('08:00')
+const recLoading = ref(false)
+const recError = ref('')
+const recData = ref(null)
+const selectedRecIndex = ref(-1)
+
+const recTagLabels = { RECOMMENDED: '추천', CHEAPEST: '최저가', FASTEST: '최단시간' }
+const recSourceStatusLabels = {
+  OK: '정상',
+  NOT_CONFIGURED: '키·승인 필요',
+  UNAVAILABLE: '일시 오류',
+  NO_SERVICE: '운행 없음',
+  OUT_OF_RANGE: '조회 기간 초과',
+}
+
+// 고속·시외버스 시간표 (GET /transport/buses/terminals, GET /transport/buses)
+const busType = ref('EXPRESS') // 'EXPRESS' | 'INTERCITY'
+const busOriginKeyword = ref('')
+const busDestKeyword = ref('')
+const busOriginTerminals = ref([])
+const busDestTerminals = ref([])
+const busOriginId = ref('')
+const busDestId = ref('')
+const busTime = ref('09:00')
+const busMode = ref('DEPART_AFTER')
+const busTermLoading = ref(false)
+const busLoading = ref(false)
+const busError = ref('')
+const busResults = ref([])
+const busSearched = ref(false)
 
 function ensureKtxState() {
   if (!trip.value.ktx) {
@@ -137,6 +175,8 @@ function ensureKtxState() {
       date: trip.value.start || dateKey(new Date()),
       time: '11:00',
       mode: 'ARRIVE_BY',
+      trainNumber: '',
+      departureAt: '',
       recommendedArrivalDate: '',
     }
   }
@@ -151,13 +191,11 @@ watch(() => trip.value.start, nextStart => {
 
 watch(() => trip.value.region, nextRegion => {
   const ktx = ensureKtxState()
-  if (!ktx.enabled) {
-    if (nextRegion === '서울') {
-      ktx.origin = 'BUSAN'
-      ktx.destination = 'SEOUL'
-    } else if (nextRegion === '부산') {
-      ktx.origin = 'SEOUL'
-      ktx.destination = 'BUSAN'
+  if (!ktx.enabled && nextRegion && REGION_DEFAULT_STATION[nextRegion]) {
+    const destCode = REGION_DEFAULT_STATION[nextRegion]
+    ktx.destination = destCode
+    if (ktx.origin === destCode) {
+      ktx.origin = destCode === 'SEOUL' ? 'BUSAN' : 'SEOUL'
     }
   }
 })
@@ -165,18 +203,26 @@ watch(() => trip.value.region, nextRegion => {
 function setKtxOrigin(code) {
   const ktx = ensureKtxState()
   ktx.origin = code
-  ktx.destination = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  if (ktx.destination === code) {
+    ktx.destination = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  }
   ktxResults.value = []
   ktxSearched.value = false
+  ktx.trainNumber = ''
+  ktx.departureAt = ''
   ktx.recommendedArrivalDate = ''
 }
 
 function setKtxDestination(code) {
   const ktx = ensureKtxState()
   ktx.destination = code
-  ktx.origin = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  if (ktx.origin === code) {
+    ktx.origin = code === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+  }
   ktxResults.value = []
   ktxSearched.value = false
+  ktx.trainNumber = ''
+  ktx.departureAt = ''
   ktx.recommendedArrivalDate = ''
 }
 
@@ -187,6 +233,8 @@ function swapKtxStations() {
   ktx.destination = prevOrigin
   ktxResults.value = []
   ktxSearched.value = false
+  ktx.trainNumber = ''
+  ktx.departureAt = ''
   ktx.recommendedArrivalDate = ''
 }
 
@@ -195,10 +243,169 @@ function toggleKtxEnabled(checked) {
   const ktx = ensureKtxState()
   ktx.enabled = checked
   if (checked) {
+    trip.value.busSelection = null
     if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
     if (!trip.value.region) {
       trip.value.region = ktxStationRegion(ktx.destination)
     }
+  }
+}
+
+function selectKtxTrain(train) {
+  if (!train) return
+  const ktx = ensureKtxState()
+  trip.value.busSelection = null
+  ktx.enabled = true
+  ktx.trainNumber = String(train.trainNumber || '')
+  ktx.departureAt = train.departureAt || ''
+  ktx.recommendedArrivalDate = extractDatePart(train.arrivalAt) || ktx.date || trip.value.start
+}
+
+async function searchTransportRecommendations() {
+  clearTimeout(autoAdvanceTimer)
+  if (recLoading.value) return
+  if (!auth.member) {
+    recError.value = '로그인 후 취향별 교통편을 비교·추천받을 수 있어요.'
+    return
+  }
+  const originCoord = REGION_COORDS[trip.value.departureRegion || '서울']
+  const destCoord = REGION_COORDS[trip.value.region || '부산']
+  if (!originCoord || !destCoord) {
+    recError.value = '출발 지역과 목적지를 먼저 선택해 주세요.'
+    return
+  }
+  recLoading.value = true
+  recError.value = ''
+  recData.value = null
+  selectedRecIndex.value = -1
+  try {
+    const date = trip.value.start || dateKey(new Date())
+    const prefs = [...new Set([...(trip.value.tags || []), ...(props.profile?.tags || [])])]
+    const body = {
+      origin: originCoord,
+      destination: destCoord,
+      date,
+      time: recTime.value || '08:00',
+      mode: recMode.value || 'DEPART_AFTER',
+      travelerCount: trip.value.people || 1,
+      ...(recStyle.value ? { style: recStyle.value } : {}),
+      ...(prefs.length ? { preferences: prefs.slice(0, 10) } : {}),
+    }
+    const data = await auth.request('/transport/recommendations', { method: 'POST', body })
+    recData.value = data
+  } catch (cause) {
+    recError.value = cause?.message || '취향별 교통편 추천을 불러오지 못했어요.'
+  } finally {
+    recLoading.value = false
+  }
+}
+
+function applyRecommendationOption(option, idx) {
+  if (!option || option.reference || !option.planSelection) return
+  clearTimeout(autoAdvanceTimer)
+  selectedRecIndex.value = idx
+  const sel = option.planSelection
+  const ktx = ensureKtxState()
+  trip.value.transport = '대중교통'
+  trip.value.selectedRegionCode = sel.regionCode || ''
+  trip.value.planSelectionStartDate = sel.startDate || ''
+  if (sel.regionCode) {
+    const mappedLabel = regionLabelFromCode(sel.regionCode)
+    if (mappedLabel) trip.value.region = mappedLabel
+  }
+  if (sel.startDate) {
+    trip.value.start = sel.startDate
+    if (!trip.value.end || trip.value.end < sel.startDate) {
+      trip.value.end = plusDays(sel.startDate, Math.max(0, (trip.value.days || 1) - 1))
+    }
+  }
+  if (sel.ktx) {
+    trip.value.busSelection = null
+    trip.value.transitMode = 'KTX'
+    ktx.enabled = true
+    ktx.origin = sel.ktx.origin || ktx.origin
+    ktx.destination = sel.ktx.destination || ktx.destination
+    ktx.date = sel.ktx.date || sel.startDate || ktx.date
+    ktx.time = sel.ktx.time || recTime.value
+    ktx.mode = sel.ktx.mode || recMode.value
+    ktx.trainNumber = sel.ktx.trainNumber ? String(sel.ktx.trainNumber) : ''
+    ktx.departureAt = sel.ktx.departureAt || ''
+    ktx.recommendedArrivalDate = sel.startDate || extractDatePart(option.arrivalAt) || ktx.date
+  } else if (sel.bus) {
+    ktx.enabled = false
+    trip.value.transitMode = 'BUS'
+    trip.value.busSelection = { ...sel.bus }
+  }
+}
+
+async function searchBusTerminals(side) {
+  if (!auth.member) {
+    busError.value = '로그인 후 버스 터미널을 검색할 수 있어요.'
+    return
+  }
+  const keyword = (side === 'origin' ? busOriginKeyword.value : busDestKeyword.value).trim()
+  if (!keyword) return
+  busTermLoading.value = true
+  busError.value = ''
+  try {
+    const params = new URLSearchParams({ type: busType.value, keyword, page: '0', size: '20' })
+    const res = await auth.request('/transport/buses/terminals?' + params)
+    const content = Array.isArray(res?.content) ? res.content : []
+    if (side === 'origin') {
+      busOriginTerminals.value = content
+      busOriginId.value = content[0]?.terminalId || ''
+    } else {
+      busDestTerminals.value = content
+      busDestId.value = content[0]?.terminalId || ''
+    }
+    if (!content.length) busError.value = `'${keyword}'에 해당하는 터미널을 찾지 못했어요.`
+  } catch (cause) {
+    busError.value = formatBusError(cause)
+  } finally {
+    busTermLoading.value = false
+  }
+}
+
+function formatBusError(cause) {
+  if (cause?.code === 'BUS_API_NOT_CONFIGURED') return '서버에 버스 API 키가 설정되지 않았습니다.'
+  if (cause?.code === 'BUS_API_NOT_APPROVED') return '공공데이터포털 버스 정보 활용 승인이 필요합니다.'
+  if (cause?.code === 'BUS_API_LIMIT_EXCEEDED') return '버스 시간표 조회 일일 호출 한도를 초과했습니다.'
+  return cause?.message || '버스 정보를 불러오지 못했어요.'
+}
+
+async function searchBusSchedules() {
+  if (!auth.member) {
+    busError.value = '로그인 후 버스 시간표를 조회할 수 있어요.'
+    return
+  }
+  if (!busOriginId.value || !busDestId.value) {
+    busError.value = '출발 터미널과 도착 터미널을 먼저 검색해 선택해 주세요.'
+    return
+  }
+  busLoading.value = true
+  busError.value = ''
+  busSearched.value = false
+  try {
+    const date = trip.value.start || dateKey(new Date())
+    const params = new URLSearchParams({
+      type: busType.value,
+      originId: busOriginId.value,
+      destinationId: busDestId.value,
+      date,
+    })
+    if (busTime.value && busMode.value) {
+      params.set('time', busTime.value)
+      params.set('mode', busMode.value)
+    }
+    const list = await auth.request('/transport/buses?' + params)
+    busResults.value = Array.isArray(list) ? list : []
+    busSearched.value = true
+  } catch (cause) {
+    busResults.value = []
+    busSearched.value = true
+    busError.value = formatBusError(cause)
+  } finally {
+    busLoading.value = false
   }
 }
 
@@ -249,9 +456,10 @@ async function searchKtxTimetable() {
     ktxResults.value = list
     ktxSearched.value = true
     if (list.length) {
-      ktx.recommendedArrivalDate = extractDatePart(list[0].arrivalAt) || date
-      ktx.enabled = true
+      selectKtxTrain(list[0])
     } else {
+      ktx.trainNumber = ''
+      ktx.departureAt = ''
       ktx.recommendedArrivalDate = ''
     }
   } catch (cause) {
@@ -548,6 +756,8 @@ function jumpTo(section) {
   const index = stepMeta.findIndex(step => step.id === section)
   if (index >= 0) goStep(index)
 }
+
+defineExpose({ jumpTo })
 
 onBeforeUnmount(() => {
   clearTimeout(autoAdvanceTimer)
@@ -1036,170 +1246,405 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options (Only for 대중교통 & not BUS-only) -->
-            <fieldset v-if="activeStep === 3 && trip.transport === '대중교통' && trip.transitMode !== 'BUS'" class="os-group wiz-ktx-group">
-              <legend>KTX 시간표 조회 · 도착 시간 맞춤 일정</legend>
-              <div class="wiz-ktx-top">
-                <label class="os-check wiz-ktx-toggle">
-                  <input
-                    type="checkbox"
-                    :checked="Boolean(trip.ktx?.enabled)"
-                    @change="toggleKtxEnabled($event.target.checked)"
-                  >
-                  <span>KTX 도착 시간에 맞춰 첫날 일정 자동 생성하기</span>
-                </label>
-                <span class="os-badge os-badge--blue">서울역 ↔ 부산역</span>
-              </div>
+            <!-- Live Transit Comparison, KTX & Bus Timetable (Only for 대중교통) -->
+            <fieldset v-if="activeStep === 3 && trip.transport === '대중교통'" class="os-group wiz-ktx-group">
+              <legend>실시간 교통편 추천 · KTX · 고속/시외버스</legend>
 
-              <div v-if="ktxRegionMismatch" class="os-alert wiz-ktx-warn" role="status">
-                <span>
-                  선택한 여행 지역(<strong>{{ trip.region }}</strong>)과 KTX 도착역(<strong>{{ ktxStationLabel(trip.ktx.destination) }}</strong>)이 달라요.
-                </span>
-                <button type="button" class="os-btn os-btn--sm" @click="syncRegionToKtxDestination">
-                  여행 지역을 {{ ktxStationRegion(trip.ktx.destination) }}(으)로 맞추기
+              <div class="os-tabs wiz-transit-tabs" role="tablist" aria-label="실시간 교통 조회 도구">
+                <button
+                  type="button"
+                  role="tab"
+                  class="os-tab"
+                  :class="{ 'is-active': transitToolTab === 'recommend' }"
+                  :aria-selected="transitToolTab === 'recommend'"
+                  @click="transitToolTab = 'recommend'"
+                >
+                  취향별 교통 추천
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="os-tab"
+                  :class="{ 'is-active': transitToolTab === 'ktx' }"
+                  :aria-selected="transitToolTab === 'ktx'"
+                  @click="transitToolTab = 'ktx'"
+                >
+                  KTX 시간표
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="os-tab"
+                  :class="{ 'is-active': transitToolTab === 'bus' }"
+                  :aria-selected="transitToolTab === 'bus'"
+                  @click="transitToolTab = 'bus'"
+                >
+                  고속·시외버스
                 </button>
               </div>
 
-              <div class="wiz-ktx-form">
-                <div class="wiz-ktx-stations">
-                  <label class="os-field">
-                    <span>출발역</span>
-                    <select
-                      class="os-select"
-                      aria-label="KTX 출발역"
-                      :value="trip.ktx?.origin || 'SEOUL'"
-                      @change="setKtxOrigin($event.target.value)"
-                    >
-                      <option v-for="st in ktxStations" :key="'o-' + st.code" :value="st.code">
-                        {{ st.label }} ({{ st.code }})
-                      </option>
-                    </select>
-                  </label>
-
-                  <button
-                    type="button"
-                    class="os-btn os-btn--sm wiz-ktx-swap"
-                    title="출발역·도착역 바꾸기"
-                    aria-label="출발역과 도착역 바꾸기"
-                    @click="swapKtxStations"
-                  >⇄</button>
-
-                  <label class="os-field">
-                    <span>도착역</span>
-                    <select
-                      class="os-select"
-                      aria-label="KTX 도착역"
-                      :value="trip.ktx?.destination || 'BUSAN'"
-                      @change="setKtxDestination($event.target.value)"
-                    >
-                      <option v-for="st in ktxStations" :key="'d-' + st.code" :value="st.code">
-                        {{ st.label }} ({{ st.code }})
-                      </option>
-                    </select>
-                  </label>
-                </div>
-
+              <!-- TAB 1: 취향별 교통편 추천 (POST /transport/recommendations) -->
+              <div v-if="transitToolTab === 'recommend'" class="wiz-ktx-form">
                 <div class="wiz-ktx-time-grid">
                   <label class="os-field">
-                    <span>열차 출발일</span>
-                    <input
-                      v-model="trip.ktx.date"
-                      class="os-input os-mono"
-                      type="date"
-                      aria-label="KTX 열차 출발일"
-                    >
+                    <span>추천 기준</span>
+                    <select v-model="recStyle" class="os-select" aria-label="교통 추천 스타일">
+                      <option value="BALANCED">균형 (BALANCED)</option>
+                      <option value="CHEAPEST">짠돌이 · 최저가 (CHEAPEST)</option>
+                      <option value="FASTEST">효율 · 최단시간 (FASTEST)</option>
+                      <option value="">내 취향 자동 반영</option>
+                    </select>
                   </label>
                   <label class="os-field">
-                    <span>기준 시각 (한국 시간)</span>
-                    <input
-                      v-model="trip.ktx.time"
-                      class="os-input os-mono"
-                      type="time"
-                      aria-label="KTX 기준 시각"
-                    >
+                    <span>기준 시각</span>
+                    <input v-model="recTime" class="os-input os-mono" type="time" aria-label="교통 추천 기준 시각">
                   </label>
                   <div class="os-field">
-                    <span>시간 기준</span>
-                    <div class="wiz-ktx-mode" role="group" aria-label="KTX 시간 기준">
-                      <button
-                        type="button"
-                        class="os-chip"
-                        :aria-pressed="trip.ktx?.mode === 'ARRIVE_BY'"
-                        @click="trip.ktx.mode = 'ARRIVE_BY'"
-                      >이 시간까지 도착</button>
-                      <button
-                        type="button"
-                        class="os-chip"
-                        :aria-pressed="trip.ktx?.mode === 'DEPART_AFTER'"
-                        @click="trip.ktx.mode = 'DEPART_AFTER'"
-                      >이 시간 이후 출발</button>
+                    <span>시각 기준</span>
+                    <div class="wiz-ktx-mode" role="group" aria-label="추천 시각 기준">
+                      <button type="button" class="os-chip" :aria-pressed="recMode === 'DEPART_AFTER'" @click="recMode = 'DEPART_AFTER'">이후 출발</button>
+                      <button type="button" class="os-chip" :aria-pressed="recMode === 'ARRIVE_BY'" @click="recMode = 'ARRIVE_BY'">까지 도착</button>
                     </div>
                   </div>
                 </div>
 
                 <div class="wiz-ktx-search-bar">
-                  <button
-                    type="button"
-                    class="os-btn os-btn--primary os-btn--sm"
-                    :disabled="ktxLoading"
-                    @click="searchKtxTimetable"
-                  >
-                    <OsIcon name="search" :size="13" />
-                    <span>{{ ktxLoading ? 'KTX 시간표 조회 중…' : 'KTX 시간표 조회' }}</span>
+                  <button type="button" class="os-btn os-btn--primary os-btn--sm" :disabled="recLoading" @click="searchTransportRecommendations">
+                    <OsIcon name="sparkle" :size="13" />
+                    <span>{{ recLoading ? '교통편 비교 중…' : '열차·버스 한 번에 비교 추천' }}</span>
                   </button>
-                  <a
-                    class="os-btn os-btn--lime os-btn--sm wiz-book-link"
-                    href="https://www.letskorail.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    🎫 KTX 예매 페이지 바로가기 ↗
-                  </a>
-                  <span class="os-meta">조회 결과 중 첫 번째 추천편이 AI 일정에 자동 적용됩니다.</span>
+                  <span v-if="trip.busSelection" class="os-badge os-badge--lime">버스 편 일정 적용됨</span>
+                  <span v-else-if="trip.ktx?.enabled" class="os-badge os-badge--lime">KTX 편 일정 적용됨</span>
+                  <span v-else class="os-meta">직접 선택하지 않아도 출발 지역 기준으로 서버가 KTX를 자동 추천합니다.</span>
+                </div>
+
+                <p v-if="recError" class="os-alert" role="alert">{{ recError }}</p>
+
+                <div v-if="recData" class="wiz-ktx-results">
+                  <p v-if="recData.summary" class="os-alert os-alert--info">{{ recData.summary }}</p>
+                  <div v-if="Array.isArray(recData.sources) && recData.sources.length" class="wiz-rec-sources">
+                    <span
+                      v-for="src in recData.sources"
+                      :key="src.mode || src.source"
+                      class="os-badge os-mono"
+                    >
+                      {{ src.mode || src.source }}: {{ recSourceStatusLabels[src.status] || src.status }}
+                    </span>
+                  </div>
+                  <p v-if="!recData.options?.length" class="os-meta">조건에 맞는 추천 교통편이 없어요. 날짜나 시각을 바꿔 다시 조회해 보세요.</p>
+                  <ul v-else class="wiz-ktx-list" aria-label="취향별 추천 교통편 목록">
+                    <li
+                      v-for="(opt, idx) in recData.options.slice(0, 8)"
+                      :key="idx"
+                      class="wiz-ktx-row"
+                      :class="{ 'is-recommended': selectedRecIndex === idx || (selectedRecIndex < 0 && idx === 0) }"
+                    >
+                      <div class="wiz-rec-main">
+                        <div class="wiz-ktx-train">
+                          <span v-for="tag in (opt.tags || [])" :key="tag" class="os-badge os-badge--lime">
+                            {{ recTagLabels[tag] || tag }}
+                          </span>
+                          <span v-if="opt.reference" class="os-badge os-badge--sun">참고 배차 (내일 기준 · 적용 불가)</span>
+                          <strong class="os-mono">{{ opt.mode || opt.label || '대중교통' }}</strong>
+                        </div>
+                        <div class="wiz-ktx-times os-mono">
+                          <span>{{ formatKtxClock(opt.leaveAt || opt.departureAt) }}</span>
+                          <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                          <span>{{ formatKtxClock(opt.reachAt || opt.arrivalAt) }}</span>
+                          <span v-if="opt.totalMinutes != null" class="os-meta">({{ opt.totalMinutes }}분)</span>
+                        </div>
+                        <small v-if="opt.departureAt && opt.arrivalAt && (opt.leaveAt || opt.reachAt)" class="os-meta os-mono">
+                          본선 {{ formatKtxClock(opt.departureAt) }}→{{ formatKtxClock(opt.arrivalAt) }}
+                        </small>
+                        <small v-if="opt.access?.cityBus || opt.egress?.cityBus" class="os-meta">
+                          <template v-if="opt.access?.cityBus">출발 시내버스 {{ opt.access.cityBus.routeNo || opt.access.cityBus.routeNumber }} </template>
+                          <template v-if="opt.egress?.cityBus">도착 시내버스 {{ opt.egress.cityBus.routeNo || opt.egress.cityBus.routeNumber }}</template>
+                        </small>
+                      </div>
+                      <div class="wiz-ktx-fare os-mono">
+                        <strong>{{ opt.farePerPerson != null ? money(opt.farePerPerson) : '요금 미제공' }}</strong>
+                        <small class="os-meta">1인 예상</small>
+                      </div>
+                      <button
+                        type="button"
+                        class="os-btn os-btn--sm"
+                        :class="{ 'os-btn--primary': selectedRecIndex === idx }"
+                        :disabled="opt.reference || !opt.planSelection"
+                        @click="applyRecommendationOption(opt, idx)"
+                      >
+                        {{ opt.reference ? '참고용' : selectedRecIndex === idx ? '적용됨' : '일정에 적용' }}
+                      </button>
+                    </li>
+                  </ul>
                 </div>
               </div>
 
-              <p v-if="ktxError" class="os-alert" role="alert">{{ ktxError }}</p>
-
-              <div v-if="ktxSearched && !ktxLoading && !ktxError && !ktxResults.length" class="os-well wiz-ktx-empty" role="status">
-                <p>조건에 맞는 KTX 열차가 없어요. 출발일이나 기준 시각을 바꿔 다시 검색해 주세요.</p>
-                <button type="button" class="os-btn os-btn--sm" @click="searchKtxTimetable">다시 조회</button>
-              </div>
-
-              <div v-else-if="ktxResults.length" class="wiz-ktx-results">
-                <div class="wiz-ktx-results__head">
-                  <span class="os-kicker">KTX TIMETABLE · 최대 10편</span>
-                  <span class="os-meta os-mono">{{ ktxResults.length }}편 조회됨 · 성인 편도 운임 기준</span>
+              <!-- TAB 2: KTX 시간표 조회 (GET /transport/ktx) -->
+              <template v-else-if="transitToolTab === 'ktx'">
+                <div class="wiz-ktx-top">
+                  <label class="os-check wiz-ktx-toggle">
+                    <input
+                      type="checkbox"
+                      :checked="Boolean(trip.ktx?.enabled)"
+                      @change="toggleKtxEnabled($event.target.checked)"
+                    >
+                    <span>선택한 KTX 열차에 맞춰 첫날 일정 생성하기</span>
+                  </label>
+                  <span class="os-badge os-badge--blue">전국 주요 KTX 역 지원</span>
                 </div>
-                <ul class="wiz-ktx-list" aria-label="KTX 시간표 목록">
-                  <li
-                    v-for="(train, idx) in ktxResults"
-                    :key="`${train.trainNumber}-${train.departureAt}-${idx}`"
-                    class="wiz-ktx-row"
-                    :class="{ 'is-recommended': idx === 0 }"
-                  >
-                    <div class="wiz-ktx-train">
-                      <span v-if="idx === 0" class="os-badge os-badge--lime">추천편</span>
-                      <span class="os-badge os-badge--blue">{{ train.grade }}</span>
-                      <strong class="os-mono">{{ train.trainNumber }}</strong>
+
+                <div v-if="ktxRegionMismatch" class="os-alert wiz-ktx-warn" role="status">
+                  <span>
+                    선택한 여행 지역(<strong>{{ trip.region }}</strong>)과 KTX 도착역(<strong>{{ ktxStationLabel(trip.ktx.destination) }}</strong>)이 달라요.
+                  </span>
+                  <button type="button" class="os-btn os-btn--sm" @click="syncRegionToKtxDestination">
+                    여행 지역을 {{ ktxStationRegion(trip.ktx.destination) }}(으)로 맞추기
+                  </button>
+                </div>
+
+                <div class="wiz-ktx-form">
+                  <div class="wiz-ktx-stations">
+                    <label class="os-field">
+                      <span>출발역</span>
+                      <select
+                        class="os-select"
+                        aria-label="KTX 출발역"
+                        :value="trip.ktx?.origin || 'SEOUL'"
+                        @change="setKtxOrigin($event.target.value)"
+                      >
+                        <option v-for="st in ktxStations" :key="'o-' + st.code" :value="st.code">
+                          {{ st.label }} ({{ st.region }})
+                        </option>
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      class="os-btn os-btn--sm wiz-ktx-swap"
+                      title="출발역·도착역 바꾸기"
+                      aria-label="출발역과 도착역 바꾸기"
+                      @click="swapKtxStations"
+                    >⇄</button>
+
+                    <label class="os-field">
+                      <span>도착역</span>
+                      <select
+                        class="os-select"
+                        aria-label="KTX 도착역"
+                        :value="trip.ktx?.destination || 'BUSAN'"
+                        @change="setKtxDestination($event.target.value)"
+                      >
+                        <option v-for="st in ktxStations" :key="'d-' + st.code" :value="st.code">
+                          {{ st.label }} ({{ st.region }})
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="wiz-ktx-time-grid">
+                    <label class="os-field">
+                      <span>열차 출발일</span>
+                      <input
+                        v-model="trip.ktx.date"
+                        class="os-input os-mono"
+                        type="date"
+                        aria-label="KTX 열차 출발일"
+                      >
+                    </label>
+                    <label class="os-field">
+                      <span>기준 시각 (한국 시간)</span>
+                      <input
+                        v-model="trip.ktx.time"
+                        class="os-input os-mono"
+                        type="time"
+                        aria-label="KTX 기준 시각"
+                      >
+                    </label>
+                    <div class="os-field">
+                      <span>시간 기준</span>
+                      <div class="wiz-ktx-mode" role="group" aria-label="KTX 시간 기준">
+                        <button
+                          type="button"
+                          class="os-chip"
+                          :aria-pressed="trip.ktx?.mode === 'ARRIVE_BY'"
+                          @click="trip.ktx.mode = 'ARRIVE_BY'"
+                        >이 시간까지 도착</button>
+                        <button
+                          type="button"
+                          class="os-chip"
+                          :aria-pressed="trip.ktx?.mode === 'DEPART_AFTER'"
+                          @click="trip.ktx.mode = 'DEPART_AFTER'"
+                        >이 시간 이후 출발</button>
+                      </div>
                     </div>
-                    <div class="wiz-ktx-times os-mono">
-                      <span>{{ formatKtxClock(train.departureAt) }}</span>
-                      <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
-                      <span>{{ formatKtxClock(train.arrivalAt) }}</span>
-                    </div>
-                    <div class="wiz-ktx-fare os-mono">
-                      <strong>{{ money(train.adultFare) }}</strong>
-                      <small class="os-meta">성인 편도</small>
-                    </div>
+                  </div>
+
+                  <div class="wiz-ktx-search-bar">
+                    <button
+                      type="button"
+                      class="os-btn os-btn--primary os-btn--sm"
+                      :disabled="ktxLoading"
+                      @click="searchKtxTimetable"
+                    >
+                      <OsIcon name="search" :size="13" />
+                      <span>{{ ktxLoading ? 'KTX 시간표 조회 중…' : 'KTX 시간표 조회' }}</span>
+                    </button>
                     <a
-                      class="os-btn os-btn--sm wiz-book-mini"
+                      class="os-btn os-btn--lime os-btn--sm wiz-book-link"
                       href="https://www.letskorail.com/"
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      예매 ↗
+                      🎫 KTX 예매 페이지 바로가기 ↗
                     </a>
+                    <span class="os-meta">원하는 열차 편을 클릭해 일정에 적용할 수 있어요.</span>
+                  </div>
+                </div>
+
+                <p v-if="ktxError" class="os-alert" role="alert">{{ ktxError }}</p>
+
+                <div v-if="ktxSearched && !ktxLoading && !ktxError && !ktxResults.length" class="os-well wiz-ktx-empty" role="status">
+                  <p>조건에 맞는 KTX 열차가 없어요. 출발일이나 기준 시각을 바꿔 다시 검색해 주세요.</p>
+                  <button type="button" class="os-btn os-btn--sm" @click="searchKtxTimetable">다시 조회</button>
+                </div>
+
+                <div v-else-if="ktxResults.length" class="wiz-ktx-results">
+                  <div class="wiz-ktx-results__head">
+                    <span class="os-kicker">KTX TIMETABLE · 최대 10편</span>
+                    <span class="os-meta os-mono">{{ ktxResults.length }}편 조회됨 · 성인 편도 운임 기준</span>
+                  </div>
+                  <ul class="wiz-ktx-list" aria-label="KTX 시간표 목록">
+                    <li
+                      v-for="(train, idx) in ktxResults"
+                      :key="`${train.trainNumber}-${train.departureAt}-${idx}`"
+                      class="wiz-ktx-row"
+                      :class="{ 'is-recommended': trip.ktx?.trainNumber === String(train.trainNumber) && trip.ktx?.departureAt === train.departureAt }"
+                    >
+                      <div class="wiz-ktx-train">
+                        <span v-if="idx === 0" class="os-badge os-badge--lime">추천편</span>
+                        <span class="os-badge os-badge--blue">{{ train.grade }}</span>
+                        <strong class="os-mono">{{ train.trainNumber }}</strong>
+                      </div>
+                      <div class="wiz-ktx-times os-mono">
+                        <span>{{ formatKtxClock(train.departureAt) }}</span>
+                        <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                        <span>{{ formatKtxClock(train.arrivalAt) }}</span>
+                      </div>
+                      <div class="wiz-ktx-fare os-mono">
+                        <strong>{{ train.adultFare != null ? money(train.adultFare) : '확인 불가' }}</strong>
+                        <small class="os-meta">성인 편도</small>
+                      </div>
+                      <div class="wiz-ktx-row-actions">
+                        <button
+                          type="button"
+                          class="os-btn os-btn--sm"
+                          :class="{ 'os-btn--primary': trip.ktx?.trainNumber === String(train.trainNumber) && trip.ktx?.departureAt === train.departureAt }"
+                          @click="selectKtxTrain(train)"
+                        >
+                          {{ trip.ktx?.trainNumber === String(train.trainNumber) && trip.ktx?.departureAt === train.departureAt ? '선택됨' : '선택' }}
+                        </button>
+                        <a
+                          class="os-btn os-btn--sm wiz-book-mini"
+                          href="https://www.letskorail.com/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          예매 ↗
+                        </a>
+                      </div>
+                    </li>
+                  </ul>
+                </div>
+              </template>
+
+              <!-- TAB 3: 고속·시외버스 시간표 (GET /transport/buses/terminals, GET /transport/buses) -->
+              <div v-else class="wiz-ktx-form">
+                <div class="wiz-ktx-mode" role="group" aria-label="버스 유형 선택">
+                  <button
+                    type="button"
+                    class="os-chip"
+                    :aria-pressed="busType === 'EXPRESS'"
+                    @click="busType = 'EXPRESS'; busOriginTerminals = []; busDestTerminals = []; busOriginId = ''; busDestId = ''; busResults = []"
+                  >고속버스</button>
+                  <button
+                    type="button"
+                    class="os-chip"
+                    :aria-pressed="busType === 'INTERCITY'"
+                    @click="busType = 'INTERCITY'; busOriginTerminals = []; busDestTerminals = []; busOriginId = ''; busDestId = ''; busResults = []"
+                  >시외버스</button>
+                </div>
+
+                <div class="wiz-bus-terminals">
+                  <div class="wiz-bus-term-col">
+                    <label class="os-field">
+                      <span>출발 터미널 검색</span>
+                      <div class="wiz-bus-search-row">
+                        <input v-model="busOriginKeyword" class="os-input" type="search" placeholder="예: 서울" @keydown.enter.prevent="searchBusTerminals('origin')">
+                        <button type="button" class="os-btn os-btn--sm" :disabled="busTermLoading || !busOriginKeyword.trim()" @click="searchBusTerminals('origin')">검색</button>
+                      </div>
+                    </label>
+                    <select v-if="busOriginTerminals.length" v-model="busOriginId" class="os-select" aria-label="출발 터미널 선택">
+                      <option v-for="t in busOriginTerminals" :key="t.terminalId" :value="t.terminalId">{{ t.name }}</option>
+                    </select>
+                  </div>
+
+                  <div class="wiz-bus-term-col">
+                    <label class="os-field">
+                      <span>도착 터미널 검색</span>
+                      <div class="wiz-bus-search-row">
+                        <input v-model="busDestKeyword" class="os-input" type="search" placeholder="예: 부산" @keydown.enter.prevent="searchBusTerminals('dest')">
+                        <button type="button" class="os-btn os-btn--sm" :disabled="busTermLoading || !busDestKeyword.trim()" @click="searchBusTerminals('dest')">검색</button>
+                      </div>
+                    </label>
+                    <select v-if="busDestTerminals.length" v-model="busDestId" class="os-select" aria-label="도착 터미널 선택">
+                      <option v-for="t in busDestTerminals" :key="t.terminalId" :value="t.terminalId">{{ t.name }}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="wiz-ktx-time-grid">
+                  <label class="os-field">
+                    <span>기준 시각</span>
+                    <input v-model="busTime" class="os-input os-mono" type="time" aria-label="버스 기준 시각">
+                  </label>
+                  <div class="os-field">
+                    <span>시각 기준</span>
+                    <div class="wiz-ktx-mode" role="group" aria-label="버스 시각 기준">
+                      <button type="button" class="os-chip" :aria-pressed="busMode === 'DEPART_AFTER'" @click="busMode = 'DEPART_AFTER'">이후 출발</button>
+                      <button type="button" class="os-chip" :aria-pressed="busMode === 'ARRIVE_BY'" @click="busMode = 'ARRIVE_BY'">까지 도착</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wiz-ktx-search-bar">
+                  <button type="button" class="os-btn os-btn--primary os-btn--sm" :disabled="busLoading || !busOriginId || !busDestId" @click="searchBusSchedules">
+                    <OsIcon name="search" :size="13" />
+                    <span>{{ busLoading ? '버스 시간표 조회 중…' : '버스 시간표 조회' }}</span>
+                  </button>
+                  <a class="os-btn os-btn--sm wiz-book-link" href="https://www.kobus.co.kr/" target="_blank" rel="noopener noreferrer">
+                    🚌 고속버스 예매 ↗
+                  </a>
+                </div>
+
+                <p v-if="busError" class="os-alert" role="alert">{{ busError }}</p>
+                <p v-else-if="busSearched && !busLoading && !busResults.length" class="os-meta" role="status">
+                  조회된 버스 배차가 없어요. 버스 배차는 며칠 앞까지만 공개되므로 가까운 날짜나 다른 터미널로 다시 검색해 주세요.
+                </p>
+                <ul v-else-if="busResults.length" class="wiz-ktx-list" aria-label="버스 시간표 목록">
+                  <li v-for="(bus, idx) in busResults" :key="idx" class="wiz-ktx-row">
+                    <div class="wiz-ktx-train">
+                      <span v-if="bus.grade" class="os-badge os-badge--blue">{{ bus.grade }}</span>
+                      <strong>{{ bus.originName }} → {{ bus.destinationName }}</strong>
+                    </div>
+                    <div class="wiz-ktx-times os-mono">
+                      <span>{{ formatKtxClock(bus.departureAt) }}</span>
+                      <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                      <span>{{ bus.arrivalAt ? formatKtxClock(bus.arrivalAt) : '미제공' }}</span>
+                    </div>
+                    <div class="wiz-ktx-fare os-mono">
+                      <strong>{{ bus.adultFare != null ? money(bus.adultFare) : '미제공' }}</strong>
+                      <small class="os-meta">성인 편도</small>
+                    </div>
                   </li>
                 </ul>
               </div>
@@ -2702,6 +3147,56 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
   padding-top: 4px;
+}
+
+.wiz-transit-tabs {
+  margin-bottom: 10px;
+}
+
+.wiz-rec-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wiz-rec-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wiz-ktx-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wiz-bus-terminals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wiz-bus-term-col {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wiz-bus-search-row {
+  display: flex;
+  gap: 5px;
+}
+
+.wiz-bus-search-row .os-input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .wiz-bus-terminals {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 520px) {

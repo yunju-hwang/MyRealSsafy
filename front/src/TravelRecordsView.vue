@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, resolveMediaUrl } from './api'
 import NotionBlogEditor from './NotionBlogEditor.vue'
@@ -34,6 +34,28 @@ const recordError = ref('')
 const ownRecord = ref(false)
 const draft = ref(null)
 const photoUrl = ref('')
+const privateBlobUrls = ref({})
+
+function revokePrivateBlobs() {
+  for (const blobUrl of Object.values(privateBlobUrls.value)) {
+    try { URL.revokeObjectURL(blobUrl) } catch {}
+  }
+  privateBlobUrls.value = {}
+}
+
+onBeforeUnmount(revokePrivateBlobs)
+
+function isPrivateMediaUrl(url) {
+  const raw = String(url || '').trim()
+  return raw.startsWith('/api/v1/media/private/')
+    || (currentDiary.value?.visibility === 'PRIVATE' && raw.startsWith('/api/v1/media/'))
+}
+
+function displayDiaryImageUrl(url) {
+  const raw = String(url || '').trim()
+  if (privateBlobUrls.value[raw]) return privateBlobUrls.value[raw]
+  return resolveMediaUrl(raw)
+}
 
 let context = 0
 
@@ -112,10 +134,14 @@ watch([recordId, refresh, () => auth.member?.memberId], async ([id, , memberId],
     if (!active) return
     record.value = data
     if (memberId != null) {
-      await auth.request('/visits/' + data.visitId).then(
-        () => { if (active) ownRecord.value = true },
-        () => {},
-      )
+      if (data.visitId != null) {
+        await auth.request('/visits/' + data.visitId).then(
+          () => { if (active) ownRecord.value = true },
+          () => {},
+        )
+      } else {
+        ownRecord.value = data.memberId == null || Number(data.memberId) === Number(memberId)
+      }
     }
   } catch (error) {
     if (active) recordError.value = error.message || '여행 일기를 불러오지 못했어요.'
@@ -143,7 +169,7 @@ const combinedDiaries = computed(() => {
     source: 'server',
     recordId: item.recordId,
     title: item.title,
-    placeName: item.attractionName,
+    placeName: item.attractionName || '자유 여행 일기',
     visibility: item.visibility,
     createdAt: item.createdAt,
   }))
@@ -176,7 +202,7 @@ async function run(action) {
   } catch (error) {
     if (active()) actionError.value = error.message
   } finally {
-    if (active()) busy.value = false
+    busy.value = false
   }
 }
 
@@ -197,6 +223,7 @@ function parseDiaryBlocks(rawContent) {
   const lines = String(rawContent || '').split('\n')
   const blocks = []
   let bullets = []
+  let checklist = []
 
   const flushBullets = () => {
     if (bullets.length) {
@@ -205,15 +232,27 @@ function parseDiaryBlocks(rawContent) {
     }
   }
 
+  const flushChecklist = () => {
+    if (checklist.length) {
+      blocks.push({ type: 'checklist', items: checklist })
+      checklist = []
+    }
+  }
+
+  const flushLists = () => {
+    flushBullets()
+    flushChecklist()
+  }
+
   for (const raw of lines) {
     const line = raw.trimEnd()
     if (!line.trim()) {
-      flushBullets()
+      flushLists()
       continue
     }
     const imgMatch = line.match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
     if (imgMatch) {
-      flushBullets()
+      flushLists()
       if (isSafeImageUrl(imgMatch[2])) {
         let rest = (imgMatch[1] || '').trim()
         let widthPct = null
@@ -238,37 +277,77 @@ function parseDiaryBlocks(rawContent) {
       continue
     }
     if (/^---+$/.test(line.trim())) {
-      flushBullets()
+      flushLists()
       blocks.push({ type: 'divider' })
       continue
     }
     if (line.startsWith('## ')) {
-      flushBullets()
+      flushLists()
       blocks.push({ type: 'heading', text: line.slice(3) })
       continue
     }
     if (line.startsWith('> 💡 ')) {
-      flushBullets()
+      flushLists()
       blocks.push({ type: 'callout', text: line.slice(4) })
       continue
     }
     if (line.startsWith('> ')) {
-      flushBullets()
+      flushLists()
       blocks.push({ type: 'quote', text: line.slice(2) })
       continue
     }
+    const checkMatch = line.match(/^- \[([ xX])\]\s+(.+)$/)
+    if (checkMatch) {
+      flushBullets()
+      checklist.push({ checked: checkMatch[1].toLowerCase() === 'x', text: checkMatch[2] })
+      continue
+    }
     if (line.startsWith('- ')) {
+      flushChecklist()
       bullets.push(line.slice(2))
       continue
     }
-    flushBullets()
+    flushLists()
     blocks.push({ type: 'paragraph', text: line })
   }
-  flushBullets()
+  flushLists()
   return blocks
 }
 
 const renderedDiaryBlocks = computed(() => parseDiaryBlocks(currentDiary.value?.content || ''))
+
+const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(item => isSafeImageUrl(item.imageUrl)))
+
+watch([currentDiary, renderedDiaryBlocks, validPhotos, () => auth.member?.memberId], async ([diary, blocks, photos], _, onCleanup) => {
+  let active = true
+  revokePrivateBlobs()
+  onCleanup(() => {
+    active = false
+    revokePrivateBlobs()
+  })
+  if (!diary || !auth.member) return
+  const candidateUrls = [
+    ...blocks.filter(b => b.type === 'image').map(b => b.url),
+    ...photos.map(p => p.imageUrl),
+  ].filter(url => isPrivateMediaUrl(url))
+  const uniqueUrls = [...new Set(candidateUrls)]
+  if (!uniqueUrls.length) return
+  const nextMap = {}
+  await Promise.all(uniqueUrls.map(async rawUrl => {
+    try {
+      const blob = await auth.fetchBlob(rawUrl)
+      if (!active || !blob) return
+      nextMap[rawUrl] = URL.createObjectURL(blob)
+    } catch {}
+  }))
+  if (!active) {
+    for (const blobUrl of Object.values(nextMap)) {
+      try { URL.revokeObjectURL(blobUrl) } catch {}
+    }
+    return
+  }
+  privateBlobUrls.value = nextMap
+}, { immediate: true })
 
 const format = date => date ? new Date(date).toLocaleString('ko-KR') : ''
 
@@ -337,7 +416,7 @@ function saveDiary() {
     return run(async active => {
       await auth.request('/records/' + current.recordId, {
         method: 'PATCH',
-        body: { title, content, visibility: current.visibility },
+        body: { title, content, contentFormat: 'MARKDOWN', visibility: current.visibility },
       })
       if (!active()) return
       draft.value = null
@@ -351,9 +430,36 @@ function saveDiary() {
     return run(async active => {
       const result = await auth.request(`/visits/${current.visitId}/records`, {
         method: 'POST',
-        body: { title, content, visibility: current.visibility },
+        body: { title, content, contentFormat: 'MARKDOWN', visibility: current.visibility },
       })
-      if (current.initialPhotoUrl?.trim() && isWebUrl(current.initialPhotoUrl.trim())) {
+      if (current.initialPhotoUrl?.trim() && isSafeImageUrl(current.initialPhotoUrl.trim())) {
+        await auth.request(`/records/${result.recordId}/photos`, {
+          method: 'POST',
+          body: { imageUrl: current.initialPhotoUrl.trim(), displayOrder: 0 },
+        }).catch(() => {})
+      }
+      if (!active()) return
+      draft.value = null
+      page.value = 0
+      await router.push({ path: '/records', query: { recordId: result.recordId } })
+      notice.value = '새 여행 일기를 저장했어요.'
+      refresh.value++
+    })
+  }
+
+  // Create new standalone free server diary (POST /records without visitId)
+  if (current.source === 'new' && !current.visitId && auth.member) {
+    return run(async active => {
+      const result = await auth.request('/records', {
+        method: 'POST',
+        body: {
+          title,
+          content,
+          contentFormat: 'MARKDOWN',
+          visibility: current.visibility || 'PRIVATE',
+        },
+      })
+      if (current.initialPhotoUrl?.trim() && isSafeImageUrl(current.initialPhotoUrl.trim())) {
         await auth.request(`/records/${result.recordId}/photos`, {
           method: 'POST',
           body: { imageUrl: current.initialPhotoUrl.trim(), displayOrder: 0 },
@@ -454,7 +560,7 @@ function photoAction(photoId) {
       if (photoId) {
         await auth.request(path + '/' + photoId, { method: 'DELETE' })
       } else {
-        if (!isWebUrl(photoUrl.value.trim())) throw new Error('HTTP 또는 HTTPS 이미지 주소를 입력해 주세요.')
+        if (!isSafeImageUrl(photoUrl.value.trim())) throw new Error('유효한 이미지 주소를 입력해 주세요.')
         await auth.request(path, {
           method: 'POST',
           body: { imageUrl: photoUrl.value.trim(), displayOrder: (item.photos || []).length },
@@ -467,8 +573,8 @@ function photoAction(photoId) {
   }
 
   // Local diary photo CRUD
-  if (!photoId && !isWebUrl(photoUrl.value.trim())) {
-    actionError.value = 'HTTP 또는 HTTPS 이미지 주소를 입력해 주세요.'
+  if (!photoId && !isSafeImageUrl(photoUrl.value.trim())) {
+    actionError.value = '유효한 이미지 주소를 입력해 주세요.'
     return
   }
   const updated = localDiaries.value.map(entry => {
@@ -483,8 +589,6 @@ function photoAction(photoId) {
   photoUrl.value = ''
   actionError.value = ''
 }
-
-const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(item => isWebUrl(item.imageUrl)))
 </script>
 
 <template>
@@ -605,10 +709,19 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
               </label>
             </div>
 
+            <p
+              v-if="draft.visibility === 'PUBLIC' && String(draft.content || '').includes('/api/v1/media/private/')"
+              class="os-alert os-alert--info"
+              role="status"
+            >
+              비공개로 업로드된 사진은 공개 일기로 전환해도 다른 사용자에게 보이지 않아요. 공개 상태에서 사진을 다시 올려 교체해 주세요.
+            </p>
+
             <NotionBlogEditor
               v-model="draft.content"
               v-model:title="draft.title"
               v-model:images-value="draft.images"
+              :visibility="draft.visibility"
               title-placeholder="여행 일기 제목을 입력하세요"
               body-placeholder="그날의 여행 이야기와 느낌을 자유롭게 기록해 보세요... (이미지 복사·붙여넣기 및 드래그 지원)"
               :disabled="busy"
@@ -668,13 +781,20 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
           </div>
 
           <div class="os-well diary-body-well diary-blog-body">
-            <template v-for="(blk, idx) in renderedDiaryBlocks" :key="'db-' + idx">
+            <p v-if="currentDiary.contentFormat === 'PLAIN_TEXT'" class="diary-content">{{ currentDiary.content }}</p>
+            <template v-else v-for="(blk, idx) in renderedDiaryBlocks" :key="'db-' + idx">
               <h3 v-if="blk.type === 'heading'" class="diary-blog-h3">{{ blk.text }}</h3>
               <div v-else-if="blk.type === 'callout'" class="diary-blog-callout">
                 <span aria-hidden="true">💡</span>
                 <p>{{ blk.text }}</p>
               </div>
               <blockquote v-else-if="blk.type === 'quote'" class="diary-blog-quote">{{ blk.text }}</blockquote>
+              <ul v-else-if="blk.type === 'checklist'" class="diary-blog-checklist">
+                <li v-for="(ci, ciIdx) in blk.items" :key="ciIdx">
+                  <input type="checkbox" :checked="ci.checked" disabled>
+                  <span>{{ ci.text }}</span>
+                </li>
+              </ul>
               <ul v-else-if="blk.type === 'bullets'" class="diary-blog-list">
                 <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
               </ul>
@@ -685,7 +805,7 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
                 :class="`is-align-${blk.align || 'left'}`"
                 :style="blk.widthPct ? { width: blk.widthPct + '%' } : undefined"
               >
-                <img :src="resolveMediaUrl(blk.url)" :alt="blk.caption || '여행 일기 사진'" loading="lazy">
+                <img :src="displayDiaryImageUrl(blk.url)" :alt="blk.caption || '여행 일기 사진'" loading="lazy">
                 <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
               </figure>
               <p v-else class="diary-content">{{ blk.text }}</p>
@@ -699,7 +819,7 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
             <div v-if="validPhotos.length" class="diary-photo-grid">
               <figure v-for="photo in validPhotos" :key="photo.photoId" class="os-panel diary-photo-card">
                 <div class="diary-photo-frame">
-                  <img :src="photo.imageUrl" alt="여행 일기 사진" loading="lazy">
+                  <img :src="displayDiaryImageUrl(photo.imageUrl)" alt="여행 일기 사진" loading="lazy">
                 </div>
                 <figcaption v-if="currentDiary.editable" class="diary-photo-foot">
                   <button type="button" class="os-btn os-btn--danger os-btn--sm" :disabled="busy" @click="photoAction(photo.photoId)">
@@ -716,11 +836,11 @@ const validPhotos = computed(() => (currentDiary.value?.photos || []).filter(ite
                 <input
                   v-model="photoUrl"
                   class="os-input"
-                  type="url"
+                  type="text"
                   maxlength="500"
                   required
                   aria-label="여행 일기 사진 주소"
-                  placeholder="https://example.com/photo.jpg"
+                  placeholder="https://example.com/photo.jpg 또는 /api/v1/media/..."
                   :readonly="busy"
                 >
                 <button type="submit" class="os-btn os-btn--sm" :disabled="busy">

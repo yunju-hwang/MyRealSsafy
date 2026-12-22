@@ -13,6 +13,7 @@ import TripResult from './TripResult.vue'
 import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
 import { photoUrl } from '../placePhotos'
+import { REGION_COORDS, REGION_DEFAULT_STATION } from './transportCatalog'
 
 const props = defineProps({ testOnly: Boolean })
 const route = useRoute()
@@ -45,7 +46,11 @@ const proposal = ref(null)
 const previousProposal = ref(null)
 const approvedPlanId = ref(null)
 const approving = ref(false)
+const generating = ref(false)
 const requestingProposal = ref(false)
+const generateError = ref('')
+const generateErrorCode = ref('')
+const lastGenerateRegenerate = ref(false)
 const plannerPrompt = ref('')
 const plannerReply = ref(null)
 const plannerBusy = ref(false)
@@ -53,6 +58,8 @@ const conversationId = ref(null)
 const conditionRegion = ref(null)
 const proposalVersions = ref([])
 const notice = ref('')
+const budgetInsufficient = ref(false)
+const conditionsRef = ref(null)
 const savedId = ref(null)
 const saved = ref(false)
 let generation = 0
@@ -212,20 +219,48 @@ async function rejectProposal() {
 const toolbarModeLabel = computed(() => {
   if (stage.value === 'quiz') return '성향 진단 프로그램'
   if (stage.value === 'profile') return '여행 성향 진단서'
-  if (stage.value === 'loading') return 'AI 일정 생성 중'
+  if (stage.value === 'loading') return generateError.value ? 'AI 일정 생성 실패' : 'AI 일정 생성 중'
   if (stage.value === 'result') return 'AI 일정 문서'
   return '일정 설계 마법사'
 })
+
+const needsConditionEdit = computed(() =>
+  ['KTX_DESTINATION_MISMATCH', 'KTX_NO_MATCHING_TRAIN', 'KTX_SELECTION_UNAVAILABLE',
+    'BUS_DESTINATION_MISMATCH', 'BUS_SELECTION_UNAVAILABLE', 'BUS_FARE_UNAVAILABLE',
+    'INVALID_TRANSPORT_SELECTION', 'AI_BUDGET_INSUFFICIENT'].includes(generateErrorCode.value),
+)
 
 function go(next) {
   if ((next === 'welcome' || next === 'intro') && !trip.value) trip.value = initConditions(answers.value)
   stage.value = next
   notice.value = ''
+  if (next !== 'loading' && next !== 'result') {
+    generateError.value = ''
+    generateErrorCode.value = ''
+  }
+  if (next !== 'conditions') budgetInsufficient.value = false
   nextTick(() => {
     const host = focusedStep.value?.closest?.('.os-window__body')
     if (host) host.scrollTop = 0
     focusedStep.value?.focus({ preventScroll: true })
   })
+}
+
+function editConditionsFromError() {
+  const code = generateErrorCode.value
+  generateError.value = ''
+  generateErrorCode.value = ''
+  go('conditions')
+  if (code === 'AI_BUDGET_INSUFFICIENT') {
+    nextTick(() => conditionsRef.value?.jumpTo?.('budget'))
+  } else if (code.startsWith('KTX_') || code.startsWith('BUS_') || code === 'INVALID_TRANSPORT_SELECTION') {
+    nextTick(() => conditionsRef.value?.jumpTo?.('transport'))
+  }
+}
+
+function retryGenerate() {
+  if (generating.value || plannerBusy.value || approving.value) return
+  generate(lastGenerateRegenerate.value)
 }
 function select(option) {
   answers.value[questionIndex.value] = [option]
@@ -283,10 +318,46 @@ function saveProfile() {
 }
 function stopLoading() {
   generation++
+  generating.value = false
+  requestingProposal.value = false
+  generateError.value = ''
+  generateErrorCode.value = ''
   go(loadingWasResult ? 'result' : 'conditions')
 }
+
+function formatGenerateError(error) {
+  if (error?.code === 'KTX_DESTINATION_MISMATCH') {
+    return 'KTX 도착역과 여행 지역이 달라요. 도착역과 여행 지역을 맞춰 다시 시도해 주세요.'
+  }
+  if (error?.code === 'KTX_NO_MATCHING_TRAIN') {
+    return '선택한 날짜와 시간에 맞는 열차가 없어요. 출발일이나 기준 시각을 바꿔 다시 시도해 주세요.'
+  }
+  if (error?.code === 'AI_BUDGET_INSUFFICIENT') {
+    return '현재 인원과 여행 기간으로는 설정하신 예산에 맞추기 어려워요. 예산을 늘리거나 "예산 미정"으로 변경해 다시 시도해 주세요.'
+  }
+  if (error?.code === 'KTX_SELECTION_UNAVAILABLE') {
+    return '선택한 KTX 열차를 현재 시간표에서 찾을 수 없어요. KTX 시간표를 다시 조회해 선택해 주세요.'
+  }
+  if (error?.code === 'KTX_API_NOT_CONFIGURED') {
+    return '서버에 TAGO 열차정보 인증키(TAGO_TRAIN_API_KEY)가 설정되지 않았습니다.'
+  }
+  if (error?.code === 'BUS_SELECTION_UNAVAILABLE') {
+    return '선택한 버스 편을 다시 조회할 수 없어요. 교통편을 다시 검색해 선택해 주세요.'
+  }
+  if (error?.code === 'BUS_DESTINATION_MISMATCH') {
+    return '선택한 버스의 도착 지역·출발일과 여행 조건이 일치하지 않아요. 지역과 날짜를 확인해 주세요.'
+  }
+  if (error?.code === 'BUS_FARE_UNAVAILABLE') {
+    return '선택한 버스 편의 운임 정보가 제공되지 않아 예산 검증이 어렵습니다. 다른 편을 선택하거나 예산을 미정으로 설정해 주세요.'
+  }
+  if (error?.code === 'INVALID_TRANSPORT_SELECTION') {
+    return 'KTX와 버스를 동시에 적용할 수 없어요. 하나만 선택해 주세요.'
+  }
+  return error?.message || 'AI 여행 일정을 생성하지 못했어요. 잠시 후 다시 시도해 주세요.'
+}
+
 async function generate(regenerate = false) {
-  if (plannerBusy.value || approving.value) return
+  if (generating.value || plannerBusy.value || approving.value) return
   const current = copy(trip.value)
   if (!current.start || !current.end) {
     notice.value = '여행 조건에서 날짜를 선택한 후 다시 시도해 주세요.'
@@ -305,8 +376,15 @@ async function generate(regenerate = false) {
   }
   const attempt = ++generation
   loadingWasResult = regenerate
+  lastGenerateRegenerate.value = regenerate
+  generating.value = true
   requestingProposal.value = false
-  go('loading')
+  generateError.value = ''
+  generateErrorCode.value = ''
+  budgetInsufficient.value = false
+  if (!regenerate) {
+    go('loading')
+  }
   try {
     const catalog = await api('/regions')
     if (attempt !== generation) return
@@ -324,7 +402,9 @@ async function generate(regenerate = false) {
     if (!preferences.length) {
       preferences.push(...(plannerReply.value?.savedPreferences || []).map(item => item.value).filter(Boolean))
     }
-    const ktxEnabled = Boolean(current.ktx?.enabled)
+    const transportType = transportCodes[current.transport] || null
+    const busPayload = current.busSelection && !current.ktx?.enabled ? current.busSelection : null
+    const ktxEnabled = Boolean(current.ktx?.enabled && !busPayload)
     const ktxPayload = ktxEnabled
       ? {
           origin: current.ktx.origin || 'SEOUL',
@@ -332,14 +412,26 @@ async function generate(regenerate = false) {
           date: current.ktx.date || current.start,
           time: current.ktx.time || '11:00',
           mode: current.ktx.mode || 'ARRIVE_BY',
+          ...(current.ktx.trainNumber ? { trainNumber: String(current.ktx.trainNumber) } : {}),
+          ...(current.ktx.departureAt ? { departureAt: current.ktx.departureAt } : {}),
         }
       : null
-    const effectiveStartDate = ktxEnabled
-      ? (current.ktx.recommendedArrivalDate || ktxPayload.date || current.start)
-      : current.start
+
+    const effectiveStartDate = current.planSelectionStartDate
+      || (ktxEnabled ? (current.ktx.recommendedArrivalDate || ktxPayload.date || current.start) : current.start)
     const effectiveEndDate = current.end && current.end >= effectiveStartDate
       ? current.end
       : plusDays(effectiveStartDate, Math.max(0, (current.days || 1) - 1))
+
+    // 대중교통 선택 + ktx/bus 직접 미선택 시 서버 자동 KTX 추천용 origin / originStation / departureTime 전달
+    const autoOriginPayload = {}
+    if (transportType === 'PUBLIC_TRANSPORT' && !ktxPayload && !busPayload && current.departureRegion) {
+      const originCoord = REGION_COORDS[current.departureRegion]
+      const originStation = REGION_DEFAULT_STATION[current.departureRegion]
+      if (originCoord) autoOriginPayload.origin = originCoord
+      else if (originStation) autoOriginPayload.originStation = originStation
+      autoOriginPayload.departureTime = current.departureTime || '08:00'
+    }
 
     const transitNoteParts = []
     if (current.departureRegion) transitNoteParts.push(`출발 지역: ${current.departureRegion}`)
@@ -350,17 +442,23 @@ async function generate(regenerate = false) {
       .filter(Boolean)
       .join(' ')
 
+    const targetRegionCode = current.selectedRegionCode || regionCodes[current.region]
+    const matchedRegion = (targetRegionCode && provinces.find(item => item.regionCode === String(targetRegionCode)))
+      || region
+
     const body = {
       conversationId: id,
-      regionId: conditionRegion.value?.label === current.region ? conditionRegion.value.id : region.regionId,
+      regionId: conditionRegion.value?.label === current.region ? conditionRegion.value.id : matchedRegion.regionId,
       startDate: effectiveStartDate,
       endDate: effectiveEndDate,
       travelerCount: current.people,
       budget: current.budget,
-      transportType: transportCodes[current.transport] || null,
+      transportType,
       preferences: preferences.length ? preferences.slice(0, 20) : null,
       message: combinedNotes || null,
+      ...autoOriginPayload,
       ...(ktxPayload ? { ktx: ktxPayload } : {}),
+      ...(busPayload ? { bus: busPayload } : {}),
     }
     const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body })
     if (attempt !== generation) return
@@ -368,17 +466,24 @@ async function generate(regenerate = false) {
     previousProposal.value = null
     proposalVersions.value = [result]
     approvedPlanId.value = null
+    budgetInsufficient.value = false
+    generateError.value = ''
+    generateErrorCode.value = ''
     go('result')
     notice.value = 'AI 여행 일정이 생성되었어요! 아래 일정을 확인하고 "내 여행에 담기"로 저장해 보세요.'
   } catch (error) {
     if (attempt !== generation) return
-    go(regenerate ? 'result' : 'conditions')
-    if (error?.code === 'KTX_NO_MATCHING_TRAIN') {
-      notice.value = '선택한 날짜와 시간에 맞는 KTX 열차가 없어요. KTX 출발일과 기준 시각을 다시 선택해 주세요.'
-    } else if (error?.code === 'KTX_DESTINATION_MISMATCH') {
-      notice.value = 'KTX 도착역과 선택한 여행 지역이 일치하지 않아요. 도착역과 여행 지역을 맞춰 주세요.'
-    } else {
-      notice.value = error.message || 'AI 여행 일정을 생성하지 못했어요.'
+    generateErrorCode.value = error?.code || ''
+    generateError.value = formatGenerateError(error)
+    budgetInsufficient.value = error?.code === 'AI_BUDGET_INSUFFICIENT'
+    if (regenerate) {
+      // 기존 일정 재생성 실패 시 이전 결과 화면을 그대로 유지한 채 오류 안내 + 다시 시도 표시
+      stage.value = 'result'
+    }
+  } finally {
+    if (attempt === generation) {
+      generating.value = false
+      requestingProposal.value = false
     }
   }
 }
@@ -474,6 +579,14 @@ onBeforeUnmount(() => {
       <p class="os-alert os-alert--info" role="status">
         <OsIcon name="info" :size="15" />
         <span>{{ notice }}</span>
+        <button
+          v-if="budgetInsufficient"
+          type="button"
+          class="os-btn os-btn--sm os-btn--primary"
+          @click="stage = 'conditions'; nextTick(() => conditionsRef?.jumpTo?.('budget'))"
+        >
+          예산 입력으로 이동
+        </button>
       </p>
     </div>
 
@@ -547,14 +660,55 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- STAGE: LOADING (OS Subwindow Dialog) -->
+    <!-- STAGE: LOADING / FAILURE (OS Subwindow Dialog) -->
     <div v-else-if="stage === 'loading'" class="loading-shell">
       <section class="os-subwindow loading-dialog" aria-label="AI 여행 일정 생성">
         <div class="os-subwindow__bar">
           <span>AI 일정 생성기</span>
-          <span class="os-mono">WORKING</span>
+          <span class="os-mono">{{ generateError ? 'ERROR' : 'WORKING' }}</span>
         </div>
-        <div class="os-subwindow__body loading-body">
+
+        <div v-if="generateError" class="os-subwindow__body loading-body" role="alert">
+          <div class="loading-head">
+            <OsIcon name="info" :size="36" />
+            <div>
+              <h1>일정을 생성하지 못했어요</h1>
+              <p class="os-meta">입력하신 여행 조건은 그대로 유지되어 있어요.</p>
+            </div>
+          </div>
+
+          <p class="os-alert">{{ generateError }}</p>
+
+          <div class="os-well loading-preserved os-mono">
+            <span>{{ trip.region || '지역 미정' }}</span>
+            <span v-if="trip.start && trip.end">· {{ trip.start }} ~ {{ trip.end }}</span>
+            <span>· {{ trip.people }}명</span>
+            <span>· {{ trip.transport }}</span>
+          </div>
+
+          <div class="loading-actions">
+            <button
+              type="button"
+              class="os-btn os-btn--primary"
+              :disabled="generating || plannerBusy || approving"
+              @click="retryGenerate"
+            >
+              <OsIcon name="refresh" :size="13" />
+              <span>{{ generating ? '다시 시도 중…' : '다시 시도' }}</span>
+            </button>
+            <button
+              type="button"
+              class="os-btn"
+              :class="{ 'os-btn--lime': needsConditionEdit }"
+              :disabled="generating"
+              @click="editConditionsFromError"
+            >
+              조건 수정
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="os-subwindow__body loading-body">
           <div class="loading-head">
             <OsIcon name="planner" :size="36" />
             <div>
@@ -583,6 +737,36 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
+    </div>
+
+    <!-- Regenerate In-Progress / Failure Banner on Result Stage (keeps previous result intact!) -->
+    <div v-if="stage === 'result' && (generating || generateError)" class="planner-notice-wrap">
+      <div v-if="generating" class="os-alert os-alert--info" role="status">
+        <OsIcon name="planner" :size="15" />
+        <span>새로운 AI 여행 일정을 다시 생성하고 있어요…</span>
+      </div>
+      <div v-else class="os-alert planner-regen-error" role="alert">
+        <OsIcon name="info" :size="15" />
+        <span class="planner-regen-error__text">{{ generateError }}</span>
+        <div class="planner-regen-error__actions">
+          <button
+            type="button"
+            class="os-btn os-btn--sm os-btn--primary"
+            :disabled="generating || plannerBusy || approving"
+            @click="retryGenerate"
+          >
+            다시 시도
+          </button>
+          <button
+            type="button"
+            class="os-btn os-btn--sm"
+            :disabled="generating"
+            @click="editConditionsFromError"
+          >
+            조건 수정
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- AI Planner Prompt Bar (Conditions & Pending Proposal Modification) -->
@@ -634,7 +818,7 @@ onBeforeUnmount(() => {
       :proposal="proposal"
       :previous-proposal="previousProposal"
       :approved-plan-id="approvedPlanId"
-      :approving="approving"
+      :approving="approving || generating"
       :saved="saved"
       :saved-id="savedId"
       :cover="destinationImage(trip.region)"
@@ -645,6 +829,7 @@ onBeforeUnmount(() => {
 
     <!-- STAGE: CONDITIONS / WELCOME / INTRO (Desktop Wizard) -->
     <TripConditions
+      ref="conditionsRef"
       v-else-if="stage !== 'quiz' && stage !== 'profile' && stage !== 'loading'"
       v-model="trip"
       :profile="profile"
@@ -663,6 +848,31 @@ onBeforeUnmount(() => {
 .planner-app[data-stage='result'] {
   flex: none;
   min-height: 100%;
+}
+
+.loading-preserved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+.planner-regen-error {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.planner-regen-error__text {
+  flex: 1 1 220px;
+}
+
+.planner-regen-error__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .planner-ai-pending {

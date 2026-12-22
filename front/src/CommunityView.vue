@@ -69,6 +69,7 @@ const isAuthor = computed(() => auth.member?.memberId === detail.value?.post.mem
 const refreshList = ref(0)
 const refreshDetail = ref(0)
 const refreshComments = ref(0)
+const refreshNoticeDetail = ref(0)
 
 function login(query = {}, course = null) {
   const next = router.resolve({ path: '/community', query: { ...route.query, ...query } }).fullPath
@@ -300,7 +301,7 @@ watch([selectedId, selectedNoticeId, moderation, refreshList], async ([postId, n
   }
 }, { immediate: true })
 
-watch(selectedNoticeId, async (id, _, onCleanup) => {
+watch([selectedNoticeId, refreshNoticeDetail], async ([id], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   noticeDetail.value = null
@@ -442,6 +443,34 @@ function editPost() {
   }
 }
 
+function editNotice() {
+  if (!noticeDetail.value) return
+  actionError.value = ''
+  attachmentsError.value = ''
+  draft.value = {
+    noticeId: noticeDetail.value.noticeId,
+    isPinned: noticeDetail.value.isPinned ?? true,
+    boardType: 'FREE',
+    title: noticeDetail.value.title || '',
+    content: noticeDetail.value.content || '',
+    planId: '',
+    planTitle: '',
+    images: '',
+  }
+}
+
+function deleteNotice() {
+  if (!noticeDetail.value || !window.confirm('이 공지사항을 삭제할까요?')) return
+  const id = noticeDetail.value.noticeId
+  return runAction(async active => {
+    await auth.request('/admin/notices/' + id, { method: 'DELETE' })
+    if (!active()) return
+    notices.value = notices.value.filter(item => item.noticeId !== id)
+    refreshList.value++
+    if (selectedNoticeId.value === String(id)) await router.replace('/community')
+  })
+}
+
 async function runAction(action) {
   if (!auth.member) return login()
   if (busy.value) return
@@ -484,6 +513,43 @@ function savePost() {
     if (imageUrls.length > 10 || imageUrls.some(url => url.length > 500 || !webUrl(url))) {
       throw new Error('이미지는 HTTP 또는 HTTPS 주소로 최대 10개 입력해 주세요.')
     }
+
+    // 관리자가 커뮤니티에서 새 글을 작성하거나 공지를 수정하면 상단 공지사항으로 자동 등록/반영
+    if (admin.value && (input.noticeId || !input.postId)) {
+      const extraImages = imageUrls.filter(url => !input.content.includes(url))
+      const noticeContent = extraImages.length
+        ? `${input.content.trim()}\n\n${extraImages.map(url => `![사진](${url})`).join('\n')}`
+        : input.content.trim()
+      const createdOrUpdated = await auth.request(
+        input.noticeId ? `/admin/notices/${input.noticeId}` : '/admin/notices',
+        {
+          method: input.noticeId ? 'PATCH' : 'POST',
+          body: {
+            title: input.title.trim(),
+            content: noticeContent.slice(0, 10000),
+            isPinned: input.noticeId ? Boolean(input.isPinned) : true,
+          },
+        },
+      )
+      if (!active()) return
+      draft.value = null
+      activityTab.value = 'all'
+      moderation.value = false
+      if (createdOrUpdated?.noticeId != null) {
+        notices.value = [
+          createdOrUpdated,
+          ...notices.value.filter(item => item.noticeId !== createdOrUpdated.noticeId),
+        ].slice(0, 5)
+      }
+      refreshList.value++
+      if (input.noticeId && selectedNoticeId.value === String(input.noticeId)) {
+        refreshNoticeDetail.value++
+      } else if (selectedId.value || selectedNoticeId.value) {
+        await router.push('/community')
+      }
+      return
+    }
+
     const body = { boardType: input.boardType, title: input.title.trim(), content: input.content.trim(), imageUrls }
     if (input.planId && Number(input.planId) !== Number(input.originalPlanId)) body.planId = Number(input.planId)
     const result = await auth.request(input.postId ? '/posts/' + input.postId : '/posts',
@@ -643,6 +709,7 @@ function parseBlogBlocks(rawContent) {
 }
 
 const renderedPostBlocks = computed(() => parseBlogBlocks(detail.value?.post?.content || ''))
+const renderedNoticeBlocks = computed(() => parseBlogBlocks(noticeDetail.value?.content || ''))
 
 const extraGalleryImages = computed(() => {
   const all = (detail.value?.imageUrls || []).filter(isSafeImageUrl)
@@ -746,9 +813,12 @@ function formatDate(value) {
       <form v-if="draft" class="os-panel cm-compose" @submit.prevent="savePost">
         <div class="cm-compose__head">
           <OsIcon name="edit" :size="16"/>
-          <h2>{{ draft.postId ? '게시글 수정' : '새 블로그 게시글 작성' }}</h2>
-          <span class="os-badge os-badge--lime">NOTION STYLE</span>
-          <label class="cm-compose__board-pick">
+          <h2>
+            {{ draft.noticeId ? '공지사항 수정' : draft.postId ? '게시글 수정' : admin ? '새 공지사항 작성' : '새 블로그 게시글 작성' }}
+          </h2>
+          <span v-if="admin && !draft.postId" class="os-badge os-badge--lime">상단 공지 자동 등록</span>
+          <span v-else class="os-badge os-badge--lime">NOTION STYLE</span>
+          <label v-if="!admin || draft.postId" class="cm-compose__board-pick">
             <span class="sr-only">게시판 선택</span>
             <select v-model="draft.boardType" class="os-select cm-compose__board-select" :disabled="busy" aria-label="게시판">
               <option v-for="(label, key) in boards" :key="key" :value="key">{{ label }}</option>
@@ -757,6 +827,11 @@ function formatDate(value) {
         </div>
 
         <div class="cm-compose__body">
+          <p v-if="admin && !draft.postId" class="os-alert os-alert--info" role="status">
+            <OsIcon name="bell" :size="14"/>
+            <span>관리자 계정으로 작성한 글은 커뮤니티 상단 공지사항에 자동으로 등록됩니다.</span>
+          </p>
+
           <NotionBlogEditor
             v-model="draft.content"
             v-model:title="draft.title"
@@ -764,7 +839,7 @@ function formatDate(value) {
             :disabled="busy"
           />
 
-          <details class="os-well cm-details" :open="Boolean(draft.planId)">
+          <details v-if="!admin || draft.postId" class="os-well cm-details" :open="Boolean(draft.planId)">
             <summary class="cm-details__summary">
               <OsIcon name="map" :size="14"/>
               <span>여행 일정 지도 첨부</span>
@@ -795,7 +870,7 @@ function formatDate(value) {
           <div class="cm-actions">
             <button class="os-btn os-btn--primary" :disabled="busy">
               <OsIcon name="check" :size="14"/>
-              <span>게시글 발행</span>
+              <span>{{ admin && !draft.postId ? '공지사항 등록' : '게시글 발행' }}</span>
             </button>
             <button type="button" class="os-btn" :disabled="busy" @click="draft = null">취소</button>
           </div>
@@ -824,9 +899,42 @@ function formatDate(value) {
             </div>
             <h2 class="cm-article__title">{{ noticeDetail.title }}</h2>
           </header>
-          <div class="cm-article__body">
-            <p class="community-content">{{ noticeDetail.content }}</p>
+          <div class="cm-article__body cm-blog-body">
+            <template v-for="(blk, idx) in renderedNoticeBlocks" :key="'nb-' + idx">
+              <h3 v-if="blk.type === 'heading'" class="cm-blog-h3">{{ blk.text }}</h3>
+              <div v-else-if="blk.type === 'callout'" class="cm-blog-callout">
+                <span aria-hidden="true">💡</span>
+                <p>{{ blk.text }}</p>
+              </div>
+              <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote">{{ blk.text }}</blockquote>
+              <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list">
+                <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
+              </ul>
+              <hr v-else-if="blk.type === 'divider'" class="cm-blog-divider">
+              <figure
+                v-else-if="blk.type === 'image'"
+                class="cm-blog-figure"
+                :class="`is-align-${blk.align || 'left'}`"
+                :style="blk.widthPct ? { width: blk.widthPct + '%' } : undefined"
+              >
+                <img class="community-attachment" :src="resolveMediaUrl(blk.url)" :alt="blk.caption || ''" loading="lazy">
+                <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
+              </figure>
+              <p v-else class="community-content">{{ blk.text }}</p>
+            </template>
           </div>
+          <footer v-if="admin" class="cm-article__foot">
+            <div class="cm-actions">
+              <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="editNotice">
+                <OsIcon name="edit" :size="13"/>
+                <span>공지 수정</span>
+              </button>
+              <button type="button" class="os-btn os-btn--sm os-btn--danger" :disabled="busy" @click="deleteNotice">
+                <OsIcon name="trash" :size="13"/>
+                <span>공지 삭제</span>
+              </button>
+            </div>
+          </footer>
         </article>
       </template>
 

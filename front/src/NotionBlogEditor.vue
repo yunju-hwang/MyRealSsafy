@@ -17,6 +17,7 @@ const props = defineProps({
   title: { type: String, default: '' },
   titlePlaceholder: { type: String, default: '제목을 입력하세요...' },
   bodyPlaceholder: { type: String, default: '여행 이야기를 자유롭게 작성해 보세요... (이미지 복사·붙여넣기 및 드래그 지원)' },
+  visibility: { type: String, default: 'PUBLIC' },
   disabled: { type: Boolean, default: false },
 })
 
@@ -716,7 +717,7 @@ async function uploadImageFile(file) {
   try {
     const formData = new FormData()
     formData.append('file', normalized)
-    formData.append('visibility', 'PUBLIC')
+    formData.append('visibility', props.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC')
     const data = await auth.request('/media/images', { method: 'POST', body: formData })
     const uploadedUrl = String(data?.url || '').trim()
     if (!isSafeImageUrl(uploadedUrl)) {
@@ -738,13 +739,14 @@ async function importImageFromUrl(url) {
   try {
     const data = await auth.request('/media/images/from-url', {
       method: 'POST',
-      body: { url, visibility: 'PUBLIC' },
+      body: { url, visibility: props.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC' },
     })
     const uploadedUrl = String(data?.url || '').trim()
     if (!isSafeImageUrl(uploadedUrl)) {
       throw new Error('올바르지 않은 이미지 주소가 반환되었습니다.')
     }
     insertInlineImage(uploadedUrl, '')
+    showImageUrlBar.value = false
   } catch (cause) {
     uploadError.value = cause.message || '사진 가져오기에 실패했어요.'
   } finally {
@@ -786,9 +788,15 @@ function onBodyPaste(seg, event) {
   }
 
   const pastedText = clipboard.getData?.('text/plain')?.trim() || clipboard.getData?.('text')?.trim() || ''
+  if (pastedText.startsWith('data:image/')) {
+    event.preventDefault()
+    if (auth.member) importImageFromUrl(pastedText)
+    return
+  }
   if (isWebUrl(pastedText) && /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(pastedText)) {
     event.preventDefault()
-    insertInlineImage(pastedText, '')
+    if (auth.member) importImageFromUrl(pastedText)
+    else insertInlineImage(pastedText, '')
     return
   }
 
@@ -798,7 +806,7 @@ function onBodyPaste(seg, event) {
     if (imgMatch) {
       const src = imgMatch[1]
       event.preventDefault()
-      if (src.startsWith('data:image/')) {
+      if (auth.member) {
         importImageFromUrl(src)
       } else if (isSafeImageUrl(src)) {
         insertInlineImage(src, '')

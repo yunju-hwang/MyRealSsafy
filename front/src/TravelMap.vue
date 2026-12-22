@@ -487,7 +487,21 @@ watch(selection, () => {
                 title="카카오맵 길찾기"
                 aria-label="카카오맵 길찾기"
               >
-                🧭
+                <svg class="tb-kpop__nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M10 2.2 17.8 10 10 17.8 2.2 10 10 2.2Z"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M7.5 12.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h3.7m0 0-2-2m2 2-2 2"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
               </a>
               <button
                 v-if="active.attractionId"
@@ -1055,23 +1069,28 @@ watch(selection, () => {
 .tb-kpop__nav {
   display: inline-grid;
   place-items: center;
-  min-width: 30px;
-  height: 25px;
-  padding: 0 8px;
-  border: 1px solid #18181b;
-  border-radius: 999px;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 12.5px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #18181b;
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
 }
 .tb-kpop__nav:hover {
-  background: #27272a;
-  border-color: #27272a;
-  color: #ffffff;
+  background: rgba(24, 24, 27, 0.08);
+  color: #18181b;
   text-decoration: none;
+  transform: scale(1.06);
+}
+.tb-kpop__nav-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 .tb-kpop__more {
   justify-self: start;
