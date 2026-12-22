@@ -275,6 +275,7 @@
             <arg column="popularity" javaType="_long"/>
             <arg column="hub_rank" javaType="java.lang.Integer"/>
             <arg column="landmark_priority" javaType="java.lang.Integer"/>
+            <arg column="indoor_type" javaType="string"/>
         </constructor>
     </resultMap>
 
@@ -294,7 +295,7 @@
             <choose>
                 <when test="regionId != null and typeId == null">highlight.display_order</when>
                 <otherwise>NULL</otherwise>
-            </choose> AS landmark_priority
+            </choose> AS landmark_priority, a.indoor_type
         FROM attractions AS a
         JOIN regions AS r ON r.region_id = a.region_id
         <include refid="latestHubRankJoin"/>

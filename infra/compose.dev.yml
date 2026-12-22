@@ -12,6 +12,32 @@ services:
       - mysql-data:/var/lib/mysql
       - ../docs/database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
 
+  # 관광지 실내외 분류. up 할 때마다 한 번 실행하고 종료하며, UNKNOWN만 채우므로 반복 실행해도 안전하다.
+  # 관광지를 새로 수집했다면 다시 up 하면 된다.
+  classify-attractions:
+    image: mysql:8.4
+    depends_on:
+      - mysql
+    environment:
+      MYSQL_USER: ${DB_USERNAME:-myrealssafy}
+      MYSQL_PWD: ${DB_PASSWORD:?Set DB_PASSWORD in back/.env}
+    volumes:
+      - ../back/database/migrations/013-classify-attraction-environment.sql:/classify.sql:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        db() { mysql -h mysql -u"$$MYSQL_USER" --default-character-set=utf8mb4 myrealssafy "$$@"; }
+        for i in $$(seq 60); do
+          if db -e 'SELECT 1 FROM attractions LIMIT 1' >/dev/null 2>&1; then
+            db < /classify.sql && db -t -e 'SELECT indoor_type, COUNT(*) AS count FROM attractions GROUP BY indoor_type'
+            exit $$?
+          fi
+          sleep 2
+        done
+        echo 'MySQL 또는 attractions 테이블을 확인하지 못했습니다.' >&2
+        exit 1
+    restart: "no"
+
   redis:
     image: redis:7.4
     ports:

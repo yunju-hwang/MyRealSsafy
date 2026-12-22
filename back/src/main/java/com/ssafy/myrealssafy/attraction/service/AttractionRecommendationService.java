@@ -46,7 +46,8 @@ public class AttractionRecommendationService {
                     : row.popularity() > 0 ? "회원의 찜과 방문 기록을 기준으로 추천해요."
                     : "선택한 검색 조건에 해당하는 관광지예요.";
             return new Recommendation(row.attractionId(), row.name(), row.typeId(), row.address(),
-                    row.latitude(), row.longitude(), row.score(), reason, row.hubRank(), row.landmarkPriority());
+                    row.latitude(), row.longitude(), row.score(), reason, row.hubRank(), row.landmarkPriority(),
+                    row.environmentType());
         }).toList();
     }
 
@@ -68,5 +69,6 @@ public class AttractionRecommendationService {
     }
 
     public record Recommendation(long attractionId, String name, int typeId, String address, BigDecimal latitude,
-                                 BigDecimal longitude, int score, String reason, Integer hubRank, Integer landmarkPriority) {}
+                                 BigDecimal longitude, int score, String reason, Integer hubRank, Integer landmarkPriority,
+                                 String environmentType) {}
 }
