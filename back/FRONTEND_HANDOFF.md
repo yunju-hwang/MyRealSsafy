@@ -65,6 +65,25 @@
 - `data.proposedPlan.budgetEstimate`에서 `meals`, `transport`, `lodging`, `activities`, `total`, `assumptions`를 받습니다. 여행 전체의 추정치로 표시하고, `days[].items[].estimatedCost`는 그 장소에 배정한 인원 전체 추정 활동비로 표시해 주세요.
 - `422 AI_BUDGET_INSUFFICIENT`가 오면 현재 인원과 기간으로 추정 비용을 맞추기 어렵다고 알려주고 예산 입력 단계로 돌아갈 수 있게 해 주세요.
 
+### 버스 자동 추천과 날씨 변경 제안
+
+- 대중교통 일정에서 KTX가 없거나 예산을 넘으면 고속·시외버스를, 버스도 없으면 ITX·무궁화호를 자동으로 고릅니다. 절약 취향이면 14시 전에 도착하는 버스와 KTX를 비교합니다. 버스는 `data.proposedPlan.bus`, 돌아오는 버스는 `returnBus`입니다.
+- `bus.reference`가 `true`면 배차가 아직 공개되지 않아 최근 시간표로 예상한 편입니다. **"예상 시간표"로 꼭 표시해 주세요.** 안내 문구는 `transportInfo.message`에 있습니다.
+- `transportOptions[]`는 가는 편을 비교할 다른 열차·버스로 최대 6개입니다. `title`, `originName`, `destinationName`, `departureAt`, `arrivalAt`, `totalMinutes`(집에서 여행지까지), `adultFare`, `tags`(`RECOMMENDED`, `CHEAPEST`, `FASTEST`), `reference`가 있습니다. 사용자가 다른 편을 고르면 그 항목의 `ktx` 또는 `bus`를 `POST /ai/plan-suggestions`에 그대로 넣어 다시 생성해 주세요. 둘 다 `null`이면 선택할 수 없습니다.
+- 날씨 변경 제안은 매시 정각에 확인합니다. 3일 안에 시작하거나 진행 중인 일정에서 야외 장소의 방문 시각 강수확률이 70% 이상이면 근처 실내 장소를 제안하고 알림을 만듭니다. 이제 **초안 일정에도** 제안이 오고 적용할 수 있습니다. 조회와 승인 API는 그대로입니다(`GET /ai/plan-suggestions?planId=...&suggestionType=WEATHER_CHANGE`).
+
+### 텍스트로 조건 받기와 예산 맞춤
+
+- `POST /ai/conversations/{id}/messages`가 여행 지역, 날짜, 인원, 예산, 이동 수단, 출발지를 모두 받을 때까지 질문합니다. `ready`가 `true`일 때만 일정 생성 버튼을 활성화해 주세요.
+- `missingFields`에 `budget`, `transportType`, `origin`이 추가됐습니다. 예산이 없으면 "예산 미정"이라고 답할 수 있고, 자가용·렌터카 여행은 출발지를 묻지 않습니다.
+- `conditions`에 `origin`(예: `수원시`), `roundTrip`, `departureTime`, `budgetUndecided`가 추가됐습니다. `content`에는 지금까지 이해한 조건이 함께 나오므로 그대로 보여주면 사용자가 틀린 조건을 고칠 수 있습니다.
+- `POST /ai/plan-suggestions`에 `conversationId`를 보내면 대화에서 받은 조건을 사용합니다. 본문에 넣은 값이 대화보다 우선이므로, **화면 기본값(예: 예산 30만 원, 2명)을 함께 보내면 대화에서 말한 값이 덮어써집니다.** 텍스트로 만들 때는 `conversationId`만 보내거나 `conditions`의 값을 화면에 먼저 반영한 뒤 보내 주세요.
+- `conditions.nights`는 "3박 4일"의 3입니다. 사용자가 날짜를 말하기 전에는 `startDate`가 `null`이고, 시작일을 받으면 서버가 종료일을 계산합니다.
+- 일정 생성이 실패하면 조건 화면으로 돌아가더라도 오류 `message`가 눈에 띄게 보이도록 해 주세요. 생성에는 보통 5~10초가 걸립니다.
+- 출발지는 `origin`이나 `originStation`이 없으면 대화의 `origin`을 사용합니다.
+- 예산이 있으면 `budgetDetail.total`은 예산을 넘지 않습니다. 저렴한 숙소·식당으로 바꾸고, 그래도 넘으면 카페·유료 관광지·저녁 식당 순으로 뺍니다. 끝까지 맞출 수 없으면 `422 AI_BUDGET_INSUFFICIENT`이고 `message`에 필요한 금액이 있으니 그대로 보여주세요.
+- 시내버스·지하철 요금은 걷는 구간을 빼고 실제로 타는 횟수만큼 날짜별로 계산합니다(1인 1회 1,600원). 항공편과 배편 요금은 포함하지 않습니다.
+
 ### 이동 시간, 음식 가격, 항목별 예산, 행사
 
 요청 형식은 그대로이고 `data.proposedPlan`에 값이 추가됩니다. 이전 제안에서는 모두 `null`일 수 있습니다.

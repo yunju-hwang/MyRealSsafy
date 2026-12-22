@@ -24,6 +24,9 @@ final class PlannerCost {
             this.meals = meals;
             this.room = room;
         }
+
+        /** 전체 인원의 1박 요금. 2인 1실이 기본이고 한 명이 늘 때마다 절반을 더한다. */
+        long room(int travelers) { return room * Math.max(2, travelers) / 2; }
     }
 
     /** 고정 비용이 예산의 70%를 넘지 않는 가장 높은 등급을 고르고, 취향으로 정한 상한은 넘지 않는다. */
@@ -51,10 +54,10 @@ final class PlannerCost {
             case "자가용", "CAR" -> 15_000L * days;
             default -> 4_000L * personDays;
         };
-        long lodging = tier.room * (days - 1) * ((travelers + 1L) / 2);
+        long lodging = tier.room(travelers) * (days - 1);
         long fixed = meals + transit + lodging;
         if (budget == null) return new Limit(meals, transit, lodging, null, tier);
-        if (budget.compareTo(BigDecimal.valueOf(fixed)) < 0) throw insufficient();
+        if (budget.compareTo(BigDecimal.valueOf(fixed)) < 0) throw insufficient(fixed);
         BigDecimal daily = budget.subtract(BigDecimal.valueOf(fixed)).divide(BigDecimal.valueOf(days), 0, RoundingMode.DOWN);
         return new Limit(meals, transit, lodging, daily.longValueExact(), tier);
     }
@@ -77,6 +80,12 @@ final class PlannerCost {
                 "현재 추정 비용으로는 인원·기간에 맞는 일정을 배정하기 어려워요. 예산이나 여행 조건을 조정해 주세요.");
     }
 
+    static ApiException insufficient(long needed) {
+        // 만 원 단위로 올려 안내한다.
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_BUDGET_INSUFFICIENT",
+                "이 조건으로는 최소 약 %,d원이 필요해요. 예산을 늘리거나 기간·인원·교통편을 조정해 주세요.".formatted((needed + 9_999) / 10_000 * 10_000));
+    }
+
     record Limit(long meals, long transport, long lodging, Long dailyActivityLimit, Tier tier) {
         boolean permits(long cost) { return dailyActivityLimit == null || cost <= dailyActivityLimit; }
     }
@@ -85,7 +94,7 @@ final class PlannerCost {
     static Estimate summarize(PlannerBudget.Detail detail, Limit limit, Long intercityFare, boolean roundTrip) {
         long fare = intercityFare == null ? 0 : intercityFare;
         return new Estimate("KRW", detail.sum("식비"), detail.sum("교통") - fare, detail.sum("숙박"), detail.sum("관광"), detail.total(), intercityFare,
-                List.of("일정에 넣은 식당·카페·숙소·관광지 금액을 합산", "일정에 없는 식사는 1인 하루 식비 %,d원에 맞춰 추가".formatted(limit.tier().meals),
+                List.of("일정에 넣은 식당·카페·숙소·관광지 금액을 합산", "식당을 정하지 않은 끼니는 간편식으로 계산",
                         "가격이 확인되지 않은 곳은 전국 평균이나 유형별 추정치 사용",
                         intercityFare == null ? "출발지 왕복 교통비와 쇼핑·개인 지출 제외"
                                 : "%s 열차·버스 성인 운임 포함, 쇼핑·개인 지출 제외".formatted(roundTrip ? "왕복" : "편도")));

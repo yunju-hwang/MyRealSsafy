@@ -55,12 +55,13 @@ public class PlannerPlaces {
     }
 
     /** 이번 여행에서 고른 취향을 저장한 소비 성향보다 우선한다. */
-    Tier maximumTier(long memberId, List<String> themes) {
+    Tier maximumTier(long memberId, List<String> themes, boolean budgeted) {
         if (themes.stream().anyMatch(theme -> FRUGAL.matcher(theme).find())) return Tier.LOW;
         if (themes.stream().anyMatch(theme -> LUXURY.matcher(theme).find())) return Tier.HIGH;
         var saved = preferences.get(memberId);
         if (saved.contains(new TravelPreference("SPENDING_STYLE", "FRUGAL"))) return Tier.LOW;
-        return saved.contains(new TravelPreference("SPENDING_STYLE", "SPLURGE")) ? Tier.HIGH : Tier.MID;
+        // 절약 취향이 아니면 예산이 허락하는 등급까지 쓰고, 예산을 정하지 않았으면 중간 등급을 쓴다.
+        return saved.contains(new TravelPreference("SPENDING_STYLE", "SPLURGE")) || budgeted ? Tier.HIGH : Tier.MID;
     }
 
     /**
@@ -159,6 +160,18 @@ public class PlannerPlaces {
         return result;
     }
 
+    /** 시간은 그대로 두고 같은 끼니의 식당만 바꾼다. */
+    static Day replaceMeal(Day day, int slotIndex, PlannerFood.Ranked place, int travelers) {
+        var slot = day.foodRecommendations().get(slotIndex);
+        var items = day.items().stream().map(item -> !Objects.equals(slot.selectedAttractionId(), item.attractionId()) ? item
+                : new Item(place.attractionId(), place.name(), item.visitOrder(), place.price().perPerson() * travelers, item.startTime(), item.endTime(),
+                        item.kind(), place.price(), "예산에 맞춰 고른 곳이에요. " + place.reason())).toList();
+        var slots = new ArrayList<>(day.foodRecommendations());
+        slots.set(slotIndex, new FoodSlot(slot.slot(), slot.near(), place.attractionId(), slot.places().stream()
+                .map(row -> row.withSelected(Objects.equals(row.attractionId(), place.attractionId()))).toList()));
+        return new Day(day.travelDate(), items, day.weather(), slots);
+    }
+
     private String signature(long attractionId) {
         var detail = catalog.findDetail(attractionId, null);
         return detail == null ? "" : tourMenus.signature(detail.contentId()).orElse("");
@@ -181,12 +194,13 @@ public class PlannerPlaces {
     }
 
     /** 이어지는 밤의 동선이 가까우면 한 숙소에 머물고, 멀리 이동하면 숙소 후보를 나눈다. 묶음마다 최대 3곳이다. */
-    List<Lodging> lodgings(long memberId, long regionId, List<Day> days, List<Candidate> candidates, double searchMeters, Context context) {
+    List<Lodging> lodgings(long memberId, long regionId, List<Day> days, List<Candidate> candidates, double searchMeters, Context context,
+                           Long nightlyLimit) {
         var stays = stays(days, candidates);
         if (stays.isEmpty()) return List.of();
         var all = recommendations.recommend(memberId, regionId, 32, 1_000);
         var result = new ArrayList<Lodging>();
-        for (var stay : stays) result.addAll(options(stay, all, searchMeters, stays.size() == 1 ? 10 : 5, context));
+        for (var stay : stays) result.addAll(options(stay, all, searchMeters, stays.size() == 1 ? 10 : 6, context, nightlyLimit));
         return result;
     }
 
@@ -208,14 +222,17 @@ public class PlannerPlaces {
         return stays;
     }
 
-    private List<Lodging> options(Stay stay, List<Recommendation> all, double searchMeters, int lookupLimit, Context context) {
+    private List<Lodging> options(Stay stay, List<Recommendation> all, double searchMeters, int lookupLimit, Context context,
+                                  Long nightlyLimit) {
         var pool = new java.util.LinkedHashMap<Long, Room>();
         context.bookmarks().stream().filter(item -> item.typeId() == 32).map(item -> room(item, stay.center(), true))
                 .filter(item -> item.distance() <= 30_000).forEach(item -> pool.put(item.place().attractionId(), item));
         var rooms = all.stream().map(item -> room(item, stay.center(), false)).toList();
         for (double radius : new double[] {searchMeters, 30_000}) {
             rooms.stream().filter(item -> item.distance() <= radius).forEach(item -> pool.putIfAbsent(item.place().attractionId(), item));
-            if (pool.values().stream().filter(item -> !item.bookmarked()).count() >= 3) break;
+            // 한도 안에 들 만한 숙소가 3곳은 있어야 더 먼 곳을 찾지 않는다.
+            if (pool.values().stream().filter(item -> !item.bookmarked() && (nightlyLimit == null
+                    || roomTier(item.place().name()).room(context.travelers()) <= nightlyLimit)).count() >= 3) break;
         }
         var shortlist = pool.values().stream().filter(item -> !context.excluded().contains(item.place().attractionId()))
                 .sorted(Comparator.comparing((Room item) -> !mentioned(context.message(), item.place().name())).thenComparing(item -> !item.bookmarked())
@@ -225,13 +242,12 @@ public class PlannerPlaces {
         // 요금 조회가 느린 숙소 때문에 일정 생성이 늦어지지 않도록 동시에 조회하고 4초까지만 기다린다.
         var lookups = shortlist.stream().map(item -> CompletableFuture.supplyAsync(() -> nightly(item, context.travelers()))
                 .completeOnTimeout(OptionalLong.empty(), 4, TimeUnit.SECONDS).exceptionally(ex -> OptionalLong.empty())).toList();
-        int count = (context.travelers() + 1) / 2;
-        long limit = Math.round(context.tier().room * count * 1.3);
+        long limit = nightlyLimit == null ? Math.round(context.tier().room(context.travelers()) * 1.3) : nightlyLimit;
         var result = new ArrayList<Lodging>();
         for (int index = 0; index < shortlist.size(); index++) {
             var item = shortlist.get(index);
             var actual = lookups.get(index).join();
-            long price = actual.orElse(roomTier(item.place().name()).room * count);
+            long price = actual.orElse(roomTier(item.place().name()).room(context.travelers()));
             result.add(new Lodging(item.place().attractionId(), item.place().name(), item.place().address(), item.place().latitude(),
                     item.place().longitude(), Math.round(item.distance()), stay.checkIn(), stay.nights(), price, price * stay.nights(),
                     actual.isPresent() ? "TOUR_API" : "ESTIMATED", price > limit, item.bookmarked(),
@@ -266,7 +282,7 @@ public class PlannerPlaces {
         var result = new ArrayList<Item>();
         for (var item : items) {
             result.add(new Item(item.attractionId(), item.name(), result.size() + 1, item.estimatedCost(), item.startTime(), item.endTime(),
-                    item.kind(), item.price(), item.reason()));
+                    item.kind(), item.price(), item.reason(), item.signatureMenu(), item.travel()));
         }
         return result;
     }
@@ -287,7 +303,9 @@ public class PlannerPlaces {
     private record Room(Recommendation place, double distance, boolean bookmarked) {}
 
     /** slot은 LUNCH, CAFE, DINNER이고 near는 기준이 된 관광지다. 일정에 넣을 가까운 곳이 없으면 selectedAttractionId가 null이다. */
-    public record FoodSlot(String slot, String near, Long selectedAttractionId, List<PlannerFood.Ranked> places) {}
+    public record FoodSlot(String slot, String near, Long selectedAttractionId, List<PlannerFood.Ranked> places) {
+        FoodSlot unselected() { return new FoodSlot(slot, near, null, places.stream().map(place -> place.withSelected(false)).toList()); }
+    }
 
     /** 1인 기준 금액. source는 GOOD_PRICE(등록된 실제 가격), AVERAGE(메뉴의 전국 평균), ESTIMATED(상호로 추정)이고 menus는 실제 가격이 있을 때만 있다. */
     public record Price(long perPerson, String level, String source, List<com.ssafy.myrealssafy.place.MealPrices.Menu> menus) {

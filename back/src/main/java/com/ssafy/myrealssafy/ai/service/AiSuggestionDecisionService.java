@@ -129,7 +129,8 @@ public class AiSuggestionDecisionService {
             throw new ApiException(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "여행 계획을 찾을 수 없습니다.");
         }
         if (plan.version() != row.baseVersion() || plan.version() != expectedVersion) throw versionConflict();
-        if (plan.status() != Status.CONFIRMED && plan.status() != Status.IN_PROGRESS) {
+        // AI 일정은 초안으로 저장되므로 초안에도 날씨 제안을 적용할 수 있다.
+        if (plan.status() != Status.DRAFT && plan.status() != Status.CONFIRMED && plan.status() != Status.IN_PROGRESS) {
             throw new ApiException(HttpStatus.CONFLICT, "AI_SUGGESTION_PLAN_STATE_CONFLICT", "현재 여행 상태에서는 날씨 제안을 적용할 수 없습니다.");
         }
 

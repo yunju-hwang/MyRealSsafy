@@ -149,12 +149,12 @@ class PlannerPlacesTest {
         when(prices.perNight(anyLong(), anyInt())).thenReturn(OptionalLong.empty());
         when(prices.perNight(20, 2)).thenReturn(OptionalLong.of(400_000));
         when(prices.perNight(21, 2)).thenReturn(OptionalLong.of(90_000));
-        var result = places.lodgings(1, 26, days, candidates, 8_000, context(Tier.MID, List.of(place(22, "찜한호텔", 32, 3)), Set.of()));
+        var result = places.lodgings(1, 26, days, candidates, 8_000, context(Tier.MID, List.of(place(22, "찜한호텔", 32, 3)), Set.of()), null);
         assertEquals(List.of(22L, 21L, 20L), result.stream().map(PlannerPlaces.Lodging::attractionId).toList());
         assertEquals("ESTIMATED", result.get(0).priceSource());
         assertEquals("TOUR_API", result.get(1).priceSource());
         assertTrue(result.get(2).overBudget());
-        assertEquals(List.of(), places.lodgings(1, 26, days.subList(0, 1), candidates, 8_000, context(Tier.MID, List.of(), Set.of())));
+        assertEquals(List.of(), places.lodgings(1, 26, days.subList(0, 1), candidates, 8_000, context(Tier.MID, List.of(), Set.of()), null));
     }
 
     @Test

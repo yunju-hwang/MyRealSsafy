@@ -115,6 +115,67 @@ public class TransportRecommender {
                 .map(train -> new KtxPick(train, best.leaveAt(), best.reachAt(), best.totalMinutes()));
     }
 
+    /** 취향과 요금 상한에 맞는 고속·시외버스 한 편을 고른다. 첫날 관광할 수 있도록 오후 4시 전에 도착하는 편만 쓴다. */
+    public java.util.Optional<BusPick> pickBus(long memberId, double fromLatitude, double fromLongitude, double toLatitude, double toLongitude,
+                                               LocalDate date, LocalTime time, List<String> themes, Long maxFare) {
+        var request = oneWay(fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes);
+        if (request == null) return java.util.Optional.empty();
+        var options = timetable(request, List.of(Mode.EXPRESS_BUS, Mode.INTERCITY_BUS)).stream()
+                .filter(item -> item.ticketFare() != null && (maxFare == null || item.ticketFare() <= maxFare))
+                .filter(item -> item.arrivalAt().isBefore(date.atTime(16, 0))).toList();
+        var ranked = rank(options, resolveStyle(memberId, request).style(), request);
+        if (ranked.isEmpty()) return java.util.Optional.empty();
+        var best = ranked.get(0);
+        var type = best.mode() == Mode.EXPRESS_BUS ? BusTimetable.Type.EXPRESS : BusTimetable.Type.INTERCITY;
+        var hubs = hubs(best.mode());
+        String origin = hubs.stream().filter(hub -> hub.name().equals(best.originName())).findFirst().orElseThrow().code();
+        String destination = hubs.stream().filter(hub -> hub.name().equals(best.destinationName())).findFirst().orElseThrow().code();
+        return java.util.Optional.of(new BusPick(BusTimetable.expected(type, origin, destination, best.grade(), best.departureAt(), best.arrivalAt(),
+                best.ticketFare(), best.reference()), best.leaveAt(), best.reachAt(), best.totalMinutes()));
+    }
+
+    /** 화면에서 비교할 수 있도록 열차와 버스를 취향 순으로 최대 6편 돌려준다. */
+    public List<Alternative> alternatives(long memberId, double fromLatitude, double fromLongitude, double toLatitude, double toLongitude,
+                                          LocalDate date, LocalTime time, List<String> themes) {
+        var request = oneWay(fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes);
+        if (request == null) return List.of();
+        return rank(timetable(request, List.of(Mode.TRAIN, Mode.EXPRESS_BUS, Mode.INTERCITY_BUS)), resolveStyle(memberId, request).style(), request).stream()
+                .limit(6).map(item -> new Alternative(item.mode().name(), item.title(), item.originName(), item.destinationName(), item.departureAt(),
+                        item.arrivalAt(), item.leaveAt(), item.reachAt(), item.totalMinutes(), item.ticketFare(), item.reference(),
+                        item.tags().stream().map(Enum::name).toList(), item.planSelection() == null ? null : item.planSelection().ktx(),
+                        item.planSelection() == null ? null : item.planSelection().bus())).toList();
+    }
+
+    /** 절약 취향이면 요금이 싼 버스가 열차보다 앞설 수 있다. */
+    public boolean frugal(long memberId, List<String> themes) {
+        var style = TransportStyle.fromThemes(themes);
+        return (style != null ? style : TransportStyle.fromSaved(preferences.get(memberId))) == TransportStyle.CHEAPEST;
+    }
+
+    private Request oneWay(double fromLatitude, double fromLongitude, double toLatitude, double toLongitude, LocalDate date, LocalTime time,
+                           List<String> themes) {
+        var earliest = LocalDateTime.now(KOREA).plusMinutes(30).truncatedTo(ChronoUnit.MINUTES);
+        var start = date.atTime(time).isBefore(earliest) ? earliest : date.atTime(time);
+        if (!start.toLocalDate().equals(date)) return null;
+        var request = new Request(new Place(fromLatitude, fromLongitude), new Place(toLatitude, toLongitude), date, start.toLocalTime(),
+                TimeMode.DEPART_AFTER, 1, null, themes);
+        return meters(request.origin(), request.destination()) < INTERCITY_MINIMUM ? null : request;
+    }
+
+    /** 한 교통수단의 조회가 실패해도 나머지 결과를 돌려준다. */
+    private List<Option> timetable(Request request, List<Mode> modes) {
+        var options = new ArrayList<Option>();
+        modes.forEach(mode -> addTimetable(mode, request, LocalDateTime.now(KOREA), options));
+        return options.stream().filter(item -> item.arrivalAt().toLocalDate().equals(request.date())).toList();
+    }
+
+    public record BusPick(BusTimetable.Ride ride, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
+
+    /** ktx나 bus는 이 편으로 일정을 다시 만들 때 요청에 넣는 값이다. reference가 true면 예상 배차라 둘 다 null이다. */
+    public record Alternative(String mode, String title, String originName, String destinationName, LocalDateTime departureAt, LocalDateTime arrivalAt,
+                              LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes, Long adultFare, boolean reference, List<String> tags,
+                              Map<String, Object> ktx, Map<String, Object> bus) {}
+
     /** leaveAt과 reachAt은 역까지의 추정 이동 시간을 포함한다. */
     public record KtxPick(KtxTimetable.Train train, LocalDateTime leaveAt, LocalDateTime reachAt, int totalMinutes) {}
 
