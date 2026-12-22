@@ -46,8 +46,10 @@ class PlannerTransportTest {
         when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), eq(50_000L)))
                 .thenReturn(Optional.empty());
         when(recommender.pickKtx(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), isNull())).thenReturn(pick);
-        assertEquals(Status.OVER_BUDGET, status(SEOUL, BUSAN, new BigDecimal("100000"), 0));
-        assertEquals(Status.OVER_BUDGET, status(SEOUL, BUSAN, new BigDecimal("100000"), 100_000));
+        when(recommender.pickTrain(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), isNull(), eq(false))).thenReturn(pick);
+        // 예산에 맞는 편이 없어도 교통비를 빼놓지 않고 가장 저렴한 편을 넣는다.
+        assertEquals(Status.APPLIED, status(SEOUL, BUSAN, new BigDecimal("100000"), 0));
+        assertEquals(Status.APPLIED, status(SEOUL, BUSAN, new BigDecimal("100000"), 100_000));
         assertEquals(Status.ORIGIN_REQUIRED, status(null, BUSAN, null, 0));
         assertEquals(Status.NOT_NEEDED, status(BUSAN, point("35.159", "129.160"), null, 0));
     }
@@ -91,10 +93,9 @@ class PlannerTransportTest {
         when(recommender.pickFlight(anyLong(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), any(), any(), any(), eq(100_000L))).thenReturn(found);
         // 예산 40만 원에서 현지 비용 20만 원을 빼면 왕복으로 1인 편도 10만 원까지 쓸 수 있다.
         assertEquals("BX8651", transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, new BigDecimal("400000"), 200_000, true).flight().flightNumber());
-        var error = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,
-                () -> transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, new BigDecimal("210000"), 200_000, true));
-        assertEquals("AI_BUDGET_INSUFFICIENT", error.code());
-        assertTrue(error.getMessage().contains("320,000원"));
+        var tight = transport.choose(1, SEOUL, jeju, date, null, List.of(), 1, new BigDecimal("210000"), 200_000, true);
+        assertEquals("BX8651", tight.flight().flightNumber());
+        assertTrue(tight.info().message().contains("예산이 빠듯해"));
     }
 
     private Optional<TransportRecommender.BusPick> bus(int arrivalHour) {

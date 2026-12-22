@@ -49,10 +49,31 @@ class PlannerBudgetTest {
         assertEquals(true, plan.fits());
         assertEquals(List.of(2L, 4L), plan.days().get(0).items().stream().filter(item -> item.attractionId() != 1).map(Item::attractionId).toList());
         assertEquals(4L, plan.days().get(0).foodRecommendations().get(0).selectedAttractionId());
-        var error = org.junit.jupiter.api.Assertions.assertThrows(com.ssafy.myrealssafy.global.api.ApiException.class,
-                () -> PlannerBudget.fit(List.of(day), List.of(), new BigDecimal("1000"), java.util.Set.of(2L), (days, rooms) -> new PlannerBudget.Plan(days, rooms,
-                        PlannerBudget.build(days, rooms, List.of(), limit, 2, new BigDecimal("1000"), PlannerRoute.Mode.TRANSIT), 2)));
-        assertEquals("AI_BUDGET_INSUFFICIENT", error.code());
+        assertEquals(null, plan.shortage());
+        // 아무리 줄여도 부족하면 막지 않고 가장 저렴한 일정과 부족한 금액을 돌려준다.
+        var tight = PlannerBudget.fit(List.of(day), List.of(), new BigDecimal("1000"), java.util.Set.of(2L), (days, rooms) -> new PlannerBudget.Plan(days, rooms,
+                PlannerBudget.build(days, rooms, List.of(), limit, 2, new BigDecimal("1000"), PlannerRoute.Mode.TRANSIT), 2));
+        assertEquals(false, tight.fits());
+        long shortage = tight.detail().total() - 1_000;
+        assertEquals(true, tight.shortage().contains("%,d원이 부족해요".formatted(shortage)));
+        assertEquals(true, tight.detail().total() <= plan.detail().total());
+    }
+
+    @Test
+    void removesExpensiveLunchOnlyWhenItIsNotProtected() {
+        var lunch = new Item(3, "한우집", 2, 90_000L, java.time.LocalTime.NOON, java.time.LocalTime.of(13, 0), "MEAL", new Price(45_000, "HIGH", "ESTIMATED"), null);
+        var day = new Day(date, List.of(stop(1, "해변", 0), lunch));
+        var limit = PlannerCost.limit(1, 2, "대중교통", null);
+        var budget = new BigDecimal("40000");
+        java.util.function.BiFunction<List<Day>, List<Lodging>, PlannerBudget.Plan> price = (days, rooms) -> new PlannerBudget.Plan(days, rooms,
+                PlannerBudget.build(days, rooms, List.of(), limit, 2, budget, PlannerRoute.Mode.TRANSIT), 2);
+        var reduced = PlannerBudget.fit(List.of(day), List.of(), budget, java.util.Set.of(), price);
+        assertEquals(true, reduced.fits());
+        assertEquals(List.of(1L), reduced.days().get(0).items().stream().map(Item::attractionId).toList());
+        // 찜하거나 요청한 식당은 남기고 부족한 금액을 알린다.
+        var kept = PlannerBudget.fit(List.of(day), List.of(), budget, java.util.Set.of(3L), price);
+        assertEquals(2, kept.days().get(0).items().size());
+        assertEquals(true, kept.shortage().contains("부족해요"));
     }
 
     private static Item stop(long id, String name, long cost) {

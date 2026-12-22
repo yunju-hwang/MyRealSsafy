@@ -1,13 +1,11 @@
 package com.ssafy.myrealssafy.ai.service;
 
-import com.ssafy.myrealssafy.global.api.ApiException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import org.springframework.http.HttpStatus;
 
 final class PlannerCost {
     private static final Pattern FREE_OUTDOOR = Pattern.compile("해수욕장|해변|산책로|산책길|문화마을|광장|둘레길|수변공원|시민공원|근린공원|이바구길|테마거리");
@@ -57,7 +55,8 @@ final class PlannerCost {
         long lodging = tier.room(travelers) * (days - 1);
         long fixed = meals + transit + lodging;
         if (budget == null) return new Limit(meals, transit, lodging, null, tier);
-        if (budget.compareTo(BigDecimal.valueOf(fixed)) < 0) throw insufficient(fixed);
+        // 예산이 꼭 필요한 비용보다 적으면 활동비를 미리 제한하지 않고, 일정을 만든 뒤 PlannerBudget에서 최대한 줄인다.
+        if (budget.compareTo(BigDecimal.valueOf(fixed)) < 0) return new Limit(meals, transit, lodging, null, tier);
         BigDecimal daily = budget.subtract(BigDecimal.valueOf(fixed)).divide(BigDecimal.valueOf(days), 0, RoundingMode.DOWN);
         return new Limit(meals, transit, lodging, daily.longValueExact(), tier);
     }
@@ -75,18 +74,9 @@ final class PlannerCost {
         return perPerson * travelers;
     }
 
-    static ApiException insufficient() {
-        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_BUDGET_INSUFFICIENT",
-                "현재 추정 비용으로는 인원·기간에 맞는 일정을 배정하기 어려워요. 예산이나 여행 조건을 조정해 주세요.");
-    }
-
-    static ApiException insufficient(long needed) {
-        // 만 원 단위로 올려 안내한다.
-        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_BUDGET_INSUFFICIENT",
-                "이 조건으로는 최소 약 %,d원이 필요해요. 예산을 늘리거나 기간·인원·교통편을 조정해 주세요.".formatted((needed + 9_999) / 10_000 * 10_000));
-    }
-
     record Limit(long meals, long transport, long lodging, Long dailyActivityLimit, Tier tier) {
+        Limit withoutActivityLimit() { return new Limit(meals, transport, lodging, null, tier); }
+
         boolean permits(long cost) { return dailyActivityLimit == null || cost <= dailyActivityLimit; }
     }
 
