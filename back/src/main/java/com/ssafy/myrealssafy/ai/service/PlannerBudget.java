@@ -32,22 +32,22 @@ final class PlannerBudget {
     }
 
     /**
-     * 총액이 예산을 넘지 않을 때까지 저렴한 숙소, 저렴한 식당, 카페, 유료 관광지, 저녁 식당 순으로 줄인다.
-     * price는 바뀐 일정의 이동과 총액을 다시 계산한다. 끝까지 줄여도 넘으면 필요한 금액을 알려준다.
+     * 총액이 예산을 넘지 않을 때까지 저렴한 숙소, 저렴한 식당, 카페, 유료 관광지, 저녁 식당, 점심 식당 순으로 줄인다.
+     * price는 바뀐 일정의 이동과 총액을 다시 계산한다. 끝까지 줄여도 넘으면 그때까지 줄인 일정을 그대로 돌려주고 shortage로 알린다.
      */
     static Plan fit(List<Day> days, List<Lodging> lodgings, BigDecimal budget, java.util.Set<Long> protectedIds, java.util.function.BiFunction<List<Day>, List<Lodging>, Plan> price) {
         var plan = price.apply(days, lodgings);
         if (budget == null || plan.fits()) return plan;
         plan = price.apply(plan.days(), cheapestFirst(plan.lodgings()));
         for (var step : List.<java.util.function.Function<Plan, List<Day>>>of(PlannerBudget::cheaperMeal, current -> withoutLast(current, "CAFE", protectedIds),
-                current -> withoutPaidStop(current, protectedIds), PlannerBudget::withoutDinner)) {
+                current -> withoutPaidStop(current, protectedIds), current -> withoutMeal(current, protectedIds, true),
+                current -> withoutMeal(current, protectedIds, false))) {
             while (!plan.fits()) {
                 var reduced = step.apply(plan);
                 if (reduced == null) break;
                 plan = price.apply(reduced, plan.lodgings());
             }
         }
-        if (!plan.fits()) throw PlannerCost.insufficient(plan.detail().total());
         return plan;
     }
 
@@ -109,14 +109,22 @@ final class PlannerBudget {
         return target == null ? null : remove(plan.days(), day, target);
     }
 
-    private static List<Day> withoutDinner(Plan plan) {
-        for (int index = plan.days().size() - 1; index >= 0; index--) {
-            var target = plan.days().get(index).items().stream().filter(item -> "MEAL".equals(item.kind()) && item.price() != null
-                    && item.price().perPerson() > SIMPLE_MEAL && item.startTime() != null
-                    && !item.startTime().isBefore(java.time.LocalTime.of(17, 0))).findFirst();
-            if (target.isPresent()) return remove(plan.days(), index, target.get());
+    /** 간편식보다 비싼 식당을 비싼 곳부터 뺀다. 찜하거나 직접 요청한 곳은 유지한다. */
+    private static List<Day> withoutMeal(Plan plan, java.util.Set<Long> protectedIds, boolean dinner) {
+        AiPlanSuggestionService.Item target = null;
+        int day = -1;
+        for (int index = 0; index < plan.days().size(); index++) {
+            for (var item : plan.days().get(index).items()) {
+                if (!"MEAL".equals(item.kind()) || protectedIds.contains(item.attractionId()) || item.price() == null
+                        || item.price().perPerson() <= SIMPLE_MEAL || item.startTime() == null
+                        || item.startTime().isBefore(java.time.LocalTime.of(17, 0)) == dinner) continue;
+                if (target == null || item.price().perPerson() > target.price().perPerson()) {
+                    target = item;
+                    day = index;
+                }
+            }
         }
-        return null;
+        return target == null ? null : remove(plan.days(), day, target);
     }
 
     private static List<Day> remove(List<Day> days, int index, AiPlanSuggestionService.Item target) {
@@ -131,6 +139,14 @@ final class PlannerBudget {
     }
 
     record Plan(List<Day> days, List<Lodging> lodgings, Detail detail, int travelers) {
+        /** 최대한 줄여도 예산을 넘었을 때의 안내. 예산 안이면 null이다. */
+        String shortage() {
+            if (fits()) return null;
+            long needed = (detail.total() + 9_999) / 10_000 * 10_000;
+            return "예산 %,d원에 최대한 맞췄지만 %,d원이 부족해요. 이 일정에는 약 %,d원이 필요해요.".formatted(
+                    detail.budget().longValue(), detail.remaining().negate().longValue(), needed);
+        }
+
         boolean fits() { return detail.remaining() == null || detail.remaining().signum() >= 0; }
     }
 

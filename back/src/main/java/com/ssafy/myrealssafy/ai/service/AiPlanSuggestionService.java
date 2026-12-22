@@ -144,13 +144,17 @@ public class AiPlanSuggestionService {
         var limit = PlannerCost.limit((int) days, conditions.travelerCount(), conditions.transportType(), localBudget, tier);
         var bookmarks = recommendations.bookmarked(memberId, conditions.regionId());
         var ranked = rankedCandidates(memberId, conditions.regionId(), themes, conditions.travelerCount(), limit, bookmarks, request.message());
+        if (ranked.size() < days && limit.dailyActivityLimit() != null) {
+            // 무료 관광지만으로 날짜를 채울 수 없으면 우선 만든 뒤 예산에 맞춰 줄인다.
+            limit = limit.withoutActivityLimit();
+            ranked = rankedCandidates(memberId, conditions.regionId(), themes, conditions.travelerCount(), limit, bookmarks, request.message());
+        }
         // 모델에는 상위 후보만 보내고, 동선을 다듬을 때는 전체 후보에서 가까운 곳을 찾는다.
         var shortlist = ranked.stream().limit(PlannerRoute.CANDIDATES).toList();
         var expected = weather.expected(shortlist, conditions.startDate(), (int) days);
         var candidates = expected.stream().anyMatch(PlannerWeather.Expected::rainy)
                 ? withIndoorCandidates(shortlist, ranked) : shortlist;
         if (candidates.size() < days) {
-            if (conditions.budget() != null) throw PlannerCost.insufficient();
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_INSUFFICIENT_ATTRACTIONS",
                     "여행 날짜마다 배정할 관광지가 부족합니다.");
         }
@@ -180,15 +184,16 @@ public class AiPlanSuggestionService {
                 PlannerCost.summarize(budgeted.detail(), limit, intercityFare, roundTrip), train, bus, budgeted.lodgings(), transportInfo,
                 roundTrip, back.train(), back.bus(), back.info(), hours, budgeted.detail(), PlannerEvents.visited(festivals, scheduled),
                 longDistance ? transportOptions(memberId, request, conditions, themes, arrival) : List.of(), flight, back.flight(),
-                ferryOptions(request, conditions, region.regionCode()));
+                ferryOptions(request, conditions, region.regionCode()), budgeted.shortage());
+        String reason = budgeted.shortage() == null ? REASON : budgeted.shortage();
         Long conversationId = request.conversationId();
-        if (conversationId == null) return saveProposal(memberId, null, proposal, REASON);
+        if (conversationId == null) return saveProposal(memberId, null, proposal, reason);
         // 모델 응답을 기다리는 동안 삭제된 대화에는 제안을 연결할 수 없다.
         return Objects.requireNonNull(transactions.execute(status -> {
             if (conversations.lockOwned(memberId, conversationId) == null) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
             }
-            return saveProposal(memberId, conversationId, proposal, REASON);
+            return saveProposal(memberId, conversationId, proposal, reason);
         }));
     }
 
@@ -245,8 +250,8 @@ public class AiPlanSuggestionService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AI_INSUFFICIENT_ATTRACTIONS",
                     "여행 날짜마다 배정할 관광지가 부족합니다.");
         }
-        var candidateList = candidates.values().stream().filter(item -> limit.permits(item.estimatedCost())).toList();
-        if (candidateList.size() < days) throw PlannerCost.insufficient();
+        var affordable = candidates.values().stream().filter(item -> limit.permits(item.estimatedCost())).toList();
+        var candidateList = affordable.size() < days ? List.copyOf(candidates.values()) : affordable;
         var input = new ModelInput((int) days, original.travelerCount(), localBudget, original.transportType(),
                 themes, message.strip(), originalOrder, candidateList, limit.dailyActivityLimit(),
                 weather.expected(candidateList, original.startDate(), (int) days));
@@ -270,7 +275,7 @@ public class AiPlanSuggestionService {
                 PlannerCost.summarize(budgeted.detail(), limit, intercityFare, roundTrip), original.train(), original.bus(),
                 budgeted.lodgings(), original.transportInfo(), original.roundTrip(), original.returnTrain(), original.returnBus(), original.returnInfo(),
                 original.dayHours(), budgeted.detail(), PlannerEvents.visited(festivals, updated),
-                original.transportOptions(), original.flight(), original.returnFlight(), original.ferryOptions());
+                original.transportOptions(), original.flight(), original.returnFlight(), original.ferryOptions(), budgeted.shortage());
 
         // 모델 응답을 기다리는 동안 원본이 처리됐는지 확인한 뒤 새 제안과 메시지를 함께 저장한다.
         return Objects.requireNonNull(transactions.execute(status -> {
@@ -278,7 +283,8 @@ public class AiPlanSuggestionService {
                 throw new ApiException(HttpStatus.NOT_FOUND, "AI_CONVERSATION_NOT_FOUND", "AI 대화를 찾을 수 없습니다.");
             }
             revisionSource(memberId, conversationId, sourceId, true);
-            var suggestion = saveProposal(memberId, conversationId, proposal, "자연어 수정 요청을 반영한 일정입니다.");
+            var suggestion = saveProposal(memberId, conversationId, proposal,
+                    budgeted.shortage() == null ? "자연어 수정 요청을 반영한 일정입니다." : budgeted.shortage());
             saveMessage(conversationId, "USER", message.strip(), null);
             String answer = "수정 요청을 반영한 새 여행 일정 제안을 만들었어요.";
             long messageId = saveMessage(conversationId, "ASSISTANT", answer,
@@ -491,7 +497,7 @@ public class AiPlanSuggestionService {
     /** 지역 간 교통비를 뺀 예산의 45%까지 숙박에 쓴다. 식비와 활동비가 남아야 하기 때문이다. */
     private static Long nightlyLimit(BigDecimal localBudget, int days) {
         return localBudget == null || days < 2 ? null
-                : localBudget.multiply(new BigDecimal("0.45")).divide(BigDecimal.valueOf(days - 1L), 0, java.math.RoundingMode.DOWN).longValue();
+                : localBudget.max(BigDecimal.ZERO).multiply(new BigDecimal("0.45")).divide(BigDecimal.valueOf(days - 1L), 0, java.math.RoundingMode.DOWN).longValue();
     }
 
     private static java.util.Set<Long> essentials(List<Candidate> candidates, String message) {
@@ -852,7 +858,8 @@ public class AiPlanSuggestionService {
                 items.add(new Item(item.attractionId(), item.name(), items.size() + 1, item.estimatedCost(),
                         item.startTime(), item.endTime(), item.kind(), item.price(), item.reason()));
             }
-            if (items.isEmpty() && !day.items().isEmpty()) throw PlannerCost.insufficient();
+            // 모두 한도를 넘으면 하루가 비지 않도록 그대로 두고 전체 예산을 맞출 때 줄인다.
+            if (items.isEmpty() && !day.items().isEmpty()) return day;
             return new Day(day.travelDate(), items);
         }).toList();
     }
@@ -1035,7 +1042,7 @@ public class AiPlanSuggestionService {
                                List<PlannerEvents.Event> events,
                                List<com.ssafy.myrealssafy.transport.TransportRecommender.Alternative> transportOptions,
                                FlightTimetable.Flight flight, FlightTimetable.Flight returnFlight,
-                               List<com.ssafy.myrealssafy.transport.FerryTimetable.Ferry> ferryOptions) {}
+                               List<com.ssafy.myrealssafy.transport.FerryTimetable.Ferry> ferryOptions, String budgetNotice) {}
     public record Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather, List<PlannerPlaces.FoodSlot> foodRecommendations,
                       PlannerRoute.Travel returnTravel) {
         public Day(LocalDate travelDate, List<Item> items, PlannerWeather.DayInfo weather, List<PlannerPlaces.FoodSlot> foodRecommendations) {

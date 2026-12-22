@@ -50,12 +50,11 @@ public class PlannerTransport {
             // 항공편은 다른 방법이 없으므로 비중을 제한하지 않는다.
             if (!overSea) room = room.min(budget.multiply(new BigDecimal(roundTrip ? "0.7" : "0.5")));
             maxFare = room.divide(BigDecimal.valueOf((long) travelers * (roundTrip ? 2 : 1)), 0, RoundingMode.DOWN).longValue();
-            if (maxFare <= 0 && !overSea) return none(Status.OVER_BUDGET, "예산이 빠듯해 지역 간 교통편을 일정에 넣지 않았어요.");
         }
         try {
             var time0 = time == null ? LocalTime.of(8, 0) : time;
             if (overSea) {
-                return chooseFlight(memberId, origin, destinations.get(0), date, time0, themes, travelers, maxFare, minimumLocalCost, roundTrip);
+                return chooseFlight(memberId, origin, destinations.get(0), date, time0, themes, maxFare);
             }
             boolean overBudget = false, frugal = recommender.frugal(memberId, themes);
             for (var destination : destinations) {
@@ -94,19 +93,36 @@ public class PlannerTransport {
                         destination.longitude().doubleValue(), date, time0, themes, maxFare);
                 if (flight.isPresent()) return applied(flight.get(), "%s %s 출발 %s 항공편을 추천했어요. 요금은 예매할 때 달라질 수 있어요.");
             }
-            if (overBudget) {
-                return none(Status.OVER_BUDGET, "예산에 맞는 열차나 버스가 없어 일정에 넣지 않았어요.");
+            // 예산에 맞는 편이 없으면 교통비를 빼놓지 않고 가장 저렴한 편을 넣는다. 부족한 금액은 전체 예산에서 알려준다.
+            if (maxFare != null) {
+                var cheapest = cheapest(memberId, origin, destinations, date, time == null ? LocalTime.of(6, 0) : time);
+                if (cheapest != null) return cheapest;
             }
             return none(Status.NO_MATCH, "출발일에 맞는 열차나 버스를 찾지 못했어요. 다른 교통편을 확인해 주세요.");
         } catch (ApiException ex) {
-            if ("AI_BUDGET_INSUFFICIENT".equals(ex.code())) throw ex;
             return none(Status.UNAVAILABLE, "교통편 시간표를 조회하지 못해 일정만 만들었어요.");
         }
     }
 
-    /** 항공료를 빼고 일정을 만들면 실제로 갈 수 없는 예산이 되므로, 부족하면 필요한 금액을 알려준다. */
+    private Choice cheapest(long memberId, PlannerWeather.Point origin, List<PlannerWeather.Point> destinations, LocalDate date, LocalTime time) {
+        var frugal = List.of("짠돌이");
+        double fromLatitude = origin.latitude().doubleValue(), fromLongitude = origin.longitude().doubleValue();
+        for (var destination : destinations) {
+            double toLatitude = destination.latitude().doubleValue(), toLongitude = destination.longitude().doubleValue();
+            var bus = recommender.pickBus(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, frugal, null);
+            var train = recommender.pickTrain(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, frugal, null, false)
+                    .filter(found -> found.train().arrivalAt().toLocalTime().isBefore(LocalTime.of(16, 0)));
+            if (bus.isPresent() && (train.isEmpty() || bus.get().ride().adultFare() <= train.get().train().adultFare())) {
+                return applied(bus.get(), "예산이 빠듯해 가장 저렴한 편으로 ");
+            }
+            if (train.isPresent()) return applied(train.get(), "예산이 빠듯해 가장 저렴한 편으로 %s역 %s 출발 %s 열차를 추천했어요. 좌석은 예매 전에 확인해 주세요.");
+        }
+        return null;
+    }
+
+    /** 항공료를 빼고 일정을 만들면 실제로 갈 수 없는 예산이 되므로, 예산을 넘더라도 저렴한 편을 넣는다. */
     private Choice chooseFlight(long memberId, PlannerWeather.Point origin, PlannerWeather.Point destination, LocalDate date, LocalTime time,
-                                List<String> themes, int travelers, Long maxFare, long minimumLocalCost, boolean roundTrip) {
+                                List<String> themes, Long maxFare) {
         double fromLatitude = origin.latitude().doubleValue(), fromLongitude = origin.longitude().doubleValue();
         double toLatitude = destination.latitude().doubleValue(), toLongitude = destination.longitude().doubleValue();
         var pick = recommender.pickFlight(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time, themes, maxFare);
@@ -115,11 +131,7 @@ public class PlannerTransport {
         var cheapest = maxFare == null ? pick : recommender.pickFlight(memberId, fromLatitude, fromLongitude, toLatitude, toLongitude, date, time,
                 List.of("짠돌이"), null);
         if (cheapest.isEmpty()) return none(Status.NO_MATCH, "출발일에 맞는 항공편을 찾지 못했어요. 항공료는 예산에 포함되지 않았어요.");
-        long fare = cheapest.get().flight().adultFare();
-        long needed = minimumLocalCost + fare * travelers * (roundTrip ? 2 : 1);
-        throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "AI_BUDGET_INSUFFICIENT",
-                "%s 항공료(1인 편도 약 %,d원)를 포함하면 최소 약 %,d원이 필요해요. 예산을 늘리거나 기간·인원을 조정해 주세요.".formatted(
-                        roundTrip ? "왕복" : "편도", fare, (needed + 9_999) / 10_000 * 10_000));
+        return applied(cheapest.get(), "예산이 빠듯해 저렴한 편으로 %s %s 출발 %s 항공편을 추천했어요. 요금은 예매할 때 달라질 수 있어요.");
     }
 
     /** 돌아오는 항공편. time은 관광을 마치고 공항으로 떠날 수 있는 시각이다. */
