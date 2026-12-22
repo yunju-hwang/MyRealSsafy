@@ -52,7 +52,7 @@ class SocialOAuthClient {
         var form = new LinkedMultiValueMap<String, String>();
         form.add("grant_type", "authorization_code");
         form.add("client_id", config.id());
-        form.add("client_secret", config.secret());
+        if (!config.secret().isBlank()) form.add("client_secret", config.secret());
         form.add("code", code);
         if (provider == Provider.NAVER) {
             form.add("state", state);
@@ -89,10 +89,25 @@ class SocialOAuthClient {
 
     private Credentials configured(Provider provider) {
         var config = credentials.get(provider);
-        if (config.id().isBlank() || config.secret().isBlank() || config.callback().isBlank()) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "소셜 로그인 설정을 확인해 주세요.");
+        if (config.id().isBlank() || (provider == Provider.NAVER && config.secret().isBlank())
+                || !validCallback(provider, config.callback())) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SOCIAL_PROVIDER_NOT_CONFIGURED",
+                    provider.name() + " 로그인 키와 콜백 주소를 확인해 주세요.");
         }
         return config;
+    }
+
+    private static boolean validCallback(Provider provider, String value) {
+        try {
+            URI uri = URI.create(value);
+            String host = uri.getHost();
+            return host != null && uri.getRawUserInfo() == null && uri.getRawFragment() == null
+                    && ("https".equalsIgnoreCase(uri.getScheme()) || ("http".equalsIgnoreCase(uri.getScheme())
+                    && ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host))))
+                    && uri.getPath().equalsIgnoreCase("/api/v1/auth/social/" + provider.name() + "/callback");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private static ApiException invalidResponse() {
@@ -114,6 +129,8 @@ class SocialOAuthClient {
         }
     }
 
-    private record Credentials(String id, String secret, String callback) {}
+    private record Credentials(String id, String secret, String callback) {
+        Credentials { id = id.strip(); secret = secret.strip(); callback = callback.strip(); }
+    }
     record Identity(String subject, String email, boolean emailVerified) {}
 }

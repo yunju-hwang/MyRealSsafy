@@ -26,10 +26,10 @@ class TravelRecordServiceTests {
         when(mapper.lockVisitOwner(9)).thenReturn(11L);
         when(mapper.existsForVisit(9)).thenReturn(false, true);
         when(mapper.findByVisit(9)).thenReturn(row(false));
-        assertEquals(TravelRecordService.Visibility.PRIVATE, service.create(11, 9L, " 일기 ", "산책", null).visibility());
+        assertEquals(TravelRecordService.Visibility.PRIVATE, service.create(11, 9L, " 일기 ", "산책", null, null).visibility());
         assertEquals(HttpStatus.CONFLICT,
-                assertThrows(ApiException.class, () -> service.create(11, 9L, "일기", "산책", null)).status());
-        verify(mapper).insert(9, "일기", "산책", false);
+                assertThrows(ApiException.class, () -> service.create(11, 9L, "일기", "산책", null, null)).status());
+        verify(mapper).insert(9, "일기", "산책", false, TravelRecordService.ContentFormat.PLAIN_TEXT);
     }
 
     @Test
@@ -41,8 +41,8 @@ class TravelRecordServiceTests {
             return 1;
         });
         when(mapper.find(3)).thenReturn(new TravelRecordMapper.Row(3, null, 11, null, null,
-                "일기", "산책", false, Instant.EPOCH, Instant.EPOCH));
-        var detail = service.create(11, null, "일기", "산책", null);
+                "일기", "산책", TravelRecordService.ContentFormat.PLAIN_TEXT, false, Instant.EPOCH, Instant.EPOCH));
+        var detail = service.create(11, null, "일기", "산책", null, null);
         assertNull(detail.visitId());
         assertNull(detail.attractionId());
         assertEquals(TravelRecordService.Visibility.PRIVATE, detail.visibility());
@@ -78,7 +78,7 @@ class TravelRecordServiceTests {
     }
 
     private static TravelRecordMapper.Row row(boolean publicRecord) {
-        return new TravelRecordMapper.Row(3, 9L, 11, 7L, "해변", "일기", "산책", publicRecord,
+        return new TravelRecordMapper.Row(3, 9L, 11, 7L, "해변", "일기", "산책", TravelRecordService.ContentFormat.PLAIN_TEXT, publicRecord,
                 Instant.EPOCH, Instant.EPOCH);
     }
 }

@@ -15,9 +15,10 @@ class TravelRecordService {
     TravelRecordService(TravelRecordMapper mapper) { this.mapper = mapper; }
 
     @Transactional
-    public Detail create(long memberId, Long visitId, String title, String content, Visibility visibility) {
+    public Detail create(long memberId, Long visitId, String title, String content, Visibility visibility, ContentFormat contentFormat) {
+        var format = contentFormat == null ? ContentFormat.PLAIN_TEXT : contentFormat;
         if (visitId == null) {
-            var record = new TravelRecordMapper.FreeInsert(memberId, title.strip(), content, visibility == Visibility.PUBLIC);
+            var record = new TravelRecordMapper.FreeInsert(memberId, title.strip(), content, visibility == Visibility.PUBLIC, format);
             if (mapper.insertFree(record) != 1 || record.recordId == null) {
                 throw new IllegalStateException("여행 일기를 저장하지 못했습니다.");
             }
@@ -29,7 +30,7 @@ class TravelRecordService {
         if (mapper.existsForVisit(visitId)) {
             throw new ApiException(HttpStatus.CONFLICT, "RECORD_ALREADY_EXISTS", "이 방문에 작성된 일기가 이미 있습니다.");
         }
-        mapper.insert(visitId, title.strip(), content, visibility == Visibility.PUBLIC);
+        mapper.insert(visitId, title.strip(), content, visibility == Visibility.PUBLIC, format);
         return detail(mapper.findByVisit(visitId), List.of());
     }
 
@@ -56,13 +57,13 @@ class TravelRecordService {
     }
 
     @Transactional
-    public Detail update(long memberId, long recordId, String title, String content, Visibility visibility) {
+    public Detail update(long memberId, long recordId, String title, String content, Visibility visibility, ContentFormat contentFormat) {
         lockOwned(memberId, recordId);
-        if ((title == null && content == null && visibility == null) || (title != null && title.isBlank())) {
+        if ((title == null && content == null && visibility == null && contentFormat == null) || (title != null && title.isBlank())) {
             throw invalid("수정할 일기 정보를 확인해 주세요.");
         }
         mapper.update(recordId, title == null ? null : title.strip(), content,
-                visibility == null ? null : visibility == Visibility.PUBLIC);
+                visibility == null ? null : visibility == Visibility.PUBLIC, contentFormat);
         return detail(mapper.find(recordId), mapper.photos(recordId));
     }
 
@@ -119,12 +120,12 @@ class TravelRecordService {
 
     private static Detail detail(TravelRecordMapper.Row row, List<TravelRecordMapper.Photo> photos) {
         return new Detail(row.recordId(), row.visitId(), row.attractionId(), row.attractionName(), row.title(),
-                row.content(), visibility(row), row.createdAt(), row.updatedAt(), photos);
+                row.content(), row.contentFormat(), visibility(row), row.createdAt(), row.updatedAt(), photos);
     }
 
     private static Summary summary(TravelRecordMapper.Row row) {
         return new Summary(row.recordId(), row.visitId(), row.attractionId(), row.attractionName(), row.title(),
-                visibility(row), row.createdAt(), row.updatedAt());
+                row.contentFormat(), visibility(row), row.createdAt(), row.updatedAt());
     }
 
     private static Visibility visibility(TravelRecordMapper.Row row) { return row.isPublic() ? Visibility.PUBLIC : Visibility.PRIVATE; }
@@ -132,9 +133,10 @@ class TravelRecordService {
     private static ApiException missing() { return new ApiException(HttpStatus.NOT_FOUND, "RECORD_NOT_FOUND", "여행 일기를 찾을 수 없습니다."); }
 
     enum Visibility { PUBLIC, PRIVATE }
+    enum ContentFormat { PLAIN_TEXT, MARKDOWN }
     record Summary(long recordId, Long visitId, Long attractionId, String attractionName, String title,
-                   Visibility visibility, Instant createdAt, Instant updatedAt) {}
+                   ContentFormat contentFormat, Visibility visibility, Instant createdAt, Instant updatedAt) {}
     record Detail(long recordId, Long visitId, Long attractionId, String attractionName, String title, String content,
-                  Visibility visibility, Instant createdAt, Instant updatedAt, List<TravelRecordMapper.Photo> photos) {}
+                  ContentFormat contentFormat, Visibility visibility, Instant createdAt, Instant updatedAt, List<TravelRecordMapper.Photo> photos) {}
     record Page(List<Summary> content, int page, int size, long totalElements, long totalPages, boolean hasNext) {}
 }
