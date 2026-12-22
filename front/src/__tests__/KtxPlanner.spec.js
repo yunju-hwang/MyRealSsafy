@@ -119,6 +119,14 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       await view.findAll('.wiz-step-btn')[3].trigger('click')
       await flushPromises()
 
+      // Switching away from 대중교통 hides the KTX timetable panel
+      await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '자가용').trigger('click')
+      await flushPromises()
+      expect(view.find('.wiz-ktx-group').exists()).toBe(false)
+      await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '대중교통').trigger('click')
+      await flushPromises()
+      expect(view.find('.wiz-ktx-group').exists()).toBe(true)
+
       const originSelect = view.get('select[aria-label="KTX 출발역"]')
       const destSelect = view.get('select[aria-label="KTX 도착역"]')
       expect(originSelect.element.value).toBe('SEOUL')
@@ -145,8 +153,14 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       expect(view.text()).toContain('023')
       expect(view.text()).toContain('59,800원')
 
-      // 4) Generate AI plan
-      await view.findAll('button').find(b => b.text().includes('일정 바로 생성')).trigger('click')
+      // Duplicate generate buttons in sidebar & footer are removed
+      expect(view.findAll('button').some(b => b.text().includes('일정 바로 생성'))).toBe(false)
+      await view.findAll('.wiz-step-btn')[6].trigger('click')
+      await flushPromises()
+      expect(view.findAll('button').some(b => b.text().includes('일정 생성하기 >'))).toBe(false)
+
+      // 4) Generate AI plan from Step 7 main CTA
+      await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
       await flushPromises()
 
       expect(capturedPlanBody).toMatchObject({
@@ -161,8 +175,9 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
         },
       })
 
-      // 5) Verify result train banner, time slots, kinds, and budgetEstimate
+      // 5) Verify result train banner, timeline departure station, time slots, kinds, and budgetEstimate
       expect(view.text()).toContain('실제 KTX 시간표')
+      expect(view.get('.res-timeline').text()).toContain('서울역 출발')
       expect(view.text()).toContain('023')
       expect(view.text()).toContain('11:10–12:20')
       expect(view.text()).toContain('명소')
@@ -220,13 +235,17 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
 
       // Enable KTX and trigger KTX_NO_MATCHING_TRAIN
       await view.get('.wiz-ktx-toggle input[type="checkbox"]').setValue(true)
-      await view.findAll('button').find(b => b.text().includes('일정 바로 생성')).trigger('click')
+      await view.findAll('.wiz-step-btn')[6].trigger('click')
+      await flushPromises()
+      await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
       await flushPromises()
       expect(view.text()).toContain('KTX 출발일과 기준 시각을 다시 선택해 주세요')
 
       // Trigger KTX_DESTINATION_MISMATCH
       errorCodeToReturn = 'KTX_DESTINATION_MISMATCH'
-      await view.findAll('button').find(b => b.text().includes('일정 바로 생성')).trigger('click')
+      await view.findAll('.wiz-step-btn')[6].trigger('click')
+      await flushPromises()
+      await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
       await flushPromises()
       expect(view.text()).toContain('도착역과 여행 지역을 맞춰 주세요')
     } finally {

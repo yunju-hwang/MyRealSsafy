@@ -42,6 +42,29 @@ const formatDateTime = value => {
 const stationLabel = code => ktxStationNames[code] || code || ''
 
 const proposalTrain = computed(() => props.proposal?.proposedPlan?.train || null)
+const timelineKtxOrigin = computed(() => {
+  if (proposalTrain.value) {
+    return {
+      origin: stationLabel(proposalTrain.value.origin) || '출발역',
+      destination: stationLabel(proposalTrain.value.destination) || '',
+      departure: formatClock(proposalTrain.value.departureAt),
+      arrival: formatClock(proposalTrain.value.arrivalAt),
+      grade: proposalTrain.value.grade || 'KTX',
+      trainNumber: proposalTrain.value.trainNumber || '',
+    }
+  }
+  if (props.trip?.transport === '대중교통' && props.trip?.ktx?.enabled) {
+    return {
+      origin: stationLabel(props.trip.ktx.origin) || '출발역',
+      destination: stationLabel(props.trip.ktx.destination) || '',
+      departure: props.trip.ktx.mode === 'DEPART_AFTER' ? props.trip.ktx.time : '',
+      arrival: props.trip.ktx.mode === 'ARRIVE_BY' ? props.trip.ktx.time : '',
+      grade: 'KTX',
+      trainNumber: '',
+    }
+  }
+  return null
+})
 const budgetEstimate = computed(() => props.proposal?.proposedPlan?.budgetEstimate || null)
 
 const days = computed(() => props.proposal
@@ -354,6 +377,28 @@ function reasonFor(stop) {
         <p v-if="notice" class="os-alert os-alert--info" role="status">{{ notice }}</p>
 
         <div class="res-timeline">
+          <!-- Day 1 KTX Departure Station Start Card (when 대중교통 KTX is used) -->
+          <div v-if="dayIndex === 0 && timelineKtxOrigin" class="os-panel res-ktx-start" aria-label="KTX 출발역 정보">
+            <div class="res-ktx-start__lead">
+              <span class="res-ktx-start__icon" aria-hidden="true">🚄</span>
+              <span class="os-badge os-badge--lime">출발역</span>
+            </div>
+            <div class="res-ktx-start__copy">
+              <div class="res-ktx-start__head">
+                <strong>{{ timelineKtxOrigin.origin }} 출발</strong>
+                <span v-if="timelineKtxOrigin.destination" class="os-meta">→ {{ timelineKtxOrigin.destination }} 도착</span>
+                <span class="os-badge os-badge--blue os-mono">
+                  {{ timelineKtxOrigin.grade }}<template v-if="timelineKtxOrigin.trainNumber"> {{ timelineKtxOrigin.trainNumber }}</template>
+                </span>
+              </div>
+              <p v-if="timelineKtxOrigin.departure || timelineKtxOrigin.arrival" class="os-meta os-mono">
+                <template v-if="timelineKtxOrigin.departure">출발 {{ timelineKtxOrigin.departure }}</template>
+                <template v-if="timelineKtxOrigin.departure && timelineKtxOrigin.arrival"> · </template>
+                <template v-if="timelineKtxOrigin.arrival">도착 {{ timelineKtxOrigin.arrival }}</template>
+              </p>
+            </div>
+          </div>
+
           <p v-if="!proposal && dayIndex === 0 && trip.startTime" class="res-transfer os-mono">
             <OsIcon name="clock" :size="12" /> 출발 · <time>{{ trip.startTime }}</time>
           </p>
@@ -680,6 +725,42 @@ function reasonFor(stop) {
   background: var(--os-sky-50);
   border-color: var(--os-sky-300);
   color: var(--os-blue-700);
+}
+
+.res-ktx-start {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-color: var(--os-sky-300);
+  background: linear-gradient(135deg, #f2f9ff 0%, #f7ffe3 100%);
+}
+
+.res-ktx-start__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.res-ktx-start__icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.res-ktx-start__copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.res-ktx-start__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--os-text-md);
+  color: var(--os-ink);
 }
 
 .res-budget-dl {

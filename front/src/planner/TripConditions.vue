@@ -446,6 +446,12 @@ function changePeople(amount) {
 
 function selectTransport(name) {
   trip.value.transport = name
+  if (name !== '대중교통') {
+    const ktx = ensureKtxState()
+    ktx.enabled = false
+    advanceAfterSelection('transport')
+    return
+  }
   if (!trip.value.ktx?.enabled) {
     advanceAfterSelection('transport')
   }
@@ -875,8 +881,8 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options -->
-            <fieldset v-if="activeStep === 3" class="os-group wiz-ktx-group">
+            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options (Only for 대중교통) -->
+            <fieldset v-if="activeStep === 3 && trip.transport === '대중교통'" class="os-group wiz-ktx-group">
               <legend>KTX 시간표 조회 · 도착 시간 맞춤 일정</legend>
               <div class="wiz-ktx-top">
                 <label class="os-check wiz-ktx-toggle">
@@ -1263,10 +1269,6 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-
-        <button type="button" class="os-btn os-btn--primary os-btn--block" @click="generate">
-          일정 바로 생성
-        </button>
       </aside>
     </div>
 
@@ -1292,12 +1294,6 @@ onBeforeUnmount(() => {
           class="os-btn os-btn--primary"
           @click="stepBy(1)"
         >다음 &gt;</button>
-        <button
-          v-else
-          type="button"
-          class="os-btn os-btn--primary"
-          @click="generate"
-        >일정 생성하기 &gt;</button>
       </div>
     </footer>
 

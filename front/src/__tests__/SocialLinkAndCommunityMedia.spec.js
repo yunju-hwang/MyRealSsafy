@@ -228,6 +228,17 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
       await view.findAll('button').find(b => b.text().includes('글쓰기')).trigger('click')
       await flushPromises()
 
+      // Icon-only toolbar without '본문 텍스트' and direct free-writing textarea (no block gutter)
+      const toolButtons = view.findAll('.nb-toolbar .nb-icon-btn')
+      expect(toolButtons.length).toBeGreaterThan(0)
+      expect(toolButtons.every(btn => btn.text().trim() === '')).toBe(true)
+      expect(toolButtons.some(btn => btn.attributes('aria-label') === '본문 텍스트')).toBe(false)
+      expect(view.find('.nb-gutter').exists()).toBe(false)
+
+      const bodyTextarea = view.get('textarea[aria-label="게시글 본문"]')
+      await bodyTextarea.setValue('바로 작성하는 자유 본문입니다.')
+      expect(bodyTextarea.element.value).toBe('바로 작성하는 자유 본문입니다.')
+
       const fileInput = view.get('input[type="file"]')
       const file = new File(['fake-png-bytes'], 'haeundae.png', { type: 'image/png' })
       Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true })
@@ -238,7 +249,26 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
       expect(capturedForm.get('visibility')).toBe('PUBLIC')
       expect(capturedForm.get('file')).toBe(file)
       expect(capturedHeaders?.['Content-Type']).toBeUndefined()
+      expect(bodyTextarea.element.value).toContain('![haeundae](https://cdn.example.com/uploads/sunset.png)')
       expect(view.get('.nb-image-preview img').attributes('src')).toBe('https://cdn.example.com/uploads/sunset.png')
+
+      // Image insert icon opens bar with "내 컴퓨터에서 찾기" button
+      await view.get('button[aria-label="사진 삽입"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('내 컴퓨터에서 찾기')
+
+      // Clipboard image paste uploads via /media/images and inserts into body
+      const pastedFile = new File(['pasted-png'], 'clipboard.png', { type: 'image/png' })
+      await bodyTextarea.trigger('paste', {
+        clipboardData: {
+          items: [{ kind: 'file', type: 'image/png', getAsFile: () => pastedFile }],
+          files: [pastedFile],
+          getData: () => '',
+        },
+      })
+      await flushPromises()
+      expect(capturedForm.get('file')).toBe(pastedFile)
+      expect(bodyTextarea.element.value).toContain('![clipboard](https://cdn.example.com/uploads/sunset.png)')
     } finally {
       view.unmount()
     }
