@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { api } from '../api'
 import { useAuth } from '../stores/auth'
-import { questions, regions, requests, dateKey, plusDays } from './data'
+import { questions, recommendTransit, regions, requests, dateKey, plusDays } from './data'
 import { durationLabel, money } from './itinerary'
 import ChoiceArt from './ChoiceArt.vue'
 import CollectionFigurine from '../CollectionFigurine.vue'
@@ -25,7 +25,6 @@ const isSpinningRoulette = ref(false)
 const gachaOpen = ref(false)
 const gachaPhase = ref('idle') // 'idle' | 'spinning' | 'revealed'
 const gachaRegion = ref('')
-const chooseMultipleThemes = ref(trip.value.tags.length > 1)
 const deck = ref(null)
 
 let autoAdvanceTimer = null
@@ -273,15 +272,64 @@ const ktxRegionMismatch = computed(() => {
   return ktxStationRegion(ktx.destination) !== trip.value.region
 })
 
+const transitRecommendation = computed(() =>
+  recommendTransit(
+    trip.value.departureRegion || '',
+    trip.value.region || '',
+    trip.value.companion,
+    trip.value.people,
+  ),
+)
+
+const transitModeLabel = computed(() => {
+  if (trip.value.transitMode === 'KTX') return 'KTX'
+  if (trip.value.transitMode === 'BUS') return '고속·시외버스'
+  if (trip.value.transitMode === 'AIR') return '항공 연계'
+  return ''
+})
+
+function selectDepartureRegion(origin) {
+  clearTimeout(autoAdvanceTimer)
+  trip.value.departureRegion = origin
+  const rec = recommendTransit(origin, trip.value.region || '', trip.value.companion, trip.value.people)
+  if (!rec) return
+  if (rec.ktxRoute) {
+    const ktx = ensureKtxState()
+    ktx.origin = rec.ktxRoute.origin
+    ktx.destination = rec.ktxRoute.destination
+  }
+}
+
+function applyRecommendedTransit(option) {
+  clearTimeout(autoAdvanceTimer)
+  trip.value.transport = option.transport
+  trip.value.transitMode = option.mode
+  const ktx = ensureKtxState()
+  if (option.mode === 'KTX' && transitRecommendation.value?.ktxRoute) {
+    ktx.origin = transitRecommendation.value.ktxRoute.origin
+    ktx.destination = transitRecommendation.value.ktxRoute.destination
+    if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
+    ktx.enabled = true
+    return
+  }
+  ktx.enabled = false
+  advanceAfterSelection('transport')
+}
+
 function stepValueSummary(id) {
   if (id === 'region') return trip.value.region || '미선택'
   if (id === 'date') return trip.value.start && trip.value.end ? `${durationLabel(trip.value.days)}` : trip.value.start ? '종료일 선택 중' : '날짜 미정'
   if (id === 'companion') return `${trip.value.companion} · ${trip.value.people}명`
   if (id === 'transport') {
     const ktx = trip.value.ktx
-    return ktx?.enabled
-      ? `${trip.value.transport} · KTX(${ktxStationLabel(ktx.origin)}→${ktxStationLabel(ktx.destination)})`
-      : trip.value.transport
+    const prefix = trip.value.departureRegion ? `${trip.value.departureRegion} 출발 · ` : ''
+    if (ktx?.enabled) {
+      return `${prefix}KTX(${ktxStationLabel(ktx.origin)}→${ktxStationLabel(ktx.destination)})`
+    }
+    if (transitModeLabel.value) {
+      return `${prefix}${trip.value.transport} (${transitModeLabel.value})`
+    }
+    return `${prefix}${trip.value.transport}`
   }
   if (id === 'budget') return trip.value.budget === null ? '미정' : money(trip.value.budget)
   if (id === 'requests') return trip.value.tags.length ? `${trip.value.tags[0]}${trip.value.tags.length > 1 ? ` +${trip.value.tags.length - 1}` : ''}` : '선택 없음'
@@ -446,12 +494,19 @@ function changePeople(amount) {
 
 function selectTransport(name) {
   trip.value.transport = name
+  if (name === 'AI 추천' && transitRecommendation.value?.options?.length) {
+    const best = transitRecommendation.value.options.find(item => item.recommended) || transitRecommendation.value.options[0]
+    applyRecommendedTransit(best)
+    return
+  }
   if (name !== '대중교통') {
+    trip.value.transitMode = ''
     const ktx = ensureKtxState()
     ktx.enabled = false
     advanceAfterSelection('transport')
     return
   }
+  if (trip.value.transitMode === 'BUS') trip.value.transitMode = ''
   if (!trip.value.ktx?.enabled) {
     advanceAfterSelection('transport')
   }
@@ -462,17 +517,8 @@ function selectBudget(amount) {
   advanceAfterSelection('budget')
 }
 
-function setThemeMode(event) {
-  clearTimeout(autoAdvanceTimer)
-  chooseMultipleThemes.value = event.target.checked
-}
-
 function toggleTag(tag) {
-  if (!chooseMultipleThemes.value) {
-    trip.value.tags = [tag]
-    advanceAfterSelection('requests')
-    return
-  }
+  clearTimeout(autoAdvanceTimer)
   const tags = trip.value.tags
   trip.value.tags = tags.includes(tag) ? tags.filter(item => item !== tag) : [...tags, tag]
 }
@@ -584,6 +630,34 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="wiz-pane-body">
+            <!-- Step 1 Departure Region Selector -->
+            <div class="os-well wiz-dep-bar">
+              <div class="wiz-dep-bar__left">
+                <span class="os-badge os-badge--blue">출발 지역</span>
+                <select
+                  class="os-select wiz-dep-select"
+                  aria-label="출발 지역 선택"
+                  :value="trip.departureRegion || ''"
+                  @change="selectDepartureRegion($event.target.value)"
+                >
+                  <option value="">출발 지역 선택 (선택)</option>
+                  <option v-for="reg in regions" :key="'s1-dep-' + reg" :value="reg">{{ reg }} 출발</option>
+                </select>
+              </div>
+              <div class="wiz-dep-quick" role="group" aria-label="주요 출발 지역 빠른 선택">
+                <button
+                  v-for="reg in ['서울', '부산', '대구', '인천', '광주', '대전', '제주']"
+                  :key="'qdep-' + reg"
+                  type="button"
+                  class="os-chip wiz-dep-chip"
+                  :aria-pressed="trip.departureRegion === reg"
+                  @click="selectDepartureRegion(reg)"
+                >
+                  {{ reg }} 출발
+                </button>
+              </div>
+            </div>
+
             <div v-if="mode === 'cards'" class="wiz-region-grid" :class="{ 'is-expanded': showAll }">
               <button
                 v-for="region in regionCards"
@@ -864,6 +938,87 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="wiz-pane-body wiz-stack">
+            <!-- 1) 사용자 사는 지역(출발지) 먼저 선택 -->
+            <fieldset class="os-group wiz-origin-group">
+              <legend>출발하는 지역 (사는 곳) · 먼저 선택하면 AI가 맞춤 교통편을 추천해요</legend>
+              <div class="wiz-origin-head">
+                <span class="os-meta">
+                  {{ trip.departureRegion ? `${trip.departureRegion} 출발 → ${trip.region || '목적지 선택 전'}` : '사는 지역을 선택해 주세요' }}
+                </span>
+                <button
+                  v-if="trip.departureRegion"
+                  type="button"
+                  class="os-btn os-btn--ghost os-btn--sm"
+                  @click="trip.departureRegion = ''; trip.transitMode = ''"
+                >
+                  초기화
+                </button>
+              </div>
+              <div class="wiz-origin-chips" role="group" aria-label="출발 지역 선택">
+                <button
+                  v-for="reg in regions"
+                  :key="'dep-' + reg"
+                  type="button"
+                  class="os-chip wiz-origin-chip"
+                  :aria-pressed="trip.departureRegion === reg"
+                  @click="selectDepartureRegion(reg)"
+                >
+                  {{ reg }}
+                </button>
+              </div>
+            </fieldset>
+
+            <!-- 2) 출발지 → 목적지 맞춤 AI 교통편 추천 (KTX / 버스) -->
+            <div v-if="transitRecommendation" class="os-well wiz-ai-transit" role="region" aria-label="AI 맞춤 교통편 추천">
+              <div class="wiz-ai-transit__head">
+                <span class="os-badge os-badge--lime">{{ transitRecommendation.badge }}</span>
+                <span class="os-badge os-badge--blue os-mono">{{ transitRecommendation.eta }}</span>
+              </div>
+              <strong class="wiz-ai-transit__title">{{ transitRecommendation.title }}</strong>
+              <p class="wiz-ai-transit__reason">{{ transitRecommendation.reason }}</p>
+              <p v-if="transitRecommendation.extraTip" class="os-meta">{{ transitRecommendation.extraTip }}</p>
+              <div class="wiz-ai-transit__options">
+                <button
+                  v-for="opt in transitRecommendation.options"
+                  :key="opt.label"
+                  type="button"
+                  class="wiz-ai-opt"
+                  :class="{
+                    'is-recommended': opt.recommended,
+                    'is-selected': trip.transitMode === opt.mode && trip.transport === opt.transport,
+                  }"
+                  @click="applyRecommendedTransit(opt)"
+                >
+                  <span class="wiz-ai-opt__icon" aria-hidden="true">{{ opt.icon }}</span>
+                  <span class="wiz-ai-opt__copy">
+                    <strong>{{ opt.label }}</strong>
+                    <small>{{ opt.eta }}</small>
+                  </span>
+                  <span v-if="opt.recommended" class="os-badge os-badge--lime">추천</span>
+                </button>
+              </div>
+              <div class="wiz-ai-booking-bar">
+                <a
+                  v-if="transitRecommendation.primaryMode === 'KTX' || transitRecommendation.options.some(o => o.mode === 'KTX')"
+                  class="os-btn os-btn--lime os-btn--sm wiz-book-link"
+                  href="https://www.letskorail.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  🎫 KTX 예매 바로가기 (레츠코레일) ↗
+                </a>
+                <a
+                  v-if="transitRecommendation.primaryMode === 'BUS' || transitRecommendation.options.some(o => o.mode === 'BUS')"
+                  class="os-btn os-btn--sm wiz-book-link"
+                  href="https://www.kobus.co.kr/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  🚌 고속버스 예매 바로가기 ↗
+                </a>
+              </div>
+            </div>
+
             <div class="wiz-option-grid">
               <button
                 v-for="([name, symbol], index) in transports"
@@ -881,8 +1036,8 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options (Only for 대중교통) -->
-            <fieldset v-if="activeStep === 3 && trip.transport === '대중교통'" class="os-group wiz-ktx-group">
+            <!-- KTX Timetable Lookup & Arrival-Synced AI Plan Options (Only for 대중교통 & not BUS-only) -->
+            <fieldset v-if="activeStep === 3 && trip.transport === '대중교통' && trip.transitMode !== 'BUS'" class="os-group wiz-ktx-group">
               <legend>KTX 시간표 조회 · 도착 시간 맞춤 일정</legend>
               <div class="wiz-ktx-top">
                 <label class="os-check wiz-ktx-toggle">
@@ -992,6 +1147,14 @@ onBeforeUnmount(() => {
                     <OsIcon name="search" :size="13" />
                     <span>{{ ktxLoading ? 'KTX 시간표 조회 중…' : 'KTX 시간표 조회' }}</span>
                   </button>
+                  <a
+                    class="os-btn os-btn--lime os-btn--sm wiz-book-link"
+                    href="https://www.letskorail.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    🎫 KTX 예매 페이지 바로가기 ↗
+                  </a>
                   <span class="os-meta">조회 결과 중 첫 번째 추천편이 AI 일정에 자동 적용됩니다.</span>
                 </div>
               </div>
@@ -1029,6 +1192,14 @@ onBeforeUnmount(() => {
                       <strong>{{ money(train.adultFare) }}</strong>
                       <small class="os-meta">성인 편도</small>
                     </div>
+                    <a
+                      class="os-btn os-btn--sm wiz-book-mini"
+                      href="https://www.letskorail.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      예매 ↗
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -1121,15 +1292,14 @@ onBeforeUnmount(() => {
               <span class="os-kicker">STEP 06 · MOOD & NOTES</span>
               <h2 tabindex="-1">이번 여행에 무엇을 더할까요?</h2>
             </div>
-            <label class="os-check">
-              <input :checked="chooseMultipleThemes" type="checkbox" @change="setThemeMode">
-              <span>여러 테마 선택</span>
-            </label>
+            <span class="os-badge" :class="trip.tags.length ? 'os-badge--lime' : 'os-badge--blue'">
+              {{ trip.tags.length ? `${trip.tags.length}개 선택됨` : '원하는 만큼 여러 개 선택 가능' }}
+            </span>
           </header>
 
           <div class="wiz-pane-body wiz-stack">
             <fieldset class="os-group">
-              <legend>여행 분위기·테마</legend>
+              <legend>여행 분위기·테마 (여러 항목을 자유롭게 고른 뒤 다음을 눌러 주세요)</legend>
               <div class="wiz-chip-row">
                 <button
                   v-for="tag in requests"
@@ -1157,6 +1327,15 @@ onBeforeUnmount(() => {
                 </label>
               </div>
             </details>
+
+            <div class="wiz-mood-next-bar">
+              <span class="os-meta">
+                {{ trip.tags.length ? `선택한 테마: ${trip.tags.join(', ')}` : '테마를 선택하지 않고 넘어가도 괜찮아요.' }}
+              </span>
+              <button type="button" class="os-btn os-btn--primary" @click="stepBy(1)">
+                선택 완료 · 다음 →
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1195,7 +1374,9 @@ onBeforeUnmount(() => {
               <a class="wiz-review-row" :href="'#' + uid + '-transport'" @click.prevent="jumpTo('transport')">
                 <span class="wiz-review-key">이동 수단</span>
                 <strong>
+                  <template v-if="trip.departureRegion">{{ trip.departureRegion }} 출발 · </template>
                   {{ trip.transport }}
+                  <template v-if="transitModeLabel && !trip.ktx?.enabled"> ({{ transitModeLabel }})</template>
                   <template v-if="trip.ktx?.enabled">
                     · KTX {{ ktxStationLabel(trip.ktx.origin) }} → {{ ktxStationLabel(trip.ktx.destination) }}
                     ({{ trip.ktx.date || trip.start }} {{ trip.ktx.time }} {{ trip.ktx.mode === 'DEPART_AFTER' ? '이후 출발' : '까지 도착' }})
@@ -1257,7 +1438,9 @@ onBeforeUnmount(() => {
             </button>
             <button type="button" class="wiz-sum-row" @click="jumpTo('transport')">
               <span class="wiz-sum-key">이동</span>
-              <span class="wiz-sum-val">{{ trip.transport }}</span>
+              <span class="wiz-sum-val">
+                <template v-if="trip.departureRegion">{{ trip.departureRegion }}→</template>{{ trip.transport }}<template v-if="transitModeLabel"> ({{ transitModeLabel }})</template>
+              </span>
             </button>
             <button type="button" class="wiz-sum-row" @click="jumpTo('budget')">
               <span class="wiz-sum-key">예산</span>
@@ -2345,6 +2528,180 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     padding: 8px 12px;
   }
+}
+
+.wiz-origin-group {
+  display: grid;
+  gap: 8px;
+}
+
+.wiz-origin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiz-origin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiz-origin-chip {
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.wiz-ai-transit {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-color: var(--os-blue-400);
+  background: linear-gradient(180deg, #ffffff 0%, #eef6ff 100%);
+}
+
+.wiz-ai-transit__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiz-ai-transit__title {
+  font-size: 14.5px;
+  color: var(--os-ink);
+}
+
+.wiz-ai-transit__reason {
+  font-size: 12.5px;
+  color: var(--os-ink-2);
+  line-height: 1.5;
+}
+
+.wiz-ai-transit__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.wiz-ai-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--os-line-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--os-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--os-fast), background var(--os-fast), transform var(--os-fast);
+}
+
+.wiz-ai-opt:hover {
+  border-color: var(--os-blue-500);
+  background: var(--os-sky-25);
+  transform: translateY(-1px);
+}
+
+.wiz-ai-opt.is-recommended {
+  border-color: var(--os-blue-500);
+}
+
+.wiz-ai-opt.is-selected {
+  border-color: var(--os-blue-600);
+  background: linear-gradient(135deg, #f4ffca 0%, #e7f4ff 100%);
+  box-shadow: 0 0 0 2px rgba(47, 105, 228, 0.16);
+}
+
+.wiz-ai-opt__icon {
+  font-size: 20px;
+  line-height: 1;
+  flex: none;
+}
+
+.wiz-ai-opt__copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.wiz-ai-opt__copy strong {
+  font-size: 13px;
+}
+
+.wiz-ai-opt__copy small {
+  font-size: 11.5px;
+  color: var(--os-ink-3);
+}
+
+.wiz-dep-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  background: linear-gradient(180deg, #ffffff 0%, #f2f8ff 100%);
+}
+
+.wiz-dep-bar__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wiz-dep-select {
+  width: auto;
+  min-width: 148px;
+  min-height: 28px;
+  font-size: 12.5px;
+}
+
+.wiz-dep-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wiz-dep-chip {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.wiz-ai-booking-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.wiz-book-link,
+.wiz-book-mini {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.wiz-book-link:hover,
+.wiz-book-mini:hover {
+  text-decoration: none;
+}
+
+.wiz-mood-next-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
 }
 
 @media (max-width: 520px) {

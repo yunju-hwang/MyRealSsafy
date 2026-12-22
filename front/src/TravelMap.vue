@@ -63,6 +63,22 @@ const activeImage = computed(() => {
   return active.value.thumbnailUrl || ''
 })
 
+const activeDirectionsUrl = computed(() => {
+  const cur = active.value
+  if (!cur) return ''
+  const lat = Number(cur.latitude)
+  const lng = Number(cur.longitude)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return cur.name ? `https://map.kakao.com/link/search/${encodeURIComponent(cur.name)}` : ''
+  }
+  const idx = geoStops.value.findIndex(s => s.id === cur.id)
+  if (props.route && idx > 0) {
+    const prev = geoStops.value[idx - 1]
+    return `https://map.kakao.com/link/from/${encodeURIComponent(prev.name)},${prev.latitude},${prev.longitude}/to/${encodeURIComponent(cur.name)},${lat},${lng}`
+  }
+  return `https://map.kakao.com/link/to/${encodeURIComponent(cur.name)},${lat},${lng}`
+})
+
 const activePopupAnchor = computed(() => {
   if (!active.value || !kakaoReady.value) return null
   const pt = overlayPoints.value.find(p => p.id === active.value.id)
@@ -461,14 +477,25 @@ watch(selection, () => {
               <strong class="tb-kpop__title">{{ active.name }}</strong>
             </div>
             <p v-if="active.description" class="tb-kpop__desc">{{ active.description }}</p>
-            <button
-              v-if="active.attractionId"
-              type="button"
-              class="tb-kpop__more"
-              @click="emit('detail', active)"
-            >
-              상세 정보 보기 →
-            </button>
+            <div class="tb-kpop__actions">
+              <a
+                v-if="activeDirectionsUrl"
+                class="tb-kpop__nav"
+                :href="activeDirectionsUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                🧭 길찾기 ↗
+              </a>
+              <button
+                v-if="active.attractionId"
+                type="button"
+                class="tb-kpop__more"
+                @click="emit('detail', active)"
+              >
+                상세 정보 →
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1016,9 +1043,30 @@ watch(selection, () => {
   color: #4b6185;
   word-break: keep-all;
 }
+.tb-kpop__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+.tb-kpop__nav {
+  padding: 4px 10px;
+  border: 1px solid #d5e64d;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f6ff99 0%, #e4fb5e 100%);
+  color: #14264f;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tb-kpop__nav:hover {
+  filter: brightness(0.96);
+  text-decoration: none;
+}
 .tb-kpop__more {
   justify-self: start;
-  margin-top: 2px;
   padding: 4px 10px;
   border: 1px solid #93c5fd;
   border-radius: 999px;

@@ -18,7 +18,7 @@ const auth = useAuth()
 const theme = useOsTheme()
 
 const searchQuery = ref('')
-const selectedSpot = ref('제주 성산일출봉')
+const selectedSpot = ref('성산일출봉')
 const inlineChatRef = ref(null)
 
 /* Bookmarks Popup triggered by the red/coral star above AI Planner */
@@ -153,12 +153,10 @@ const rewardPct = computed(() => Math.min(100, Math.max(10, Math.round((rewardCo
 
 const base = import.meta.env.BASE_URL
 const exploreSpots = [
-  { name: '성산일출봉', region: '제주', img: `${base}places/seongsan.jpg`, to: '/explore?keyword=제주' },
-  { name: '경복궁', region: '서울', img: `${base}places/gyeongbokgung.jpg`, to: '/explore?keyword=서울' },
-  { name: '해운대', region: '부산', img: `${base}places/haeundae.jpg`, to: '/explore?keyword=부산' },
-  { name: '전주 한옥마을', region: '전주', img: `${base}places/hanok.jpg`, to: '/explore?keyword=전주' },
-  { name: '부산 야경', region: '부산', img: `${base}places/busan-neon-sunset.png`, to: '/planner?region=부산' },
-  { name: '남산타워', region: '컬렉션', img: `${base}landmarks/namsan-3d.png`, to: '/collection' },
+  { name: '성산일출봉', region: '제주', img: `${base}places/seongsan.jpg`, pos: 'center 58%', to: '/explore?keyword=제주' },
+  { name: '경복궁', region: '서울', img: `${base}places/gyeongbokgung.jpg`, pos: 'center 42%', to: '/explore?keyword=서울' },
+  { name: '해운대', region: '부산', img: `${base}places/haeundae.jpg`, pos: 'center 52%', to: '/explore?keyword=부산' },
+  { name: '전주 한옥마을', region: '전주', img: `${base}places/hanok.jpg`, pos: 'center 32%', to: '/explore?keyword=전주' },
 ]
 
 function openSearch() {
@@ -240,7 +238,7 @@ defineExpose({ focusChat })
           </svg>
         </div>
 
-        <!-- 3x2 Interactive Destination Photo Grid -->
+        <!-- 2x2 Cohesive Regional Destination Photo Grid -->
         <div class="y2k-photo-grid">
           <RouterLink
             v-for="spot in exploreSpots"
@@ -250,8 +248,12 @@ defineExpose({ focusChat })
             :class="{ 'is-picked': selectedSpot === spot.name }"
             @mouseenter="selectedSpot = spot.name"
           >
-            <img :src="spot.img" :alt="spot.name" loading="lazy">
-            <span class="y2k-photo-tile__tag">{{ spot.region }} · {{ spot.name }}</span>
+            <img :src="spot.img" :alt="spot.name" :style="{ objectPosition: spot.pos }" loading="lazy">
+            <div class="y2k-photo-tile__scrim" aria-hidden="true" />
+            <div class="y2k-photo-tile__caption">
+              <span class="y2k-photo-tile__region">{{ spot.region }}</span>
+              <strong class="y2k-photo-tile__name">{{ spot.name }}</strong>
+            </div>
             <span class="y2k-photo-tile__check" aria-hidden="true">✓</span>
           </RouterLink>
         </div>
@@ -526,12 +528,12 @@ defineExpose({ focusChat })
 
 <style scoped>
 .y2k-desk {
-  width: min(1320px, 100%);
+  width: min(1400px, 100%);
   height: 100%;
   margin: 0 auto;
   padding: 6px 10px;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, .95fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.12fr) minmax(0, 0.96fr);
   gap: 14px;
   align-items: stretch;
   overflow: visible;
@@ -583,9 +585,12 @@ defineExpose({ focusChat })
 .dot-lime { background: #e9ff6e; }
 .dot-aqua { background: #7ce8ff; }
 
-/* Top-left Lime Notice Pill */
+/* Top-left Lime Notice Pill (intentionally narrower than the browser window below) */
 .y2k-notice {
-  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  align-self: flex-start;
+  width: min(74%, 345px);
+  max-width: 100%;
+  display: flex; align-items: center; gap: 9px; padding: 7px 11px;
   border: 1.5px solid var(--os-lime-border); border-radius: 12px;
   background: linear-gradient(180deg, rgba(251, 255, 212, .96) 0%, rgba(235, 255, 138, .92) 100%);
   box-shadow: inset 0 1px 0 #ffffff, 0 8px 18px -10px rgba(24, 58, 138, .3);
@@ -594,17 +599,17 @@ defineExpose({ focusChat })
 }
 .y2k-notice:hover { transform: translateY(-1px); text-decoration: none; }
 .y2k-notice__avatar {
-  width: 36px; height: 36px; border-radius: 999px;
+  width: 32px; height: 32px; border-radius: 999px;
   display: grid; place-items: center; overflow: hidden;
   background: var(--os-white); border: 1.5px solid var(--os-line-dark); flex: none;
 }
 .y2k-notice__body { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.y2k-notice__top { display: flex; justify-content: space-between; font-size: 11px; color: var(--os-ink-2); }
-.y2k-notice__top strong { color: var(--os-ink); font-size: 12px; }
-.y2k-notice__msg { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.y2k-notice__top { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--os-ink-2); }
+.y2k-notice__top strong { color: var(--os-ink); font-size: 11.5px; }
+.y2k-notice__msg { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Left Browser Window */
-.y2k-browser { flex: 1; }
+.y2k-browser { flex: 1; width: 100%; }
 .y2k-browser__search {
   flex: 1; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px;
   border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--os-ink);
@@ -617,41 +622,93 @@ defineExpose({ focusChat })
 .y2k-browser__go { border: 0; background: transparent; padding: 0; color: var(--os-blue-600); font-size: 11px; line-height: 1; }
 
 .y2k-browser__banner {
-  position: relative; padding: 12px 14px 10px;
+  position: relative; padding: 10px 14px 9px;
   background: linear-gradient(135deg, #2d62d8 0%, #5a94f6 58%, #98c7ff 100%);
   color: var(--os-white); overflow: hidden; flex: none;
 }
-.y2k-browser__sub { display: block; font-size: 11px; opacity: .9; }
+.y2k-browser__sub { display: block; font-size: 10.5px; opacity: .9; }
 .y2k-browser__h1 {
-  font-family: var(--os-font-display); font-size: 28px; font-weight: 800;
-  letter-spacing: .04em; line-height: 1.05; color: var(--os-white);
+  font-family: var(--os-font-display); font-size: 24px; font-weight: 800;
+  letter-spacing: .04em; line-height: 1.08; color: var(--os-white);
   text-shadow: 0 2px 10px rgba(17, 34, 71, .35);
 }
 .y2k-browser__caption { display: block; margin-top: 2px; font-size: 11px; color: var(--os-lime-soft); }
 .y2k-banner-stars { position: absolute; right: 6px; top: 4px; width: 104px; height: 64px; pointer-events: none; }
 
 .y2k-photo-grid {
-  flex: 1; min-height: 0; padding: 8px;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 6px; background: var(--os-sky-25);
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  background: linear-gradient(180deg, #f3f9ff 0%, #e9f3ff 100%);
 }
 .y2k-photo-tile {
-  position: relative; border: 1.5px solid var(--os-white); border-radius: 5px;
-  overflow: hidden; background: var(--os-sky-100);
-  box-shadow: 0 2px 6px rgba(24, 58, 138, .12); text-decoration: none;
+  position: relative;
+  border: 1.5px solid rgba(255, 255, 255, .95);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--os-sky-100);
+  box-shadow: 0 6px 14px -8px rgba(24, 58, 138, .28);
+  text-decoration: none;
+  transition: transform var(--os-fast), box-shadow var(--os-fast), border-color var(--os-fast);
 }
-.y2k-photo-tile img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--os-mid) var(--os-ease); }
+.y2k-photo-tile:hover,
+.y2k-photo-tile.is-picked {
+  border-color: var(--os-blue-400);
+  box-shadow: 0 10px 20px -10px rgba(47, 105, 228, .42);
+}
+.y2k-photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform var(--os-mid) var(--os-ease);
+}
 .y2k-photo-tile:hover img { transform: scale(1.06); }
-.y2k-photo-tile__tag {
-  position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 2px 5px; border-radius: 3px;
-  background: rgba(17, 34, 71, .74); color: var(--os-white);
-  font-size: 10px; font-weight: 650; text-align: center;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.y2k-photo-tile__scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 52%;
+  background: linear-gradient(180deg, rgba(17, 34, 71, 0) 0%, rgba(17, 34, 71, .76) 100%);
+  pointer-events: none;
+}
+.y2k-photo-tile__caption {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.y2k-photo-tile__region {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(233, 255, 110, .92);
+  color: var(--os-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.y2k-photo-tile__name {
+  color: var(--os-white);
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 4px rgba(10, 22, 50, .65);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .y2k-photo-tile__check {
-  position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 999px;
+  position: absolute; top: 7px; right: 7px; width: 20px; height: 20px; border-radius: 999px;
   display: grid; place-items: center; background: var(--os-blue-500); color: var(--os-white);
-  border: 1.5px solid var(--os-white); font-size: 10px; font-weight: 800;
+  border: 1.5px solid var(--os-white); font-size: 10.5px; font-weight: 800;
   opacity: 0; transform: scale(.8); transition: opacity var(--os-fast), transform var(--os-fast);
 }
 .y2k-photo-tile:hover .y2k-photo-tile__check,

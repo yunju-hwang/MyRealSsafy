@@ -115,9 +115,15 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       const dayBtn = view.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
       await dayBtn.trigger('click')
       await dayBtn.trigger('click')
-      // 3) Go to Step 4 (이동) and query KTX timetable
+      // 3) Go to Step 4 (이동), choose living/departure region first to get AI KTX/Bus recommendation
       await view.findAll('.wiz-step-btn')[3].trigger('click')
       await flushPromises()
+
+      await view.findAll('.wiz-origin-chip').find(b => b.text() === '서울').trigger('click')
+      await flushPromises()
+      expect(view.get('.wiz-ai-transit').text()).toContain('KTX')
+      expect(view.get('.wiz-ai-transit').text()).toContain('고속버스')
+      expect(view.find('a[href="https://www.letskorail.com/"]').exists()).toBe(true)
 
       // Switching away from 대중교통 hides the KTX timetable panel
       await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '자가용').trigger('click')

@@ -34,11 +34,153 @@ export type KtxOptions = {
   mode: KtxMode
   recommendedArrivalDate: string
 }
-export type Conditions={region:string,days:number,start:string,end:string,startTime:string,endTime:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string,ktx?:KtxOptions}
+export type TransitMode = '' | 'KTX' | 'BUS' | 'AIR' | 'LOCAL'
+export type Conditions={region:string,departureRegion?:string,transitMode?:TransitMode,days:number,start:string,end:string,startTime:string,endTime:string,dateMode:'미정'|'기간 기준'|'직접 선택',companion:string,people:number,budget:number|null,transport:string,tags:string[],notes:string,ktx?:KtxOptions}
 export type Stop={id:string,name:string,description:string,kind:string,minutes:number,cost:number,x:number,y:number,realIndex?:number}
 export type Day={stops:Stop[],rain:boolean}
 export type PlannerTrip={title:string,stops:string[],days:number,itinerary:Day[],conditions:Conditions}
-export const initConditions=(answers:Answers):Conditions=>({region:'',days:1,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'직접 선택',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:'',ktx:{enabled:false,origin:'SEOUL',destination:'BUSAN',date:'',time:'11:00',mode:'ARRIVE_BY',recommendedArrivalDate:''}})
+export const initConditions=(answers:Answers):Conditions=>({region:'',departureRegion:'',transitMode:'',days:1,start:'',end:'',startTime:'09:00',endTime:'18:00',dateMode:'직접 선택',companion:answers[0]?.[0]||'아직 미정',people:answers[0]?.[0]==='나 홀로'?1:2,budget:300000,transport:'대중교통',tags:[],notes:'',ktx:{enabled:false,origin:'SEOUL',destination:'BUSAN',date:'',time:'11:00',mode:'ARRIVE_BY',recommendedArrivalDate:''}})
+
+const metroClusters = [
+  ['서울', '경기', '인천'],
+  ['부산', '울산', '경남'],
+  ['대전', '세종', '충남', '충북'],
+  ['대구', '경북'],
+  ['광주', '전남'],
+]
+const ktxStrongRegions = new Set(['서울', '경기', '인천', '대전', '세종', '대구', '울산', '부산', '광주', '전북', '전남', '경북', '경남'])
+const busPrimaryRegions = new Set(['강원', '충북', '충남'])
+
+export function recommendTransit(origin: string, destination: string, companion = '', people = 2) {
+  if (!origin || !destination) return null
+  const extraTip = companion === '반려동물' || companion === '아이와 함께' || people >= 4
+    ? '동행 인원·특성을 고려하면 자가용·렌터카도 편한 대안이에요.'
+    : ''
+
+  if (origin === '제주' || destination === '제주') {
+    if (origin === destination) {
+      return {
+        primaryMode: 'LOCAL' as TransitMode,
+        primaryLabel: '렌터카 · 현지 버스',
+        badge: 'AI 추천 · 제주 도내 이동',
+        title: '제주 도내 이동은 렌터카·시외버스가 편해요',
+        eta: '구간별 30분~1시간',
+        reason: '제주 주요 명소는 권역이 넓어 렌터카나 급행·시외버스 노선 조합이 효율적이에요.',
+        extraTip,
+        options: [
+          { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '제주 급행·시외버스', eta: '노선별 30~60분', recommended: false },
+          { mode: 'LOCAL' as TransitMode, transport: '렌터카', icon: '🚗', label: '렌터카 추천', eta: '자유 이동', recommended: true },
+        ],
+        ktxRoute: null,
+      }
+    }
+    return {
+      primaryMode: 'AIR' as TransitMode,
+      primaryLabel: '항공편 + 현지 버스/렌터카',
+      badge: 'AI 추천 · 항공 연계',
+      title: `${origin} → 제주 이동은 항공편 + 현지 대중교통/렌터카를 추천해요`,
+      eta: '비행 약 1시간 5분',
+      reason: '내륙과 제주 구간은 항공 이동 후 공항 리무진 버스나 렌터카로 일정을 이어가는 동선이 가장 빨라요.',
+      extraTip,
+      options: [
+        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '공항 리무진·현지 버스', eta: '가성비 이동', recommended: true },
+        { mode: 'LOCAL' as TransitMode, transport: '렌터카', icon: '🚗', label: '도착 후 렌터카', eta: '자유 동선', recommended: false },
+      ],
+      ktxRoute: null,
+    }
+  }
+
+  const sameCluster = origin === destination || metroClusters.some(group => group.includes(origin) && group.includes(destination))
+  if (sameCluster) {
+    return {
+      primaryMode: 'BUS' as TransitMode,
+      primaryLabel: '광역·시외버스 / 지하철',
+      badge: 'AI 추천 · 근거리 대중교통',
+      title: `${origin} → ${destination} 가까운 권역이라 버스·지하철이 가장 실속 있어요`,
+      eta: '약 30분~1시간 10분',
+      reason: '생활권이 인접해 KTX 예매 없이 시내·광역버스나 지하철로 부담 없이 출발할 수 있어요.',
+      extraTip,
+      options: [
+        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '광역·시내버스 추천', eta: '약 40분~1시간', recommended: true },
+        { mode: 'LOCAL' as TransitMode, transport: '자가용', icon: '🚙', label: '자가용 이동', eta: '유연한 출발', recommended: false },
+      ],
+      ktxRoute: null,
+    }
+  }
+
+  const isSeoulSide = ['서울', '경기', '인천'].includes(origin)
+  const isBusanSide = ['부산', '울산', '경남'].includes(origin)
+  const destIsBusanSide = ['부산', '울산', '경남'].includes(destination)
+  const destIsSeoulSide = ['서울', '경기', '인천'].includes(destination)
+
+  if ((isSeoulSide && destIsBusanSide) || (isBusanSide && destIsSeoulSide)) {
+    const ktxOrigin: KtxStation = isBusanSide ? 'BUSAN' : 'SEOUL'
+    const ktxDest: KtxStation = ktxOrigin === 'SEOUL' ? 'BUSAN' : 'SEOUL'
+    return {
+      primaryMode: 'KTX' as TransitMode,
+      primaryLabel: 'KTX',
+      badge: 'AI 최우선 추천 · KTX',
+      title: `${origin} → ${destination} 장거리 핵심 노선, KTX를 추천해요`,
+      eta: 'KTX 약 2시간 40분',
+      reason: '고속버스(약 4시간 20분)보다 약 1시간 40분 이상 빠르고 정시성이 높아 당일·1박 여행에도 여유가 생겨요.',
+      extraTip,
+      options: [
+        { mode: 'KTX' as TransitMode, transport: '대중교통', icon: '🚆', label: 'KTX 추천 (시간표 연동)', eta: '약 2시간 40분', recommended: true },
+        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '고속버스 (가성비)', eta: '약 4시간 20분', recommended: false },
+      ],
+      ktxRoute: { origin: ktxOrigin, destination: ktxDest },
+    }
+  }
+
+  if (busPrimaryRegions.has(destination) || busPrimaryRegions.has(origin)) {
+    return {
+      primaryMode: 'BUS' as TransitMode,
+      primaryLabel: '고속·시외버스',
+      badge: 'AI 추천 · 고속·시외버스',
+      title: `${origin} → ${destination} 구간은 고속·시외버스가 가장 편리해요`,
+      eta: '버스 약 2시간~2시간 50분',
+      reason: '주요 관광지 인근 터미널까지 환승 없이 바로 연결되고 요금 부담이 적은 고속·시외버스를 추천해요.',
+      extraTip,
+      options: [
+        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '고속·시외버스 추천', eta: '약 2시간~2시간 50분', recommended: true },
+        { mode: 'KTX' as TransitMode, transport: '대중교통', icon: '🚆', label: 'KTX·ITX 철도 연계', eta: '노선별 약 2시간대', recommended: false },
+      ],
+      ktxRoute: null,
+    }
+  }
+
+  if (ktxStrongRegions.has(origin) && ktxStrongRegions.has(destination)) {
+    return {
+      primaryMode: 'KTX' as TransitMode,
+      primaryLabel: 'KTX',
+      badge: 'AI 추천 · KTX',
+      title: `${origin} → ${destination} 중·장거리 이동, KTX가 가장 빨라요`,
+      eta: 'KTX 약 1시간 30분~2시간 20분',
+      reason: '주요 KTX 정차 권역 간 이동이라 고속버스보다 이동 시간을 크게 줄이고 여행 시간을 늘릴 수 있어요.',
+      extraTip,
+      options: [
+        { mode: 'KTX' as TransitMode, transport: '대중교통', icon: '🚆', label: 'KTX 추천', eta: '약 1시간 30분~2시간 20분', recommended: true },
+        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '고속·시외버스 (가성비)', eta: '약 2시간 40분~3시간 30분', recommended: false },
+      ],
+      ktxRoute: null,
+    }
+  }
+
+  return {
+    primaryMode: 'BUS' as TransitMode,
+    primaryLabel: '고속·시외버스',
+    badge: 'AI 추천 · 고속버스',
+    title: `${origin} → ${destination} 고속·시외버스 이동을 추천해요`,
+    eta: '약 2~3시간',
+    reason: '직행 노선 선택지가 넓고 터미널 접근성이 좋아 일정 동선을 짜기 편해요.',
+    extraTip,
+    options: [
+      { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '고속·시외버스 추천', eta: '약 2~3시간', recommended: true },
+      { mode: 'KTX' as TransitMode, transport: '대중교통', icon: '🚆', label: 'KTX 연계 이동', eta: '노선별 상이', recommended: false },
+    ],
+    ktxRoute: null,
+  }
+}
 export function analyze(answers:Answers){
  const a=normalizeAnswers(answers)
  const have=(q:number,...values:string[])=>values.filter(v=>a[q]?.includes(v)).length

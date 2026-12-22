@@ -142,7 +142,7 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
             nickname: '작성자',
             boardType: 'COURSE',
             title: '공개 코스',
-            content: '안전 텍스트\n<script>alert(1)</script>\n![악성](javascript:alert(1))\n![정상 사진](https://cdn.example.com/a.jpg)',
+            content: '안전 텍스트\n<script>alert(1)</script>\n![악성](javascript:alert(1))\n![정상 사진|w=40|a=center](https://cdn.example.com/a.jpg)',
             planId: 77,
             viewCount: 3,
           },
@@ -186,6 +186,9 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
       const imgs = view.findAll('img.community-attachment')
       expect(imgs).toHaveLength(1)
       expect(imgs[0].attributes('src')).toBe('https://cdn.example.com/a.jpg')
+      expect(view.get('.cm-blog-figure').attributes('style')).toContain('width: 40%')
+      expect(view.get('.cm-blog-figure').classes()).toContain('is-align-center')
+      expect(view.get('.cm-blog-figure figcaption').text()).toBe('정상 사진')
 
       await router.push('/community?post=6')
       await flushPromises()
@@ -211,13 +214,18 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
 
     let capturedForm = null
     let capturedHeaders = null
+    let uploadCallCount = 0
     vi.stubGlobal('fetch', vi.fn(async (url, options) => {
       if (url.includes('/posts?')) return ok({ content: [], totalPages: 0 })
       if (url.endsWith('/media/images')) {
         expect(options.method).toBe('POST')
         capturedForm = options.body
         capturedHeaders = options.headers
-        return ok({ url: 'https://cdn.example.com/uploads/sunset.png' }, 201)
+        uploadCallCount += 1
+        const returnedUrl = uploadCallCount === 1
+          ? 'https://cdn.example.com/uploads/sunset.png'
+          : '/api/v1/media/public/9/00000000-0000-0000-0000-000000000001.png'
+        return ok({ url: returnedUrl }, 201)
       }
       throw new Error('Unexpected request: ' + url)
     }))
@@ -249,17 +257,43 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
       expect(capturedForm.get('visibility')).toBe('PUBLIC')
       expect(capturedForm.get('file')).toBe(file)
       expect(capturedHeaders?.['Content-Type']).toBeUndefined()
-      expect(bodyTextarea.element.value).toContain('![haeundae](https://cdn.example.com/uploads/sunset.png)')
-      expect(view.get('.nb-image-preview img').attributes('src')).toBe('https://cdn.example.com/uploads/sunset.png')
+      expect(view.get('.nb-doc-canvas .nb-image-preview img').attributes('src')).toBe('https://cdn.example.com/uploads/sunset.png')
+      expect(view.get('.nb-doc-canvas .nb-inline-image').attributes('style')).toContain('width: 55%')
+      expect(view.find('.nb-img-controls').exists()).toBe(false)
+      expect(view.find('.nb-img-size-pill').exists()).toBe(false)
+
+      // Resize inline image cleanly via drag handle without any text controls below image
+      await view.get('.nb-img-handle--e').trigger('pointerdown', { clientX: 352 })
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 256 }))
+      window.dispatchEvent(new MouseEvent('pointerup'))
+      await flushPromises()
+      expect(view.get('.nb-doc-canvas .nb-inline-image').attributes('style')).toContain('width: 40%')
+
+      // Align image horizontally via hover icon button & drag-move image vertically to top of text
+      await view.get('button[aria-label="사진 가운데 정렬"]').trigger('click')
+      await flushPromises()
+      expect(view.get('.nb-doc-canvas .nb-inline-image').classes()).toContain('is-align-center')
+
+      const firstTextarea = view.findAll('textarea[aria-label="게시글 본문"]')[0]
+      vi.spyOn(firstTextarea.element, 'getBoundingClientRect').mockReturnValue({
+        top: 0, bottom: 100, left: 0, right: 600, width: 600, height: 100,
+      })
+      await view.get('.nb-img-frame').trigger('dragstart')
+      await firstTextarea.trigger('dragover', { clientY: 10 })
+      await firstTextarea.trigger('drop')
+      await flushPromises()
+      const updatedTextareas = view.findAll('textarea[aria-label="게시글 본문"]')
+      expect(updatedTextareas[0].element.value).toBe('')
+      expect(updatedTextareas[1].element.value).toContain('바로 작성하는 자유 본문입니다.')
 
       // Image insert icon opens bar with "내 컴퓨터에서 찾기" button
       await view.get('button[aria-label="사진 삽입"]').trigger('click')
       await flushPromises()
       expect(view.text()).toContain('내 컴퓨터에서 찾기')
 
-      // Clipboard image paste uploads via /media/images and inserts into body
+      // Clipboard image paste uploads via /media/images and renders inline inside body with resolved URL
       const pastedFile = new File(['pasted-png'], 'clipboard.png', { type: 'image/png' })
-      await bodyTextarea.trigger('paste', {
+      await view.findAll('textarea[aria-label="게시글 본문"]')[0].trigger('paste', {
         clipboardData: {
           items: [{ kind: 'file', type: 'image/png', getAsFile: () => pastedFile }],
           files: [pastedFile],
@@ -268,8 +302,94 @@ describe('커뮤니티 첨부 일정 지도 및 사진 업로드', () => {
       })
       await flushPromises()
       expect(capturedForm.get('file')).toBe(pastedFile)
-      expect(bodyTextarea.element.value).toContain('![clipboard](https://cdn.example.com/uploads/sunset.png)')
+      const previewSrcs = view.findAll('.nb-doc-canvas .nb-image-preview img').map(img => img.attributes('src'))
+      expect(previewSrcs.some(src => src.endsWith('/api/v1/media/public/9/00000000-0000-0000-0000-000000000001.png') && /^https?:\/\//.test(src))).toBe(true)
     } finally {
+      view.unmount()
+    }
+  })
+})
+
+describe('계정 여행 취향 결과지 및 비밀번호 변경 세션 유지', () => {
+  it('shows travel-test CTA when no test result exists, shows persona result when present, and keeps session after password change', async () => {
+    localStorage.clear()
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    const member = { memberId: 22, loginId: 'tripuser', nickname: '여행러', email: 'u@example.com', role: 'USER' }
+    auth.member = { ...member }
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/account', component: { render: () => null } },
+        { path: '/travel-test', component: { render: () => null } },
+        { path: '/planner', component: { render: () => null } },
+        { path: '/login', component: { render: () => null } },
+      ],
+    })
+    await router.push('/account')
+
+    let reloginCalled = false
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url.endsWith('/members/me')) return ok(member)
+      if (url.endsWith('/auth/social/connections')) return ok({ providers: [] })
+      if (url.endsWith('/members/me/preferences')) return ok({ preferences: [] })
+      if (url.endsWith('/members/me/password')) {
+        expect(options.method).toBe('PATCH')
+        return ok(null)
+      }
+      if (url.endsWith('/auth/login')) {
+        reloginCalled = true
+        const body = JSON.parse(options.body)
+        expect(body).toEqual({ loginId: 'tripuser', password: 'newPassword123!' })
+        return ok({ accessToken: 'fresh-access-token', member })
+      }
+      throw new Error('Unexpected request: ' + url)
+    }))
+
+    const view = mount(AccountView, { global: { plugins: [pinia, router] } })
+    try {
+      await flushPromises()
+      // 1) Open 여행 취향 without saved quiz -> shows 이동하기 link to /travel-test
+      await view.findAll('button[role="tab"]').find(b => b.text().includes('여행 취향')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('여행 유형 테스트 하러 이동하기')
+      expect(view.get('a[href="/travel-test"]').exists()).toBe(true)
+
+      // 2) Save quiz result and reopen 여행 취향 -> renders persona result sheet
+      localStorage.setItem('enjoytrip.planner.profile.v1', JSON.stringify({
+        0: ['친구'],
+        1: ['인생샷'],
+        7: ['사진'],
+      }))
+      await view.findAll('button[role="tab"]').find(b => b.text().includes('프로필')).trigger('click')
+      await view.findAll('button[role="tab"]').find(b => b.text().includes('여행 취향')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('셔터를 멈출 수 없는 여행가')
+      expect(view.text()).toContain('나의 여행 카드')
+      await view.findAll('button.cp-pass-tab').find(b => b.text().includes('취향 분석 그래프')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('5대 성향 지수')
+      await view.findAll('button.cp-pass-tab').find(b => b.text().includes('추천 여행지')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('맞춤 추천 여행지')
+
+      // 3) Change password -> stays logged in on /account via fresh session re-login
+      await view.findAll('button[role="tab"]').find(b => b.text().includes('비밀번호')).trigger('click')
+      await flushPromises()
+      const pwInputs = view.findAll('input[type="password"]')
+      await pwInputs[0].setValue('oldPassword123!')
+      await pwInputs[1].setValue('newPassword123!')
+      await pwInputs[2].setValue('newPassword123!')
+      await view.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(reloginCalled).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/account')
+      expect(auth.member?.memberId).toBe(22)
+      expect(view.text()).toContain('로그인 상태가 그대로 유지됩니다')
+    } finally {
+      localStorage.clear()
       view.unmount()
     }
   })

@@ -68,6 +68,76 @@ let suggestionScope = 0
 const activeDay = computed(() => plan.value?.days?.[activeDayIdx.value] || null)
 const canEditOrder = computed(() => Boolean(plan.value?.isOwner))
 
+function resolveStopCoords(item) {
+  if (!item) return null
+  const inMap = mapStops.value.find(s => s.id === String(item.itemId) || s.attractionId === String(item.attractionId))
+  if (inMap && Number.isFinite(Number(inMap.latitude)) && Number.isFinite(Number(inMap.longitude))) {
+    return { name: inMap.name || item.attractionName, lat: Number(inMap.latitude), lng: Number(inMap.longitude) }
+  }
+  const cached = attractionCoordCache.get(String(item.attractionId))
+  if (cached && Number.isFinite(Number(cached.latitude)) && Number.isFinite(Number(cached.longitude))) {
+    return { name: item.attractionName || cached.name, lat: Number(cached.latitude), lng: Number(cached.longitude) }
+  }
+  return null
+}
+
+function haversineKm(a, b) {
+  if (!a || !b) return null
+  const toRad = deg => (deg * Math.PI) / 180
+  const dLat = toRad(b.lat - a.lat)
+  const dLng = toRad(b.lng - a.lng)
+  const sinLat = Math.sin(dLat / 2)
+  const sinLng = Math.sin(dLng / 2)
+  const h = sinLat * sinLat + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
+function stopDirectionsUrl(item, itemIdx, dayItems = []) {
+  if (!item) return 'https://map.kakao.com/'
+  const cur = resolveStopCoords(item)
+  const prev = itemIdx > 0 ? resolveStopCoords(dayItems[itemIdx - 1]) : null
+  if (cur && prev) {
+    return `https://map.kakao.com/link/from/${encodeURIComponent(prev.name)},${prev.lat},${prev.lng}/to/${encodeURIComponent(cur.name)},${cur.lat},${cur.lng}`
+  }
+  if (cur) {
+    return `https://map.kakao.com/link/to/${encodeURIComponent(cur.name)},${cur.lat},${cur.lng}`
+  }
+  return `https://map.kakao.com/link/search/${encodeURIComponent(item.attractionName || '')}`
+}
+
+const activeNavLeg = computed(() => {
+  const items = activeDay.value?.items || []
+  if (!items.length) return null
+  const foundIdx = items.findIndex(it => String(it.itemId) === selectedStopId.value)
+  const idx = foundIdx >= 0 ? foundIdx : (items.length > 1 ? 1 : 0)
+  const target = items[idx]
+  const prev = idx > 0 ? items[idx - 1] : null
+  const curCoord = resolveStopCoords(target)
+  const prevCoord = prev ? resolveStopCoords(prev) : null
+  const km = curCoord && prevCoord ? haversineKm(prevCoord, curCoord) : null
+  const distanceText = km == null
+    ? ''
+    : km < 1
+      ? `약 ${Math.round(km * 1000)}m`
+      : `약 ${km.toFixed(1)}km`
+  return {
+    idx,
+    total: items.length,
+    fromName: prev ? prev.attractionName : '현재 위치',
+    toName: target.attractionName,
+    url: stopDirectionsUrl(target, idx, items),
+    distanceText,
+  }
+})
+
+function stepNavLeg(delta) {
+  const items = activeDay.value?.items || []
+  if (!items.length) return
+  const curIdx = activeNavLeg.value?.idx ?? 0
+  const nextIdx = (curIdx + delta + items.length) % items.length
+  selectedStopId.value = String(items[nextIdx].itemId)
+}
+
 watch(() => plan.value?.planId, () => {
   activeDayIdx.value = 0
   selectedStopId.value = ''
@@ -701,10 +771,49 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
           <p v-if="canEditOrder" class="server-trips__drag-hint os-meta">
             <OsIcon name="sparkle" :size="12" />
             <span>
-              장소 블록을 위·아래로 드래그해 순서를 바꾸거나,
-              {{ plan.days.length > 1 ? '위 DAY 탭(또는 전체 일차 보드)으로 드래그해 다른 날짜로 옮겨 보세요.' : '순서를 자유롭게 정리해 보세요.' }}
+              장소 블록을 클릭하면 지도가 이동하고 길찾기를 바로 열 수 있어요. 드래그해 순서를 바꾸거나
+              {{ plan.days.length > 1 ? '위 DAY 탭(또는 전체 일차 보드)으로 날짜를 옮겨 보세요.' : '순서를 자유롭게 정리해 보세요.' }}
             </span>
           </p>
+
+          <!-- Instant Directions / Route Leg Bar -->
+          <div v-if="activeNavLeg" class="server-trips__nav-bar" aria-label="선택 구간 길찾기">
+            <div class="server-trips__nav-copy">
+              <span class="os-badge os-badge--lime">구간 길찾기</span>
+              <strong class="server-trips__nav-route">
+                {{ activeNavLeg.fromName }}
+                <span aria-hidden="true">→</span>
+                {{ activeNavLeg.toName }}
+              </strong>
+              <span v-if="activeNavLeg.distanceText" class="os-badge os-badge--blue os-mono">
+                {{ activeNavLeg.distanceText }}
+              </span>
+            </div>
+            <div class="server-trips__nav-actions">
+              <button
+                v-if="activeNavLeg.total > 1"
+                type="button"
+                class="os-btn os-btn--sm"
+                aria-label="이전 구간"
+                @click="stepNavLeg(-1)"
+              >‹ 이전</button>
+              <button
+                v-if="activeNavLeg.total > 1"
+                type="button"
+                class="os-btn os-btn--sm"
+                aria-label="다음 구간"
+                @click="stepNavLeg(1)"
+              >다음 ›</button>
+              <a
+                class="os-btn os-btn--primary os-btn--sm server-trips__nav-link"
+                :href="activeNavLeg.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                🧭 카카오맵 길찾기 ↗
+              </a>
+            </div>
+          </div>
 
           <!-- MODE A: Split View (Active Day Draggable Blocks + Kakao Connected Map) -->
           <div v-if="layoutMode === 'split'" class="server-trips__map-split">
@@ -813,6 +922,16 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                         D{{ dIdx + 1 }}
                       </option>
                     </select>
+                    <a
+                      class="os-btn os-btn--lime os-btn--sm server-trips__stop-nav"
+                      :href="stopDirectionsUrl(item, itemIdx, activeDay.items)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="`${item.attractionName} 카카오맵 길찾기`"
+                      @click.stop
+                    >
+                      길찾기 ↗
+                    </a>
                     <button
                       type="button"
                       class="os-btn os-btn--ghost os-btn--sm"
@@ -898,6 +1017,16 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                       <span class="server-trips__order os-mono">{{ itemIdx + 1 }}</span>
                       <span class="server-trips__stop-name">{{ item.attractionName }}</span>
                     </button>
+                    <a
+                      class="os-btn os-btn--lime os-btn--sm server-trips__stop-nav"
+                      :href="stopDirectionsUrl(item, itemIdx, day.items)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="`${item.attractionName} 카카오맵 길찾기`"
+                      @click.stop
+                    >
+                      길찾기 ↗
+                    </a>
                     <button
                       type="button"
                       class="os-btn os-btn--ghost os-btn--sm"
@@ -995,8 +1124,9 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
           <table class="os-table">
             <thead>
               <tr>
-                <th>일정 문서 (클릭 시 카카오지도 경로 열기)</th>
+                <th>일정 문서 (클릭 시 길찾기·카카오지도 경로 열기)</th>
                 <th>여행 기간</th>
+                <th class="server-trips__col-action">길찾기</th>
               </tr>
             </thead>
             <tbody>
@@ -1017,6 +1147,9 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                   </RouterLink>
                 </td>
                 <td class="os-mono os-meta">{{ item.startDate }} ~ {{ item.endDate }}</td>
+                <td class="server-trips__col-action">
+                  <span class="os-badge os-badge--lime server-trips__route-badge">길찾기 · 경로 보기 →</span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1580,6 +1713,59 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   display: flex;
   gap: 8px;
   margin-top: 4px;
+}
+
+.server-trips__nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: linear-gradient(90deg, #f3f9ff 0%, #f8fff0 100%);
+}
+
+.server-trips__nav-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.server-trips__nav-route {
+  font-size: 13px;
+  color: var(--os-ink);
+  word-break: keep-all;
+}
+
+.server-trips__nav-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.server-trips__nav-link,
+.server-trips__stop-nav {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.server-trips__nav-link:hover,
+.server-trips__stop-nav:hover {
+  text-decoration: none;
+}
+
+.server-trips__col-action {
+  width: 150px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.server-trips__route-badge {
+  font-size: 11.5px;
 }
 
 @media (max-width: 900px) {

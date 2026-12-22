@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from './api'
+import { api, resolveMediaUrl } from './api'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
@@ -445,7 +445,25 @@ function parseBlogBlocks(rawContent) {
     if (imgMatch) {
       flushBullets()
       if (isSafeImageUrl(imgMatch[2])) {
-        blocks.push({ type: 'image', caption: imgMatch[1], url: imgMatch[2] })
+        let rest = (imgMatch[1] || '').trim()
+        let widthPct = null
+        let align = 'left'
+        while (true) {
+          const wMatch = rest.match(/^(.*?)\|w=(\d{2,3})$/)
+          if (wMatch) {
+            rest = wMatch[1].trim()
+            widthPct = Math.max(20, Math.min(100, Number(wMatch[2])))
+            continue
+          }
+          const aMatch = rest.match(/^(.*?)\|a=(left|center|right)$/)
+          if (aMatch) {
+            rest = aMatch[1].trim()
+            align = aMatch[2]
+            continue
+          }
+          break
+        }
+        blocks.push({ type: 'image', caption: rest, widthPct, align, url: imgMatch[2] })
       }
       continue
     }
@@ -685,15 +703,20 @@ function formatDate(value) {
                   <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
                 </ul>
                 <hr v-else-if="blk.type === 'divider'" class="cm-blog-divider">
-                <figure v-else-if="blk.type === 'image'" class="cm-blog-figure">
-                  <img class="community-attachment" :src="blk.url" :alt="blk.caption || ''" loading="lazy">
-                  <figcaption v-if="blk.caption">{{ blk.caption }}</figcaption>
+                <figure
+                  v-else-if="blk.type === 'image'"
+                  class="cm-blog-figure"
+                  :class="`is-align-${blk.align || 'left'}`"
+                  :style="blk.widthPct ? { width: blk.widthPct + '%' } : undefined"
+                >
+                  <img class="community-attachment" :src="resolveMediaUrl(blk.url)" :alt="blk.caption || ''" loading="lazy">
+                  <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
                 </figure>
                 <p v-else class="community-content">{{ blk.text }}</p>
               </template>
               <div v-if="extraGalleryImages.length" class="cm-gallery">
                 <figure v-for="(url, index) in extraGalleryImages" :key="index" class="os-well cm-gallery__item">
-                  <img class="community-attachment" :src="url" alt="" loading="lazy">
+                  <img class="community-attachment" :src="resolveMediaUrl(url)" alt="" loading="lazy">
                 </figure>
               </div>
             </div>
@@ -1128,20 +1151,38 @@ function formatDate(value) {
   margin: 0;
   display: grid;
   gap: 6px;
+  max-width: 100%;
+  width: min(560px, 100%);
+}
+
+.cm-blog-figure.is-align-left {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.cm-blog-figure.is-align-center {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.cm-blog-figure.is-align-right {
+  margin-left: auto;
+  margin-right: 0;
 }
 
 .cm-blog-figure img {
   width: 100%;
-  max-height: 440px;
-  object-fit: cover;
+  height: auto;
+  max-height: 480px;
+  object-fit: contain;
   border-radius: 8px;
   border: 1px solid var(--os-line);
+  background: #f8fbff;
 }
 
 .cm-blog-figure figcaption {
   font-size: var(--os-text-xs);
   color: var(--os-ink-3);
-  text-align: center;
 }
 
 .cm-toolbar__title {
@@ -1194,10 +1235,16 @@ function formatDate(value) {
 .cm-content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding-bottom: 28px;
+}
+
+.cm-content > * {
+  flex-shrink: 0;
 }
 
 .cm-banner {
@@ -1285,7 +1332,7 @@ function formatDate(value) {
 }
 
 .cm-compose {
-  overflow: hidden;
+  overflow: visible;
 }
 
 .cm-compose__head {
