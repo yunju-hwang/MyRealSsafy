@@ -616,7 +616,7 @@ function reset() {
     <!-- Sub-toolbar: Sort & Quick Shortcuts -->
     <div class="os-toolbar explore__subbar">
       <label class="explore__sort-wrap">
-        <span class="os-meta">정렬</span>
+        <span class="os-meta explore__sort-label">정렬</span>
         <select
           v-model="sortSelection"
           class="os-select explore__sort"
@@ -695,7 +695,6 @@ function reset() {
                   :aria-label="expandedProvinceId === prov.regionId ? `${prov.regionName} 상세 지역 접기` : `${prov.regionName} 상세 지역 펼치기`"
                   @click.stop="toggleProvinceExpand(prov)"
                 >
-                  <span class="explore__tree-count os-mono">{{ subRegionsByParent.get(prov.regionId).length }}</span>
                   <OsIcon :name="expandedProvinceId === prov.regionId ? 'chevron-up' : 'chevron-down'" :size="12" />
                 </button>
               </div>
@@ -725,34 +724,6 @@ function reset() {
                   </button>
                 </li>
               </ul>
-            </li>
-          </ul>
-        </section>
-
-        <section class="explore__tree-group">
-          <h2 class="os-sidebar__title">관광지 유형</h2>
-          <ul class="os-nav">
-            <li>
-              <button
-                type="button"
-                class="os-nav__item"
-                :aria-selected="type === ''"
-                @click="type = ''; sidebarOpen = false"
-              >
-                <OsIcon name="folder-open" :size="16" />
-                <span>전체 유형</span>
-              </button>
-            </li>
-            <li v-for="item in types" :key="item.typeId">
-              <button
-                type="button"
-                class="os-nav__item"
-                :aria-selected="type === item.typeId"
-                @click="selectType(item.typeId)"
-              >
-                <OsIcon :name="type === item.typeId ? 'folder-open' : 'folder'" :size="16" />
-                <span>{{ item.typeName }}</span>
-              </button>
             </li>
           </ul>
         </section>
@@ -1306,10 +1277,22 @@ button.explore__crumb:hover {
 .explore__sort-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: nowrap;
+  flex: none;
+  gap: 8px;
+}
+
+.explore__sort-label {
+  flex: none;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+  word-break: keep-all;
 }
 
 .explore__sort {
+  width: auto;
+  min-width: 128px;
+  flex: none;
   min-height: 28px;
   padding-block: 2px;
   font-size: var(--os-text-xs);
@@ -1404,11 +1387,6 @@ button.explore__crumb:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.explore__tree-count {
-  font-size: 10.5px;
-  color: var(--os-ink-3);
 }
 
 .explore__sublist {

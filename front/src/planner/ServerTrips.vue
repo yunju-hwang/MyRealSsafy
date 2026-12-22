@@ -446,13 +446,6 @@ function onDropOnDay(event, targetDayIdx) {
   moveAcrossDays(payload.dayIdx, payload.itemIdx, targetDayIdx)
 }
 
-function onQuickMoveDaySelect(dayIdx, itemIdx, event) {
-  const nextDayIdx = Number(event.target.value)
-  event.target.value = String(dayIdx)
-  if (!Number.isInteger(nextDayIdx) || nextDayIdx === dayIdx) return
-  moveAcrossDays(dayIdx, itemIdx, nextDayIdx)
-}
-
 async function searchAttractionToAdd() {
   const q = addKeyword.value.trim()
   if (!q || addSearching.value) return
@@ -805,12 +798,14 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 @click="stepNavLeg(1)"
               >다음 ›</button>
               <a
-                class="os-btn os-btn--primary os-btn--sm server-trips__nav-link"
+                class="os-btn os-btn--sm server-trips__nav-link"
                 :href="activeNavLeg.url"
                 target="_blank"
                 rel="noopener noreferrer"
+                title="카카오맵 길찾기"
+                aria-label="카카오맵 길찾기"
               >
-                🧭 카카오맵 길찾기 ↗
+                🧭
               </a>
             </div>
           </div>
@@ -910,27 +905,16 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                   </button>
 
                   <div class="server-trips__stop-tools">
-                    <select
-                      v-if="canEditOrder && !isItemLocked(item) && plan.days.length > 1"
-                      class="os-select server-trips__day-jump"
-                      :value="activeDayIdx"
-                      :disabled="mutateBusy"
-                      aria-label="다른 날짜로 이동"
-                      @change="onQuickMoveDaySelect(activeDayIdx, itemIdx, $event)"
-                    >
-                      <option v-for="(d, dIdx) in plan.days" :key="d.dayId" :value="dIdx">
-                        D{{ dIdx + 1 }}
-                      </option>
-                    </select>
                     <a
-                      class="os-btn os-btn--lime os-btn--sm server-trips__stop-nav"
+                      class="os-btn os-btn--sm server-trips__stop-nav"
                       :href="stopDirectionsUrl(item, itemIdx, activeDay.items)"
                       target="_blank"
                       rel="noopener noreferrer"
                       :title="`${item.attractionName} 카카오맵 길찾기`"
+                      :aria-label="`${item.attractionName} 카카오맵 길찾기`"
                       @click.stop
                     >
-                      길찾기 ↗
+                      🧭
                     </a>
                     <button
                       type="button"
@@ -1018,14 +1002,15 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                       <span class="server-trips__stop-name">{{ item.attractionName }}</span>
                     </button>
                     <a
-                      class="os-btn os-btn--lime os-btn--sm server-trips__stop-nav"
+                      class="os-btn os-btn--sm server-trips__stop-nav"
                       :href="stopDirectionsUrl(item, itemIdx, day.items)"
                       target="_blank"
                       rel="noopener noreferrer"
                       :title="`${item.attractionName} 카카오맵 길찾기`"
+                      :aria-label="`${item.attractionName} 카카오맵 길찾기`"
                       @click.stop
                     >
-                      길찾기 ↗
+                      🧭
                     </a>
                     <button
                       type="button"
@@ -1148,7 +1133,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 </td>
                 <td class="os-mono os-meta">{{ item.startDate }} ~ {{ item.endDate }}</td>
                 <td class="server-trips__col-action">
-                  <span class="os-badge os-badge--lime server-trips__route-badge">길찾기 · 경로 보기 →</span>
+                  <span class="server-trips__route-badge" title="길찾기 · 경로 보기" aria-label="길찾기 · 경로 보기">🧭</span>
                 </td>
               </tr>
             </tbody>
@@ -1505,14 +1490,6 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   font-weight: 700;
 }
 
-.server-trips__day-jump {
-  width: auto;
-  min-height: 24px;
-  padding: 0 6px;
-  font-size: 11px;
-  font-family: var(--os-font-mono);
-}
-
 .server-trips__empty-drop {
   padding: 18px 12px;
   border: 1.5px dashed var(--os-line);
@@ -1749,23 +1726,44 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 
 .server-trips__nav-link,
 .server-trips__stop-nav {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  padding: 0 8px;
+  border-color: #18181b;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .server-trips__nav-link:hover,
 .server-trips__stop-nav:hover {
+  border-color: #27272a;
+  background: #27272a;
+  color: #ffffff;
   text-decoration: none;
 }
 
 .server-trips__col-action {
-  width: 150px;
+  width: 80px;
   text-align: right;
   white-space: nowrap;
 }
 
 .server-trips__route-badge {
-  font-size: 11.5px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--os-radius-sm);
+  background: #18181b;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1;
 }
 
 @media (max-width: 900px) {

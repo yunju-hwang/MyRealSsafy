@@ -6,6 +6,7 @@ import AdminOperations from '../AdminOperations.vue'
 import TripExpenses from '../planner/TripExpenses.vue'
 import PlanManagement from '../planner/PlanManagement.vue'
 import ExploreView from '../ExploreView.vue'
+import CommunityView from '../CommunityView.vue'
 import { useAuth } from '../stores/auth'
 
 function session(role = 'USER') {
@@ -51,7 +52,8 @@ it('requests 24 attractions with the selected sort, defaulting to popularity', a
     await flushPromises()
     expect(queries[2].get('typeId')).toBe('38')
     expect(queries[2].get('sort')).toBe('popularity,desc')
-    await view.findAll('button').find(button => button.text() === '명소').trigger('click')
+    expect(view.text()).not.toContain('관광지 유형')
+    await sort.setValue('type:12')
     await vi.advanceTimersByTimeAsync(300)
     expect(sort.element.value).toBe('type:12')
     expect(queries[3].get('typeId')).toBe('12')
@@ -132,28 +134,121 @@ it('sends the saved plan ID and refreshes server expense totals after adding an 
   }
 })
 
-it('uses the admin hot-place moderation endpoint and shows the returned state after reloading', async () => {
+it('shows only active admin resources and updates post status via the admin endpoint', async () => {
   const { pinia, auth } = session('ADMIN')
-  let hidden = false
+  let status = 'ACTIVE'
   const request = vi.spyOn(auth, 'request').mockImplementation(async (path, options) => {
-    if (path === '/admin/hot-places/47/hidden') {
-      expect(options).toEqual({ method: 'PATCH', body: { hidden: true } })
-      hidden = true
+    if (path === '/admin/posts/47/status') {
+      expect(options).toEqual({ method: 'PATCH', body: { status: 'HIDDEN' } })
+      status = 'HIDDEN'
       return null
     }
-    expect(path).toMatch(/^\/admin\/hot-places\?/)
-    return { content: [{ hotPlaceId: 47, title: '테스트 장소', isHidden: hidden }], hasNext: false }
+    expect(path).toMatch(/^\/admin\/posts\?/)
+    return { content: [{ postId: 47, title: '테스트 게시글', boardType: 'FREE', memberId: 2, status }], hasNext: false }
   })
   const view = mount(AdminOperations, { global: { plugins: [pinia] } })
   try {
-    await view.findAll('button').find(button => button.text() === '핫플레이스').trigger('click')
+    const tabLabels = view.findAll('.ops-tab').map(btn => btn.text())
+    expect(tabLabels).toEqual(['회원', '게시글', '댓글', '오브젝트', '공지사항', 'AI 참고 문서'])
+    for (const removed of ['핫플레이스', '방문 인증', '보상 지급', '관광지', '보상 규칙']) {
+      expect(tabLabels).not.toContain(removed)
+    }
+    await view.findAll('button').find(button => button.text() === '게시글').trigger('click')
     await flushPromises()
     await view.findAll('button').find(button => button.text() === '숨기기').trigger('click')
     await flushPromises()
-    expect(view.text()).toContain('숨김 해제')
+    expect(view.text()).toContain('다시 공개')
     expect(request).toHaveBeenCalledTimes(3)
   } finally {
     view.unmount()
     request.mockRestore()
+  }
+})
+
+it('supports my-posts, my-comments, and 5 dot-emoji expressions on community comments', async () => {
+  const { pinia, auth } = session('USER')
+  auth.member = { memberId: 9, nickname: '여행러', role: 'USER' }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/community', component: CommunityView },
+      { path: '/login', component: { render: () => null } },
+    ],
+  })
+  const posts = [
+    { postId: 101, memberId: 9, nickname: '여행러', boardType: 'FREE', title: '내가 쓴 부산 후기', createdAt: '2026-12-20T10:00:00Z' },
+    { postId: 102, memberId: 20, nickname: '다른사람', boardType: 'COURSE', title: '제주 코스 공유', createdAt: '2026-12-21T10:00:00Z' },
+  ]
+  const commentsByPost = {
+    101: [],
+    102: [
+      { commentId: 501, memberId: 9, nickname: '여행러', content: '[dot:love] 정말 좋은 코스예요!', createdAt: '2026-12-22T08:00:00Z' },
+    ],
+  }
+  const fetchSpy = vi.fn(async url => {
+    const req = new URL(url, 'http://localhost:8081')
+    if (req.pathname.endsWith('/posts')) {
+      return new Response(JSON.stringify({ success: true, data: { content: posts, totalPages: 1, hasNext: false } }))
+    }
+    if (req.pathname.endsWith('/posts/101/comments')) {
+      return new Response(JSON.stringify({ success: true, data: { content: commentsByPost[101], totalPages: 1, hasNext: false } }))
+    }
+    if (req.pathname.endsWith('/posts/102/comments')) {
+      return new Response(JSON.stringify({ success: true, data: { content: commentsByPost[102], totalPages: 1, hasNext: false } }))
+    }
+    if (req.pathname.endsWith('/posts/102')) {
+      return new Response(JSON.stringify({
+        success: true,
+        data: { post: posts[1], imageUrls: [], likes: { liked: false, likeCount: 0 } },
+      }))
+    }
+    return new Response(JSON.stringify({ success: true, data: { content: [], totalPages: 0, hasNext: false } }))
+  })
+  vi.stubGlobal('fetch', fetchSpy)
+  const requestSpy = vi.spyOn(auth, 'request').mockImplementation(async (path, options) => {
+    if (path === '/posts/102') {
+      return { post: { ...posts[1], content: '제주 코스 본문' }, imageUrls: [], likes: { liked: false, likeCount: 0 } }
+    }
+    if (path === '/posts/102/comments' && options?.method === 'POST') {
+      expect(options.body.content).toBe('[dot:cool] 최고예요!')
+      commentsByPost[102].push({
+        commentId: 502,
+        memberId: 9,
+        nickname: '여행러',
+        content: options.body.content,
+        createdAt: '2026-12-22T09:00:00Z',
+      })
+      return commentsByPost[102].at(-1)
+    }
+    throw new Error('Unexpected auth request: ' + path)
+  })
+  await router.push('/community')
+  const view = mount(CommunityView, { global: { plugins: [pinia, router] } })
+  try {
+    await flushPromises()
+    await view.findAll('button').find(btn => btn.text() === '내 글 보기').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('내가 쓴 부산 후기')
+    expect(view.text()).not.toContain('제주 코스 공유')
+
+    await view.findAll('button').find(btn => btn.text() === '내 댓글 보기').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('정말 좋은 코스예요!')
+    expect(view.text()).not.toContain('[dot:love]')
+    expect(view.text()).toContain('제주 코스 공유')
+
+    await router.push('/community?post=102')
+    await flushPromises()
+    expect(view.findAll('.cm-dot-btn')).toHaveLength(5)
+    await view.get('button[aria-label="도트 표정 최고"]').trigger('click')
+    await view.get('.cm-comment-form textarea').setValue('최고예요!')
+    await view.get('.cm-comment-form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('최고예요!')
+    expect(view.text()).not.toContain('[dot:cool]')
+  } finally {
+    view.unmount()
+    requestSpy.mockRestore()
+    vi.unstubAllGlobals()
   }
 })

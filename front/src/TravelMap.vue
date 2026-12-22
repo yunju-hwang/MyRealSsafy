@@ -484,8 +484,10 @@ watch(selection, () => {
                 :href="activeDirectionsUrl"
                 target="_blank"
                 rel="noopener noreferrer"
+                title="카카오맵 길찾기"
+                aria-label="카카오맵 길찾기"
               >
-                🧭 길찾기 ↗
+                🧭
               </a>
               <button
                 v-if="active.attractionId"
@@ -1051,18 +1053,24 @@ watch(selection, () => {
   margin-top: 3px;
 }
 .tb-kpop__nav {
-  padding: 4px 10px;
-  border: 1px solid #d5e64d;
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 25px;
+  padding: 0 8px;
+  border: 1px solid #18181b;
   border-radius: 999px;
-  background: linear-gradient(180deg, #f6ff99 0%, #e4fb5e 100%);
-  color: #14264f;
-  font-size: 11px;
-  font-weight: 800;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12.5px;
+  line-height: 1;
   text-decoration: none;
   cursor: pointer;
 }
 .tb-kpop__nav:hover {
-  filter: brightness(0.96);
+  background: #27272a;
+  border-color: #27272a;
+  color: #ffffff;
   text-decoration: none;
 }
 .tb-kpop__more {

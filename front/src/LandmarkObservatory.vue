@@ -9,13 +9,12 @@ import { collectionCatalog, REGION_LANDMARK_MAP, collectionSlot, collectionVisit
 import { readLocal, writeLocal } from './planner/storage'
 import { fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
 import { useAuth } from './stores/auth'
-import { checkVisit, demoRewardsKey, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
+import { checkVisit, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 
 defineProps({ fromCollection: Boolean })
 const route = useRoute()
 const router = getCurrentInstance()?.appContext.config.globalProperties.$router ?? null
 const auth = getActivePinia() ? useAuth() : null
-const demo = ref(route.query.demo === '1')
 
 const earlierItems = [...existingLandmarks, ...collectionCatalog]
 const landmarks = Object.entries(REGION_LANDMARK_MAP).map(([region, item]) => ({
@@ -29,18 +28,13 @@ const matches = (name, item) => name === item.name || name === legacyNames.get(i
 const reservedSlots = new Set(landmarks.map(collectionSlot))
 const regionGroups = ['전체', '수도권', '강원·충청', '전라·제주', '경상·독도']
 
-const demoLayoutKey = 'tripbit.observatory.demo-layout.v1'
 const stored = readLocal(landmarkLayoutKey, {}) || {}
-const initialDemo = readLocal(demoRewardsKey, [])
-const demoOwned = ref(Array.isArray(initialDemo) ? initialDemo : [])
-const realCells = ref(stored)
-const demoCells = ref(readLocal(demoLayoutKey, {}) || {})
-const cells = computed(() => demo.value ? demoCells.value : realCells.value)
+const cells = ref(stored)
 const storedRewards = readLocal(visitRewardsKey, [])
 const priorRewards = ref(new Set(Array.isArray(storedRewards) ? storedRewards : []))
 const serverInventory = ref([])
 const serverOwned = ref(new Set())
-const owned = computed(() => demo.value ? new Set(demoOwned.value) : (auth?.member ? serverOwned.value : priorRewards.value))
+const owned = computed(() => auth?.member ? serverOwned.value : priorRewards.value)
 const inventory = computed(() => landmarks.filter(item => owned.value.has(item.id)))
 const displayed = computed(() => new Set(inventory.value
   .filter(item => Object.values(cells.value).some(name => matches(name, item))).map(item => item.id)))
@@ -325,13 +319,11 @@ function persistPlacement(item, placing) {
     }
     next[slot] = item.name
   }
-  const key = demo.value ? demoLayoutKey : landmarkLayoutKey
-  if (!writeLocal(key, next)) {
+  if (!writeLocal(landmarkLayoutKey, next)) {
     showNotice('배치를 브라우저에 저장할 수 없어요.')
     return false
   }
-  if (demo.value) demoCells.value = next
-  else realCells.value = next
+  cells.value = next
   if (placing) {
     if (splitView.value && window.matchMedia?.('(max-width: 820px)').matches) {
       mapPanel.value?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
@@ -359,21 +351,6 @@ function selectLocked(item) {
   activeId.value = item.id
 }
 
-function unlockDemo(item) {
-  if (!demo.value || owned.value.has(item.id)) return
-  const updated = [...demoOwned.value, item.id]
-  if (!writeLocal(demoRewardsKey, updated)) {
-    showNotice('시연 수집을 브라우저에 저장할 수 없어요.')
-    return
-  }
-  demoOwned.value = updated
-  activeId.value = item.id
-  if (persistPlacement(item, true)) {
-    triggerCollectSpread(item)
-    showNotice(item.label + ' 탐험 기록 완료')
-  }
-}
-
 function visitFeedback(result) {
   if (!result) return ''
   if (result.message) return result.message
@@ -381,7 +358,6 @@ function visitFeedback(result) {
 }
 
 function locate(item) {
-  if (demo.value) return
   if (locatingId.value) return
   if (!auth?.member && import.meta.env.MODE !== 'test') {
     const message = '로그인 후 지역 도착 인증을 이용할 수 있어요.'
@@ -453,16 +429,6 @@ function locate(item) {
     locatingId.value = ''
     visitResults.value = { ...visitResults.value, [item.id]: { state: error.code === 1 ? 'denied' : 'unavailable' } }
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
-}
-
-function switchVisitMode() {
-  const currentId = activeItem.value?.id
-  requestId++
-  locatingId.value = ''
-  visitResults.value = {}
-  demo.value = !demo.value
-  if (currentId) activeId.value = currentId
-  showNotice(demo.value ? '체험 모드 · 실제 방문 기록과 별도로 저장돼요.' : '실제 방문 수집으로 돌아왔어요.')
 }
 
 onMounted(() => {
@@ -558,17 +524,6 @@ onBeforeUnmount(() => {
       >
         <OsIcon name="grid" :size="13" />
         <span>{{ splitView ? '구체로 보기' : '동시에 보기' }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="os-btn os-btn--sm hub-region-badge"
-        :class="{ 'is-demo-active': demo }"
-        :aria-pressed="demo"
-        @click="switchVisitMode"
-      >
-        <OsIcon name="sparkle" :size="14" />
-        {{ demo ? '체험 모드 종료' : '체험 모드' }}
       </button>
     </div>
 
@@ -739,9 +694,6 @@ onBeforeUnmount(() => {
                   <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
                     {{ visitFeedback(visitResults[activeItem.id]) }}
                   </p>
-                  <p v-else-if="demo" class="os-meta inspector-copy">
-                    체험 수집은 실제 방문 기록과 별도로 저장돼요.
-                  </p>
                   <p v-else-if="activeItem.visit" class="os-meta inspector-copy">
                     {{ activeItem.visit.name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 인증할 수 있어요.
                   </p>
@@ -750,13 +702,7 @@ onBeforeUnmount(() => {
                   </p>
 
                   <button
-                    v-if="demo"
-                    class="os-btn os-btn--primary os-btn--block is-demo"
-                    type="button"
-                    @click="unlockDemo(activeItem)"
-                  >체험 수집</button>
-                  <button
-                    v-else-if="activeItem.visit"
+                    v-if="activeItem.visit"
                     class="os-btn os-btn--primary os-btn--block"
                     type="button"
                     :aria-label="activeItem.name + ' 위치 인증'"
@@ -807,12 +753,6 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.hub-region-badge.is-demo-active {
-  background: var(--os-sun-soft);
-  border-color: var(--os-sun);
-  color: #784c00;
 }
 
 /* ══════════ VIRTUAL 3D SPHERE STAGE (CRISP WHITE BACKGROUND) ══════════ */

@@ -23,7 +23,6 @@ const notice = ref('')
 const form = ref(null)
 const member = ref(null)
 const memberStatus = ref('')
-const sync = ref({ province: '', typeId: '', page: 1, size: 20 })
 const documentTitle = ref('')
 const documentFile = ref(null)
 const fileInput = ref(null)
@@ -149,17 +148,6 @@ function setMemberStatus() {
       memberStatus.value = result.status
       refresh.value++
       notice.value = '회원 상태를 변경했어요.'
-    }
-  })
-}
-
-function syncAttractions() {
-  return run(async active => {
-    const { province, typeId, page, size } = sync.value
-    const result = await auth.request('/admin/attractions/sync', { method: 'POST', body: { province, typeId: typeId || null, page, size } })
-    if (active()) {
-      notice.value = `가져온 항목 ${result.received}건 · 추가 ${result.inserted}건 · 갱신 ${result.updated}건 · 실패 ${result.failed}건`
-      refresh.value++
     }
   })
 }
@@ -292,9 +280,6 @@ function badgeTone(key, value) {
         <legend>{{ config.label }} · {{ form.id ? '수정' : '등록' }}</legend>
         <form class="ops-form" @submit.prevent="save">
           <h4 class="ops-form__heading">{{ form.id ? '수정' : '등록' }}</h4>
-          <p v-if="resource === 'reward-rules'" class="os-alert os-alert--info">
-            관광지 번호 또는 관광지 유형 번호 중 하나를 입력하세요.
-          </p>
           <div class="ops-form-grid">
             <template v-for="item in config.fields" :key="item.key">
               <label
@@ -355,34 +340,6 @@ function badgeTone(key, value) {
           </div>
         </form>
       </fieldset>
-
-      <!-- TourAPI 동기화 -->
-      <details v-if="resource === 'attractions'" class="os-group ops-sync">
-        <summary class="ops-sync__summary">TourAPI 관광지 동기화</summary>
-        <form class="ops-sync__form" @submit.prevent="syncAttractions">
-          <div class="ops-form-grid">
-            <label class="os-field">
-              <span>시도 코드</span>
-              <input v-model="sync.province" class="os-input os-mono" pattern="[0-9]{2}" maxlength="2" placeholder="예: 39" required>
-            </label>
-            <label class="os-field">
-              <span>관광지 유형 번호</span>
-              <input v-model.number="sync.typeId" class="os-input os-mono" type="number" min="1">
-            </label>
-            <label class="os-field">
-              <span>페이지</span>
-              <input v-model.number="sync.page" class="os-input os-mono" type="number" min="1" required>
-            </label>
-            <label class="os-field">
-              <span>페이지 크기</span>
-              <input v-model.number="sync.size" class="os-input os-mono" type="number" min="1" max="100" required>
-            </label>
-          </div>
-          <div class="ops-actions">
-            <button class="os-btn os-btn--lime os-btn--sm" :disabled="busy">한 페이지 동기화</button>
-          </div>
-        </form>
-      </details>
 
       <!-- AI RAG 문서 색인 -->
       <fieldset v-if="resource === 'documents'" class="os-group">
@@ -473,22 +430,6 @@ function badgeTone(key, value) {
                     :disabled="busy"
                     @click="patchRow(row, 'status', { status: row.status === 'HIDDEN' ? 'ACTIVE' : 'HIDDEN' })"
                   >{{ row.status === 'HIDDEN' ? '다시 공개' : '숨기기' }}</button>
-                  <button
-                    v-if="resource === 'hot-places'"
-                    type="button"
-                    class="os-btn os-btn--sm"
-                    :class="row.isHidden ? '' : 'os-btn--danger'"
-                    :disabled="busy"
-                    @click="patchRow(row, 'hidden', { hidden: !row.isHidden })"
-                  >{{ row.isHidden ? '숨김 해제' : '숨기기' }}</button>
-                  <button
-                    v-if="resource === 'attractions'"
-                    type="button"
-                    class="os-btn os-btn--sm"
-                    :class="row.isActive ? 'os-btn--danger' : ''"
-                    :disabled="busy"
-                    @click="patchRow(row, 'active', { status: row.isActive ? 'INACTIVE' : 'ACTIVE' })"
-                  >{{ row.isActive ? '비활성화' : '활성화' }}</button>
                   <button
                     v-if="['comments', 'notices', 'documents'].includes(resource)"
                     type="button"

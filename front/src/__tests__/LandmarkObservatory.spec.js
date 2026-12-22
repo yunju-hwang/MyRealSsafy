@@ -76,29 +76,13 @@ it('preserves ownership, uses the mapped coordinate, and retains an occupied leg
   }
 })
 
-it('unlocks and displays one demo landmark at its assigned coordinates', async () => {
-  const keys = ['enjoytrip.island.v1', 'enjoytrip.visit.rewards.v1',
-    'tripbit.observatory.demo.v1', 'tripbit.observatory.demo-layout.v1']
-  const previous = keys.map(key => localStorage.getItem(key))
-  keys.forEach(key => localStorage.removeItem(key))
+it('does not expose demo mode controls in the observatory toolbar', () => {
   const view = mount(LandmarkObservatory)
   try {
-    await view.get('button[aria-pressed="false"].hub-region-badge').trigger('click')
-    await view.get('.mapped-map-tag[aria-label*="독도 등대"]').trigger('click')
-    await view.get('.is-demo').trigger('click')
-    const placement = JSON.parse(localStorage.getItem(keys[3]))
-    expect(placement[collectionSlot(REGION_LANDMARK_MAP.독도)]).toBe('독도 등대')
-    expect(view.get('.mapped-map-tag.is-displayed').text()).toContain('울릉도/독도')
-    expect(view.findAll('.mapped-map-tag.is-displayed')).toHaveLength(1)
-    await view.get('button[aria-pressed="true"].hub-region-badge').trigger('click')
-    expect(view.findAll('.mapped-map-tag.is-displayed')).toHaveLength(0)
-    expect(localStorage.getItem(keys[1])).toBeNull()
+    expect(view.find('.hub-region-badge').exists()).toBe(false)
+    expect(view.text()).not.toContain('체험 모드')
   } finally {
     view.unmount()
-    keys.forEach((key, index) => {
-      if (previous[index] === null) localStorage.removeItem(key)
-      else localStorage.setItem(key, previous[index])
-    })
   }
 })
 

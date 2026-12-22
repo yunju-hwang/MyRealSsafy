@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import router from '../router'
-import { demoRewardsKey, landmarks, visitRewardsKey } from '../visitDemo'
+import { landmarks, visitRewardsKey } from '../visitDemo'
 
 const response = (data, status = 200) => new Response(
   status < 400 ? JSON.stringify({ success: true, data }) : JSON.stringify(data),
@@ -36,10 +36,10 @@ describe('My Real SSAFY', () => {
     await flushPromises()
     expect(app.get('h1').text()).toContain('TRIPBIT')
     expect(app.find('.tripbit-home-drawer').exists()).toBe(false)
-    expect(app.findAll('.os-desktop__icons .os-desk-icon')).toHaveLength(8)
-    expect(app.get('.os-desktop__icons a[href="/planner"]').exists()).toBe(true)
-    expect(app.get('.os-desktop__icons a[href="/collection"]').exists()).toBe(true)
-    expect(app.find('.os-desktop__icons a[href="/island"]').exists()).toBe(false)
+    expect(app.find('.y2k-float-pill').exists()).toBe(false)
+    expect(app.find('.y2k-files-win').exists()).toBe(false)
+    expect(app.get('.y2k-lockscreen').text()).toContain('서울특별시')
+    expect(app.get('.y2k-lockscreen').text()).toContain('°')
     expect(app.findAll('.portal-nav a').map(link => [link.text(), link.attributes('href')])).toEqual([
       ['홈', '/'],
       ['관광지 탐색', '/explore'],
@@ -71,7 +71,6 @@ describe('My Real SSAFY', () => {
     expect(app.get('.journey-folder-toggle').attributes('aria-expanded')).toBe('true')
     expect(app.findAll('.journey-subfolders .journey-subfolder')).toHaveLength(4)
     const previousRewards = localStorage.getItem(visitRewardsKey)
-    const previousDemo = localStorage.getItem(demoRewardsKey)
     const originalLocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
     const { latitude, longitude } = landmarks.find(item => item.id === 'namsan').visit
     const getCurrentPosition = vi.fn()
@@ -80,10 +79,10 @@ describe('My Real SSAFY', () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
     try {
       localStorage.setItem(visitRewardsKey, JSON.stringify(['hallasan']))
-      localStorage.removeItem(demoRewardsKey)
       await router.push('/collection')
       expect(app.get('.portal-nav a[href="/desktop"]').classes()).toContain('retro-accent')
       expect(app.find('.landmark-hub').exists()).toBe(false)
+      expect(app.find('.clay-collection-demo').exists()).toBe(false)
       expect(app.findAll('button.clay-collection-slot')).toHaveLength(18)
       expect(app.findAll('.clay-collection-slot.is-empty')).toHaveLength(7)
       expect(app.get('[aria-label*="정부세종청사"]').exists()).toBe(true)
@@ -96,16 +95,7 @@ describe('My Real SSAFY', () => {
       expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan'])
       await app.get('.clay-collection-action').trigger('click')
       expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan', 'namsan'])
-      await app.get('.clay-collection-demo').trigger('click')
-      expect(app.get('.clay-collection-action').text()).toBe('체험 수집')
-      await app.get('.clay-collection-action').trigger('click')
-      expect(JSON.parse(localStorage.getItem(demoRewardsKey))).toEqual(['namsan'])
-      expect(JSON.parse(localStorage.getItem(visitRewardsKey))).toEqual(['hallasan', 'namsan'])
       expect(getCurrentPosition).toHaveBeenCalledTimes(2)
-      await router.push('/desktop')
-      await router.push('/collection')
-      await app.get('.clay-collection-demo').trigger('click')
-      expect(app.get('.clay-collection-count').text()).toContain('1 / 18')
       const mapLink = app.get('.clay-collection-map-link')
       expect(mapLink.attributes('href')).toBe('/collection?view=map')
       expect(mapLink.find('button').exists()).toBe(false)
@@ -118,8 +108,6 @@ describe('My Real SSAFY', () => {
     } finally {
       if (previousRewards === null) localStorage.removeItem(visitRewardsKey)
       else localStorage.setItem(visitRewardsKey, previousRewards)
-      if (previousDemo === null) localStorage.removeItem(demoRewardsKey)
-      else localStorage.setItem(demoRewardsKey, previousDemo)
       if (originalLocation) Object.defineProperty(navigator, 'geolocation', originalLocation)
       else delete navigator.geolocation
       app.unmount()
