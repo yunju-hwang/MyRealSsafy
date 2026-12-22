@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { resolveMediaUrl } from './api'
 import { useAuth } from './stores/auth'
 import OsIcon from './os/OsIcon.vue'
 import OsPixelSprites from './os/OsPixelSprites.vue'
@@ -23,6 +24,8 @@ const route = useRoute()
 const profile = ref(null)
 const form = ref({})
 const busy = ref(false)
+const profileImageBusy = ref(false)
+const profileFileInput = ref(null)
 const error = ref('')
 const message = ref('')
 const socialConnections = ref([])
@@ -202,6 +205,78 @@ onMounted(async () => {
   if (profile.value) await loadSocialConnections()
 })
 
+async function uploadProfileFile(file) {
+  if (!file || props.preview || profileImageBusy.value) return
+  if (file.size > 5 * 1024 * 1024) {
+    error.value = '프로필 사진은 최대 5MB까지 업로드할 수 있습니다.'
+    return
+  }
+  profileImageBusy.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('visibility', 'PUBLIC')
+    const data = await auth.request('/media/images', { method: 'POST', body: formData })
+    if (data?.url) {
+      form.value.profileImageUrl = data.url
+      message.value = '프로필 사진을 업로드했습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.'
+    }
+  } catch (cause) {
+    error.value = cause.message || '프로필 사진을 업로드하지 못했습니다.'
+  } finally {
+    profileImageBusy.value = false
+  }
+}
+
+async function importProfileImageUrl(url) {
+  const clean = String(url || '').trim()
+  if (!clean || props.preview || profileImageBusy.value) return
+  profileImageBusy.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const data = await auth.request('/media/images/from-url', {
+      method: 'POST',
+      body: { url: clean, visibility: 'PUBLIC' },
+    })
+    if (data?.url) {
+      form.value.profileImageUrl = data.url
+      message.value = '프로필 사진을 가져왔습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.'
+    }
+  } catch (cause) {
+    error.value = cause.message || '이미지 주소를 가져오지 못했습니다.'
+  } finally {
+    profileImageBusy.value = false
+  }
+}
+
+function onProfileFileChange(event) {
+  const input = event.target
+  const file = input?.files?.[0]
+  if (input) input.value = ''
+  if (file) uploadProfileFile(file)
+}
+
+function onProfileImagePaste(event) {
+  if (props.preview) return
+  const clipboard = event.clipboardData
+  if (!clipboard) return
+  const file = Array.from(clipboard.files || []).find(f => f.type?.startsWith('image/'))
+    || Array.from(clipboard.items || []).find(i => i.kind === 'file' && i.type?.startsWith('image/'))?.getAsFile?.()
+  if (file) {
+    event.preventDefault()
+    uploadProfileFile(file)
+    return
+  }
+  const text = clipboard.getData?.('text/plain')?.trim() || ''
+  if (text.startsWith('data:image/') || /^https?:\/\/.+\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(text)) {
+    event.preventDefault()
+    importProfileImageUrl(text)
+  }
+}
+
 function saveProfile() {
   return run(async () => {
     const body = {}
@@ -307,7 +382,7 @@ function confirmWithdrawal() {
       <aside class="os-sidebar cp-sidebar" aria-label="제어판 항목">
         <div class="os-panel cp-user-card">
           <div class="cp-avatar">
-            <img v-if="profile.profileImageUrl" :src="profile.profileImageUrl" alt="프로필 사진">
+            <img v-if="profile.profileImageUrl" :src="resolveMediaUrl(profile.profileImageUrl)" alt="프로필 사진">
             <OsPixelSprites v-else :kind="osTheme.avatar" :size="28" :label="profile.nickname" />
           </div>
           <div class="cp-user-meta">
@@ -451,12 +526,34 @@ function confirmWithdrawal() {
                 <input v-model="form.nickname" class="os-input" required minlength="2" maxlength="30">
               </label>
               <label class="os-field">
-                <span>프로필 이미지 URL</span>
-                <input v-model="form.profileImageUrl" class="os-input" type="url" maxlength="500" placeholder="https://...">
+                <span>프로필 이미지 (파일 업로드 · 붙여넣기 · URL)</span>
+                <input
+                  v-model="form.profileImageUrl"
+                  class="os-input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="이미지 주소 입력 또는 Ctrl+V로 사진 붙여넣기"
+                  @paste="onProfileImagePaste"
+                >
               </label>
               <div class="cp-actions">
-                <button class="os-btn os-btn--primary" :disabled="busy">프로필 저장</button>
-                <button type="button" class="os-btn" :disabled="busy" @click="form.profileImageUrl = ''">이미지 연결 해제</button>
+                <input
+                  ref="profileFileInput"
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  class="sr-only"
+                  @change="onProfileFileChange"
+                >
+                <button
+                  type="button"
+                  class="os-btn os-btn--sm"
+                  :disabled="busy || profileImageBusy || preview"
+                  @click="profileFileInput?.click()"
+                >
+                  {{ profileImageBusy ? '업로드 중…' : '사진 파일 선택' }}
+                </button>
+                <button class="os-btn os-btn--primary" :disabled="busy || profileImageBusy">프로필 저장</button>
+                <button type="button" class="os-btn" :disabled="busy || profileImageBusy" @click="form.profileImageUrl = ''">이미지 연결 해제</button>
               </div>
             </form>
           </fieldset>

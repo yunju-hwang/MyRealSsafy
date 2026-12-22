@@ -92,18 +92,29 @@ export async function fetchServerInventory(auth) {
   return { items, landmarkIds }
 }
 
-export function verifyRegionArrival(auth, position) {
+function buildArrivalBody(position) {
   const { latitude, longitude, accuracy } = position.coords
   const now = Date.now()
   const rawTimestamp = Number.isFinite(position.timestamp) ? position.timestamp : now
   const clampedTimestamp = rawTimestamp > now || now - rawTimestamp > 55000 ? now : rawTimestamp
+  return {
+    latitude,
+    longitude,
+    accuracy,
+    measuredAt: new Date(clampedTimestamp).toISOString(),
+  }
+}
+
+export function checkRegionArrivalAvailability(auth, position) {
+  return auth.request('/visits/region-arrivals/availability', {
+    method: 'POST',
+    body: buildArrivalBody(position),
+  })
+}
+
+export function verifyRegionArrival(auth, position) {
   return auth.request('/visits/region-arrivals', {
     method: 'POST',
-    body: {
-      latitude,
-      longitude,
-      accuracy,
-      measuredAt: new Date(clampedTimestamp).toISOString(),
-    },
+    body: buildArrivalBody(position),
   })
 }

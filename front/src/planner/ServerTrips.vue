@@ -8,6 +8,7 @@ import TravelMap from '../TravelMap.vue'
 import AttractionDetailModal from '../AttractionDetailModal.vue'
 import TripExpenses from './TripExpenses.vue'
 import PlanManagement from './PlanManagement.vue'
+import CuteTrashBin from '../CuteTrashBin.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,9 +31,18 @@ const mutateBusy = ref(false)
 const mutateError = ref('')
 const mutateNotice = ref('')
 const draggingBlock = ref(null) // { dayId, dayIdx, itemId, itemIdx, item }
+const draggingPlan = ref(null) // { planId, title }
+const trashFeedback = ref('')
+let trashFeedbackTimer = null
 const dragOverKey = ref('') // 'tab-<dayId>' | 'day-<dayId>' | 'item-<dayId>-<idx>'
 const droppedAttractionKey = ref('') // '<dayIdx>:<attractionId>' for pastel bloom spread effect
 let droppedBloomTimer = null
+
+function showTrashFeedback(msg) {
+  trashFeedback.value = msg
+  clearTimeout(trashFeedbackTimer)
+  trashFeedbackTimer = setTimeout(() => { trashFeedback.value = '' }, 3200)
+}
 
 function triggerDropBloom(dayIdx, attractionId) {
   clearTimeout(droppedBloomTimer)
@@ -44,7 +54,53 @@ function triggerDropBloom(dayIdx, attractionId) {
 
 onBeforeUnmount(() => {
   clearTimeout(droppedBloomTimer)
+  clearTimeout(trashFeedbackTimer)
 })
+
+function onPlanRowDragStart(item, event) {
+  draggingPlan.value = item
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-tripbit-trash', `plan:${item.planId}`)
+    event.dataTransfer.setData('text/plain', `plan:${item.planId}`)
+  }
+}
+
+function onPlanRowDragEnd() {
+  draggingPlan.value = null
+}
+
+async function handleTrashDrop(payload) {
+  // 1) Dropping a stop block while viewing a trip detail
+  if (draggingBlock.value && plan.value) {
+    const { dayIdx, item } = draggingBlock.value
+    draggingBlock.value = null
+    dragOverKey.value = ''
+    await removeStop(dayIdx, item)
+    showTrashFeedback(`‘${item.attractionName}’ 일정을 삭제했어요.`)
+    return
+  }
+
+  // 2) Dropping a saved trip row on the trip list
+  const rawId = typeof payload === 'string' && payload.startsWith('plan:')
+    ? Number(payload.slice(5))
+    : draggingPlan.value?.planId
+  const target = (plans.value?.content || []).find(p => p.planId === rawId) || draggingPlan.value
+  draggingPlan.value = null
+  if (!target) return
+  try {
+    await auth.request(`/plans/${target.planId}`, { method: 'DELETE' })
+    if (plans.value?.content) {
+      plans.value = {
+        ...plans.value,
+        content: plans.value.content.filter(p => p.planId !== target.planId),
+      }
+    }
+    showTrashFeedback(`‘${target.title}’ 여행을 휴지통에 버렸어요.`)
+  } catch (failure) {
+    error.value = failure?.message || '여행 일정을 삭제하지 못했어요.'
+  }
+}
 
 // Quick inline add stop drawer (for owners)
 const addDrawerOpen = ref(false)
@@ -805,7 +861,10 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 title="카카오맵 길찾기"
                 aria-label="카카오맵 길찾기"
               >
-                🧭
+                <svg class="server-trips__nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M10 2.2 17.8 10 10 17.8 2.2 10 10 2.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  <path d="M7.5 12.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h3.7m0 0-2-2m2 2-2 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </a>
             </div>
           </div>
@@ -914,7 +973,10 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                       :aria-label="`${item.attractionName} 카카오맵 길찾기`"
                       @click.stop
                     >
-                      🧭
+                      <svg class="server-trips__nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M10 2.2 17.8 10 10 17.8 2.2 10 10 2.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                        <path d="M7.5 12.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h3.7m0 0-2-2m2 2-2 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
                     </a>
                     <button
                       type="button"
@@ -1010,7 +1072,10 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                       :aria-label="`${item.attractionName} 카카오맵 길찾기`"
                       @click.stop
                     >
-                      🧭
+                      <svg class="server-trips__nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M10 2.2 17.8 10 10 17.8 2.2 10 10 2.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                        <path d="M7.5 12.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h3.7m0 0-2-2m2 2-2 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
                     </a>
                     <button
                       type="button"
@@ -1119,12 +1184,17 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 v-for="item in plans.content"
                 :key="item.planId"
                 class="server-trips__row"
+                :class="{ 'is-dragging': draggingPlan?.planId === item.planId }"
+                draggable="true"
+                @dragstart="onPlanRowDragStart(item, $event)"
+                @dragend="onPlanRowDragEnd"
                 @click="router.push({ path: '/trips', query: { planId: item.planId } })"
               >
                 <td>
                   <RouterLink
                     class="server-trips__link"
                     :to="{ path: '/trips', query: { planId: item.planId } }"
+                    draggable="false"
                     @click.stop
                   >
                     <OsIcon name="map" :size="17" />
@@ -1133,7 +1203,12 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 </td>
                 <td class="os-mono os-meta">{{ item.startDate }} ~ {{ item.endDate }}</td>
                 <td class="server-trips__col-action">
-                  <span class="server-trips__route-badge" title="길찾기 · 경로 보기" aria-label="길찾기 · 경로 보기">🧭</span>
+                  <span class="server-trips__route-badge" title="길찾기 · 경로 보기" aria-label="길찾기 · 경로 보기">
+                    <svg class="server-trips__nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M10 2.2 17.8 10 10 17.8 2.2 10 10 2.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                      <path d="M7.5 12.5v-2.2a1.3 1.3 0 0 1 1.3-1.3h3.7m0 0-2-2m2 2-2 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
                 </td>
               </tr>
             </tbody>
@@ -1150,9 +1225,17 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 
     <footer class="os-statusbar">
       <span>서버 여행 저장소</span>
-      <span v-if="plans">목록 {{ plans.content.length }}개</span>
+      <span v-if="plans">목록 {{ plans.content.length }}개 · 일정을 휴지통으로 끌어다 놓아 삭제</span>
       <span v-else-if="plan">일차 {{ plan.days?.length ?? 0 }}일 · 카카오지도 연결 경로</span>
     </footer>
+
+    <CuteTrashBin
+      context-label="일정"
+      :dragging="Boolean(draggingPlan || draggingBlock)"
+      :dragging-label="draggingPlan?.title || draggingBlock?.item?.attractionName || ''"
+      :deleted-label="trashFeedback"
+      @drop-item="handleTrashDrop"
+    />
   </section>
 </template>
 
@@ -1637,7 +1720,11 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 }
 
 .server-trips__row {
-  cursor: pointer;
+  cursor: grab;
+}
+
+.server-trips__row.is-dragging {
+  opacity: 0.45;
 }
 
 .server-trips__link {
@@ -1728,27 +1815,38 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 .server-trips__stop-nav {
   display: inline-grid;
   place-items: center;
-  min-width: 30px;
-  padding: 0 8px;
-  border-color: #18181b;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 13px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--os-radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: #18181b;
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
+  transition: background var(--os-fast), transform var(--os-fast);
 }
 
 .server-trips__nav-link:hover,
 .server-trips__stop-nav:hover {
-  border-color: #27272a;
-  background: #27272a;
-  color: #ffffff;
+  border: 0;
+  background: rgba(24, 24, 27, 0.08);
+  color: #18181b;
   text-decoration: none;
+  transform: scale(1.06);
+}
+
+.server-trips__nav-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .server-trips__col-action {
-  width: 80px;
+  width: 64px;
   text-align: right;
   white-space: nowrap;
 }
@@ -1756,13 +1854,11 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 .server-trips__route-badge {
   display: inline-grid;
   place-items: center;
-  min-width: 30px;
-  height: 26px;
-  padding: 0 8px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--os-radius-sm);
-  background: #18181b;
-  color: #ffffff;
-  font-size: 13px;
+  background: transparent;
+  color: #18181b;
   line-height: 1;
 }
 

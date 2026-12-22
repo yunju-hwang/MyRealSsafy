@@ -6,7 +6,7 @@ import OsIcon from '@/os/OsIcon.vue'
 import CollectionFigurine from './CollectionFigurine.vue'
 import { collectionCatalog, collectionSlot, collectionVisitPoints, landmarkLayoutKey, REGION_LANDMARK_MAP } from './collectionGeography'
 import { readLocal, writeLocal } from './planner/storage'
-import { fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
+import { checkRegionArrivalAvailability, fetchServerInventory, resolveLandmarkId, verifyRegionArrival } from './regionArrival'
 import { useAuth } from './stores/auth'
 import { checkVisit, landmarks as existingLandmarks, visitRadius, visitResultMessage, visitRewardsKey } from './visitDemo'
 
@@ -204,7 +204,28 @@ function formatCoords(point) {
   return `${point.latitude.toFixed(4)}°N, ${point.longitude.toFixed(4)}°E`
 }
 
-onMounted(() => window.addEventListener('storage', refreshRewards))
+async function probeArrivalAvailability() {
+  if (!auth?.member || import.meta.env.MODE === 'test' || !navigator.geolocation || !navigator.permissions?.query) return
+  try {
+    const perm = await navigator.permissions.query({ name: 'geolocation' })
+    if (perm.state !== 'granted') return
+    navigator.geolocation.getCurrentPosition(async position => {
+      try {
+        const res = await checkRegionArrivalAvailability(auth, position)
+        if (res?.available) {
+          status.value = res.notificationCreated
+            ? '현재 위치에서 랜드마크를 수집할 수 있어요! 인앱 알림에도 기록되었습니다.'
+            : '현재 위치에서 지역 랜드마크 수집이 가능해요.'
+        }
+      } catch {}
+    }, () => {}, { maximumAge: 60000, timeout: 8000 })
+  } catch {}
+}
+
+onMounted(() => {
+  window.addEventListener('storage', refreshRewards)
+  probeArrivalAvailability()
+})
 onUnmounted(() => {
   visitRequest++
   window.removeEventListener('storage', refreshRewards)

@@ -7,6 +7,7 @@ import TripExpenses from '../planner/TripExpenses.vue'
 import PlanManagement from '../planner/PlanManagement.vue'
 import ExploreView from '../ExploreView.vue'
 import CommunityView from '../CommunityView.vue'
+import { formatTimeLineBreaks } from '../utils/formatAttractionText'
 import { useAuth } from '../stores/auth'
 
 function session(role = 'USER') {
@@ -53,6 +54,7 @@ it('requests 24 attractions with the selected sort, defaulting to popularity', a
     expect(queries[2].get('typeId')).toBe('38')
     expect(queries[2].get('sort')).toBe('popularity,desc')
     expect(view.text()).not.toContain('관광지 유형')
+    expect(view.text()).not.toContain('공지·관광 소식')
     await sort.setValue('type:12')
     await vi.advanceTimersByTimeAsync(300)
     expect(sort.element.value).toBe('type:12')
@@ -246,6 +248,62 @@ it('supports my-posts, my-comments, and 5 dot-emoji expressions on community com
     await flushPromises()
     expect(view.text()).toContain('최고예요!')
     expect(view.text()).not.toContain('[dot:cool]')
+  } finally {
+    view.unmount()
+    requestSpy.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('publishes admin community posts directly to top notices and breaks time schedules onto separate lines', async () => {
+  expect(formatTimeLineBreaks('운영시간 평일 09:00~18:00 주말 10:00~19:00 휴무일 매주 월요일')).toBe(
+    '운영시간\n평일 09:00~18:00\n주말 10:00~19:00\n휴무일 매주 월요일',
+  )
+
+  const { pinia, auth } = session('ADMIN')
+  auth.member = { memberId: 1, nickname: '운영자', role: 'ADMIN' }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/community', component: CommunityView },
+      { path: '/login', component: { render: () => null } },
+    ],
+  })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    success: true,
+    data: { content: [], totalPages: 0, hasNext: false },
+  }))))
+  const requestSpy = vi.spyOn(auth, 'request').mockImplementation(async (path, options) => {
+    if (path === '/admin/notices' && options?.method === 'POST') {
+      expect(options.body).toEqual({
+        title: '겨울 여행 이벤트 안내',
+        content: '커뮤니티 상단 공지 테스트',
+        isPinned: true,
+      })
+      return {
+        noticeId: 77,
+        title: options.body.title,
+        content: options.body.content,
+        isPinned: true,
+        viewCount: 0,
+        createdAt: '2026-12-22T09:00:00Z',
+      }
+    }
+    throw new Error('Unexpected auth request: ' + path)
+  })
+  await router.push('/community')
+  const view = mount(CommunityView, { global: { plugins: [pinia, router] } })
+  try {
+    await flushPromises()
+    await view.findAll('button').find(btn => btn.text().includes('글쓰기')).trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('상단 공지 자동 등록')
+    await view.get('input[placeholder*="제목"]').setValue('겨울 여행 이벤트 안내')
+    await view.get('textarea').setValue('커뮤니티 상단 공지 테스트')
+    await view.get('form.cm-compose').trigger('submit')
+    await flushPromises()
+    expect(requestSpy).toHaveBeenCalledWith('/admin/notices', expect.objectContaining({ method: 'POST' }))
+    expect(view.get('.cm-notices').text()).toContain('겨울 여행 이벤트 안내')
   } finally {
     view.unmount()
     requestSpy.mockRestore()

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { api } from '../api'
+import { api, resolveMediaUrl } from '../api'
 
 const previewSessionKey = 'tripbit.dev-admin-session'
 function previewAccount(loginId) {
@@ -117,6 +117,27 @@ export const useAuth = defineStore('auth', () => {
     clear()
   }
 
-  return { member, error, clear, login, logout, request, restore }
+  async function fetchBlob(url) {
+    const resolved = resolveMediaUrl(url)
+    if (!resolved) return null
+    if (refreshRequest) await refreshRequest
+    const attempt = async () => {
+      const headers = token.value ? { Authorization: `Bearer ${token.value}` } : {}
+      return fetch(resolved, { headers, credentials: 'include' })
+    }
+    let res = await attempt()
+    if (res.status === 401 && member.value && !previewSession) {
+      try {
+        await refresh()
+        res = await attempt()
+      } catch {
+        return null
+      }
+    }
+    if (!res.ok) return null
+    return res.blob()
+  }
+
+  return { member, error, clear, login, logout, request, restore, fetchBlob }
 })
 

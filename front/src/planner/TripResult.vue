@@ -3,12 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { plusDays } from './data'
 import { api } from '../api'
 import { candidatesFor, durationLabel, money, optimizeStops, transferMinutes } from './itinerary'
-import { getPersonaTheme } from './personaThemes'
 import ChoiceArt from './ChoiceArt.vue'
 import TravelMap from '../TravelMap.vue'
 import AttractionDetailModal from '../AttractionDetailModal.vue'
 import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
+import { ktxStationLabel } from './transportCatalog'
 
 const props = defineProps({
   trip: { type: Object, required: true }, profile: { type: Object, required: true },
@@ -19,7 +19,6 @@ const itinerary = defineModel({ type: Array, required: true })
 const emit = defineEmits(['edit', 'regenerate', 'save'])
 const dayIndex = ref(0)
 const selectedStop = ref('')
-const selectedInvIndex = ref(0)
 const dragging = ref(null)
 const adding = ref(false)
 const notice = ref('')
@@ -32,22 +31,7 @@ const proposalKindMeta = {
   MEAL: { label: '식사', symbol: '🍽️', badge: 'os-badge--sun' },
   CAFE: { label: '카페', symbol: '☕', badge: 'os-badge--lime' },
 }
-const regionLandmarkMap = {
-  서울: { name: '남산서울타워', art: 'landmarks/namsan-3d.png', badge: 'SEOUL STAGE' },
-  부산: { name: '광안대교', art: 'landmarks/gwangan-3d.png', badge: 'BUSAN STAGE' },
-  제주: { name: '한라산', art: 'landmarks/hallasan-3d.png', badge: 'JEJU STAGE' },
-  강원: { name: '설악산', art: 'landmarks/seoraksan-3d.png', badge: 'GANGWON STAGE' },
-  전북: { name: '전주 한옥마을', art: 'landmarks/hanok-3d.png', badge: 'JEONBUK STAGE' },
-  경기: { name: '수원 화성', art: 'landmarks/hwaseong-3d.png', badge: 'GYEONGGI STAGE' },
-  인천: { name: '인천대교', art: 'landmarks/incheon-bridge-3d.png', badge: 'INCHEON STAGE' },
-  충북: { name: '단양 도담삼봉', art: 'landmarks/dodam-3d.png', badge: 'CHUNGBUK STAGE' },
-  충남: { name: '공주 무령왕릉', art: 'landmarks/muryeong-3d.png', badge: 'CHUNGNAM STAGE' },
-  전남: { name: '순천만 습지', art: 'landmarks/suncheon-3d.png', badge: 'JEONNAM STAGE' },
-  경북: { name: '경주 첨성대', art: 'landmarks/cheomseongdae-3d.png', badge: 'GYEONGBUK STAGE' },
-  포항: { name: '호미곶 상생의 손', art: 'landmarks/homigot-3d.png', badge: 'HOMIGOT STAGE' },
-}
 
-const ktxStationNames = { SEOUL: '서울역', BUSAN: '부산역' }
 const formatClock = value => {
   const match = String(value || '').match(/(\d{2}:\d{2})/)
   return match ? match[1] : String(value || '')
@@ -57,12 +41,87 @@ const formatDateTime = value => {
   const match = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/)
   return match ? `${match[1]} ${match[2]}` : raw
 }
-const stationLabel = code => ktxStationNames[code] || code || ''
+const stationLabel = code => ktxStationLabel(code)
+
+const transportInfoStatusLabels = {
+  APPLIED: { label: '자동 교통편 적용', badge: 'os-badge--lime' },
+  ORIGIN_REQUIRED: { label: '출발지 필요', badge: 'os-badge--sun' },
+  NOT_NEEDED: { label: '가까운 거리', badge: 'os-badge--blue' },
+  NO_MATCH: { label: '맞는 편 없음', badge: 'os-badge--sun' },
+  OVER_BUDGET: { label: '예산 초과', badge: 'os-badge--coral' },
+  UNAVAILABLE: { label: '시간표 조회 실패', badge: 'os-badge--coral' },
+}
+
+const weatherConditionMeta = {
+  Clear: { label: '맑음', icon: '☀️' },
+  Clouds: { label: '흐림', icon: '☁️' },
+  Rain: { label: '비', icon: '🌧️' },
+  Drizzle: { label: '이슬비', icon: '🌦️' },
+  Thunderstorm: { label: '뇌우', icon: '⛈️' },
+  Snow: { label: '눈', icon: '❄️' },
+  Mist: { label: '안개', icon: '🌫️' },
+  Fog: { label: '안개', icon: '🌫️' },
+}
+const weatherDisplay = cond => weatherConditionMeta[cond] || { label: cond || '예보', icon: '🌤️' }
+const priceLevelLabel = level => ({ LOW: '가성비', MID: '보통', HIGH: '프리미엄' }[level] || '')
 
 const proposalTrain = computed(() => props.proposal?.proposedPlan?.train || null)
+const proposalBus = computed(() => props.proposal?.proposedPlan?.bus || null)
+const proposalFlight = computed(() => props.proposal?.proposedPlan?.flight || null)
+const proposalReturnTrain = computed(() => props.proposal?.proposedPlan?.returnTrain || null)
+const proposalReturnBus = computed(() => props.proposal?.proposedPlan?.returnBus || null)
+const proposalReturnFlight = computed(() => props.proposal?.proposedPlan?.returnFlight || null)
+const proposalTransportInfo = computed(() => props.proposal?.proposedPlan?.transportInfo || null)
+const proposalBudgetNotice = computed(() => String(props.proposal?.proposedPlan?.budgetNotice || '').trim())
+
+function describeTransitLeg(train, bus, flight) {
+  if (train) {
+    const grade = String(train.grade || '').trim()
+    if (!grade || /^KTX/i.test(grade)) return { key: 'KTX', label: 'KTX' }
+    return { key: `TRAIN:${grade}`, label: grade }
+  }
+  if (bus) {
+    const rawType = String(bus.type || bus.busType || bus.grade || '').trim().toUpperCase()
+    const rawText = String(bus.grade || bus.busType || bus.type || '').trim()
+    if (rawType === 'EXPRESS' || /고속/.test(rawText)) return { key: 'EXPRESS_BUS', label: '고속버스' }
+    if (rawType === 'INTERCITY' || /시외/.test(rawText)) return { key: 'INTERCITY_BUS', label: '시외버스' }
+    return { key: 'BUS', label: '버스' }
+  }
+  if (flight) {
+    return { key: 'FLIGHT', label: '항공' }
+  }
+  return null
+}
+
+const intercityFareLabel = computed(() => {
+  const outbound = describeTransitLeg(proposalTrain.value, proposalBus.value, proposalFlight.value)
+  const inbound = describeTransitLeg(proposalReturnTrain.value, proposalReturnBus.value, proposalReturnFlight.value)
+  if (outbound && inbound) {
+    return outbound.key === inbound.key ? `${outbound.label} 왕복 운임` : '왕복 교통비'
+  }
+  const single = outbound || inbound
+  if (single) return `${single.label} 편도 운임`
+  return '편도 운임'
+})
+const proposalLodgingGroups = computed(() => {
+  const raw = props.proposal?.proposedPlan?.lodgings
+  if (!Array.isArray(raw) || !raw.length) return []
+  const map = new Map()
+  for (const item of raw) {
+    const key = `${item.checkIn || ''}__${item.nights || 1}`
+    if (!map.has(key)) {
+      map.set(key, { key, checkIn: item.checkIn || '', nights: item.nights || 1, items: [] })
+    }
+    const group = map.get(key)
+    if (group.items.length < 3) group.items.push(item)
+  }
+  return [...map.values()]
+})
 const timelineKtxOrigin = computed(() => {
   if (proposalTrain.value) {
     return {
+      mode: 'KTX',
+      icon: '🚄',
       origin: stationLabel(proposalTrain.value.origin) || '출발역',
       destination: stationLabel(proposalTrain.value.destination) || '',
       departure: formatClock(proposalTrain.value.departureAt),
@@ -71,14 +130,28 @@ const timelineKtxOrigin = computed(() => {
       trainNumber: proposalTrain.value.trainNumber || '',
     }
   }
+  if (proposalBus.value) {
+    return {
+      mode: 'BUS',
+      icon: '🚌',
+      origin: proposalBus.value.originName || '출발 터미널',
+      destination: proposalBus.value.destinationName || '',
+      departure: formatClock(proposalBus.value.departureAt),
+      arrival: formatClock(proposalBus.value.arrivalAt),
+      grade: proposalBus.value.grade || '고속·시외버스',
+      trainNumber: '',
+    }
+  }
   if (props.trip?.transport === '대중교통' && props.trip?.ktx?.enabled) {
     return {
+      mode: 'KTX',
+      icon: '🚄',
       origin: stationLabel(props.trip.ktx.origin) || '출발역',
       destination: stationLabel(props.trip.ktx.destination) || '',
       departure: props.trip.ktx.mode === 'DEPART_AFTER' ? props.trip.ktx.time : '',
       arrival: props.trip.ktx.mode === 'ARRIVE_BY' ? props.trip.ktx.time : '',
       grade: 'KTX',
-      trainNumber: '',
+      trainNumber: props.trip.ktx.trainNumber || '',
     }
   }
   return null
@@ -88,6 +161,7 @@ const budgetEstimate = computed(() => props.proposal?.proposedPlan?.budgetEstima
 const days = computed(() => props.proposal
   ? props.proposal.proposedPlan.days.map((day, dIdx) => ({
     date: day.travelDate,
+    weather: day.weather || null,
     stops: (day.items || []).map((item, iIdx) => {
       const meta = proposalKindMeta[item.kind]
       return {
@@ -100,27 +174,15 @@ const days = computed(() => props.proposal
         kind: meta?.label || '관광',
         kindBadge: meta?.badge || 'os-badge--blue',
         kindSymbol: meta?.symbol || '',
+        estimatedCost: item.estimatedCost ?? null,
+        price: item.price || null,
+        reason: item.reason || '',
       }
     }),
   }))
   : itinerary.value)
 
-const personaTheme = computed(() => getPersonaTheme(props.profile?.name))
-const personaCharSrc = computed(() => import.meta.env.BASE_URL + personaTheme.value.art)
-const stageRegionName = computed(() => {
-  if (props.trip?.region) return props.trip.region
-  const title = props.proposal?.proposedPlan?.title || ''
-  return Object.keys(regionLandmarkMap).find(key => title.includes(key)) || '대한민국'
-})
-const regionLandmark = computed(() => {
-  const matched = regionLandmarkMap[stageRegionName.value]
-  if (matched) return { ...matched, src: import.meta.env.BASE_URL + matched.art }
-  return {
-    name: `${stageRegionName.value} 랜드마크`,
-    badge: 'TRIPBIT STAGE',
-    src: import.meta.env.BASE_URL + 'landmarks/trophy-3d.png',
-  }
-})
+const stageRegionName = computed(() => props.trip?.region || '대한민국')
 const totalStopsCount = computed(() => days.value.reduce((sum, day) => sum + (day.stops?.length || 0), 0))
 const tripDateSpan = computed(() => {
   const start = props.proposal?.proposedPlan?.startDate || props.trip?.start
@@ -128,45 +190,6 @@ const tripDateSpan = computed(() => {
   if (start && end) return start === end ? start : `${start} ~ ${end}`
   return durationLabel(days.value.length || props.trip?.days || 1)
 })
-const inventoryItems = computed(() => {
-  const items = [
-    {
-      key: 'landmark-trophy',
-      kind: 'LANDMARK',
-      icon: '🏆',
-      image: regionLandmark.value.src,
-      name: regionLandmark.value.name,
-      sub: '지역 대표 랜드마크',
-      dayIdx: 0,
-      stop: null,
-    },
-  ]
-  days.value.forEach((day, dIdx) => {
-    ;(day.stops || []).forEach((stop, sIdx) => {
-      if (items.length < 6) {
-        items.push({
-          key: `stop-${dIdx}-${sIdx}-${stop.id}`,
-          kind: stop.kind || '관광',
-          icon: stop.kindSymbol || symbols[stop.kind] || '📍',
-          image: null,
-          name: stop.name,
-          sub: `DAY ${dIdx + 1}${stop.startTime ? ' · ' + formatClock(stop.startTime) : ''}`,
-          dayIdx: dIdx,
-          stop,
-        })
-      }
-    })
-  })
-  return items
-})
-
-function selectInventoryItem(item, idx) {
-  selectedInvIndex.value = idx
-  if (item.stop) {
-    dayIndex.value = item.dayIdx
-    openStopDetail(item.stop)
-  }
-}
 
 const changedStopIdsByDay = computed(() => {
   const map = new Map()
@@ -327,234 +350,73 @@ function reasonFor(stop) {
 
 <template>
   <div class="res-shell">
-    <!-- ─── 90s RETRO COMPUTER GAME CLEAR SHOWCASE (TRIPBIT Pastel Edition) ─── -->
-    <section class="tr-game-stage" aria-label="레트로 게임 여행 결과 화면">
-      <div class="tr-crt-monitor">
-        <div class="tr-crt-screen">
-          <div class="tr-crt-scanlines" aria-hidden="true" />
+    <!-- Clean TRIPBIT Web Itinerary Document Header -->
+    <header class="res-header">
+      <div class="res-header__main">
+        <div class="res-header__badges">
+          <span class="os-kicker">{{ proposal ? 'AI TRAVEL ITINERARY' : 'MY TRAVEL ITINERARY' }}</span>
+          <span class="os-badge os-badge--blue">{{ stageRegionName }}</span>
+          <span class="os-badge os-mono">{{ tripDateSpan }}</span>
+          <span class="os-badge">{{ trip.people }}명 · {{ trip.transport }}</span>
+          <span class="os-badge os-mono">{{ totalStopsCount }}곳 · {{ days.length }}일</span>
+          <span v-if="isSaved" class="os-badge os-badge--lime">저장 완료</span>
+        </div>
 
-          <!-- Game Clear Animated Banner -->
-          <div class="tr-clear-ribbon os-mono">
-            <span class="tr-clear-star" aria-hidden="true">★</span>
-            <strong>STAGE CLEAR!</strong>
-            <span class="tr-clear-sub">{{ regionLandmark.badge }}</span>
-            <span v-if="isSaved" class="tr-saved-pill">SAVED ✓</span>
-          </div>
+        <h1 class="res-header__title">
+          {{ proposal?.proposedPlan.title || trip.region + '에서 보내는 ' + durationLabel(trip.days) }}
+        </h1>
 
-          <div class="tr-desktop-grid">
-            <!-- LEFT: Desktop Shortcut Icons + Small Info Popup Window -->
-            <div class="tr-left-col">
-              <div class="tr-desk-icons" aria-hidden="true">
-                <div class="tr-desk-icon">
-                  <span class="tr-desk-icon__box">🖥️</span>
-                  <span>TripBit</span>
-                </div>
-                <div class="tr-desk-icon">
-                  <span class="tr-desk-icon__box">🗺️</span>
-                  <span>Route</span>
-                </div>
-                <div class="tr-desk-icon">
-                  <span class="tr-desk-icon__box">✨</span>
-                  <span>clear.exe</span>
-                </div>
-              </div>
+        <p v-if="proposal?.reason" class="res-header__reason">{{ proposal.reason }}</p>
+        <p v-if="!proposal && trip.startTime && trip.endTime" class="os-meta os-mono">
+          출발 <time>{{ trip.startTime }}</time> · 종료 <time>{{ trip.endTime }}</time>
+        </p>
+        <p v-if="trip.notes" class="os-meta">
+          기타 요청 · {{ trip.notes }}<template v-if="!proposal"> (시연 일정에 자동 반영되지 않습니다)</template>
+        </p>
 
-              <!-- Small Retro Info Popup Window (Region, Period, Spots) -->
-              <article class="tr-retro-win tr-info-popup" aria-label="여행 정보 요약 팝업">
-                <header class="tr-win-bar tr-win-bar--sky">
-                  <span class="os-mono">ℹ TRIP_INFO.EXE</span>
-                  <span class="tr-win-ctrls" aria-hidden="true"><i>─</i><i>×</i></span>
-                </header>
-                <dl class="tr-info-dl">
-                  <div>
-                    <dt>여행 지역</dt>
-                    <dd>{{ stageRegionName }}</dd>
-                  </div>
-                  <div>
-                    <dt>여행 기간</dt>
-                    <dd class="os-mono">{{ tripDateSpan }}</dd>
-                  </div>
-                  <div>
-                    <dt>방문 장소</dt>
-                    <dd class="os-mono">{{ totalStopsCount }}곳 · {{ days.length }}일</dd>
-                  </div>
-                  <div>
-                    <dt>동행 · 이동</dt>
-                    <dd>{{ trip.people }}명 · {{ trip.transport }}</dd>
-                  </div>
-                </dl>
-              </article>
-            </div>
-
-            <!-- CENTER: Main 3D Landmark & Character Showcase Window -->
-            <article class="tr-retro-win tr-main-win" aria-label="여행 클리어 메인 창">
-              <header class="tr-win-bar tr-win-bar--cobalt">
-                <div class="tr-win-title">
-                  <span class="tr-win-dot" aria-hidden="true">✦</span>
-                  <span class="os-mono">CLEAR_VIEW · {{ proposal ? 'AI COURSE' : 'MY COURSE' }}</span>
-                </div>
-                <span class="tr-win-ctrls" aria-hidden="true"><i>─</i><i>×</i></span>
-              </header>
-
-              <!-- 3D Perspective Grid Room (TRIPBIT Sky-Aqua-Lime Pastel) -->
-              <div class="tr-room-viewport">
-                <svg class="tr-room-grid" viewBox="0 0 500 280" preserveAspectRatio="none" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="tr-room-sky" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="#8cd6ff" />
-                      <stop offset="56%" stop-color="#d7f6f2" />
-                      <stop offset="100%" stop-color="#f2ffc9" />
-                    </linearGradient>
-                  </defs>
-                  <rect x="0" y="0" width="500" height="280" fill="url(#tr-room-sky)" />
-                  <g stroke="rgba(255,255,255,0.68)" stroke-width="1.2">
-                    <rect x="74" y="34" width="352" height="164" fill="rgba(255,255,255,0.12)" />
-                    <line x1="0" y1="0" x2="74" y2="34" />
-                    <line x1="500" y1="0" x2="426" y2="34" />
-                    <line x1="0" y1="280" x2="74" y2="198" />
-                    <line x1="500" y1="280" x2="426" y2="198" />
-                    <line x1="132" y1="34" x2="132" y2="198" />
-                    <line x1="191" y1="34" x2="191" y2="198" />
-                    <line x1="250" y1="34" x2="250" y2="198" />
-                    <line x1="309" y1="34" x2="309" y2="198" />
-                    <line x1="368" y1="34" x2="368" y2="198" />
-                    <line x1="74" y1="75" x2="426" y2="75" />
-                    <line x1="74" y1="116" x2="426" y2="116" />
-                    <line x1="74" y1="157" x2="426" y2="157" />
-                    <line x1="132" y1="198" x2="78" y2="280" />
-                    <line x1="191" y1="198" x2="164" y2="280" />
-                    <line x1="250" y1="198" x2="250" y2="280" />
-                    <line x1="309" y1="198" x2="336" y2="280" />
-                    <line x1="368" y1="198" x2="422" y2="280" />
-                    <line x1="40" y1="234" x2="460" y2="234" />
-                  </g>
-                </svg>
-
-                <div class="tr-room-content">
-                  <!-- Center 3D Landmark + Buddy Character Duo -->
-                  <div class="tr-hero-models">
-                    <div class="tr-model-wrap is-landmark">
-                      <img :src="regionLandmark.src" :alt="regionLandmark.name" draggable="false">
-                      <span class="tr-model-tag os-mono">{{ regionLandmark.name }}</span>
-                    </div>
-                    <div class="tr-model-wrap is-buddy">
-                      <img :src="personaCharSrc" :alt="profile.name" draggable="false">
-                      <span class="tr-model-tag is-lime">{{ profile.name }}</span>
-                    </div>
-                  </div>
-
-                  <!-- Trip Title & Reason Banner -->
-                  <div class="tr-title-plate">
-                    <div class="tr-title-head">
-                      <h1>{{ proposal?.proposedPlan.title || trip.region + '에서 보내는 ' + durationLabel(trip.days) }}</h1>
-                      <div class="tr-tags-inline">
-                        <span v-for="tag in trip.tags.slice(0, 3)" :key="tag" class="tr-pixel-chip">#{{ tag }}</span>
-                      </div>
-                    </div>
-                    <p v-if="proposal?.reason" class="tr-reason">{{ proposal.reason }}</p>
-                    <p v-if="!proposal && trip.startTime && trip.endTime" class="tr-meta-line os-mono">
-                      출발 <time>{{ trip.startTime }}</time> · 종료 <time>{{ trip.endTime }}</time>
-                    </p>
-                    <p v-if="trip.notes" class="tr-meta-line">
-                      기타 요청 · {{ trip.notes }}<template v-if="!proposal"> (시연 일정에 자동 반영되지 않습니다)</template>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 3D Tactile Retro Control Buttons -->
-              <div class="tr-retro-actions">
-                <button
-                  v-if="!isSaved"
-                  type="button"
-                  class="tr-3d-btn tr-3d-btn--lime"
-                  :disabled="approving"
-                  @click="emit('save')"
-                >
-                  <OsIcon name="check" :size="14" />
-                  <span>{{ approving ? '저장 중' : '내 여행에 담기' }}</span>
-                </button>
-                <RouterLink
-                  v-else
-                  class="tr-3d-btn tr-3d-btn--lime"
-                  :to="{ path: '/trips', query: approvedPlanId ? { planId: approvedPlanId } : savedId ? { trip: savedId } : { recent: '1' } }"
-                >
-                  내 여행에서 보기 →
-                </RouterLink>
-                <button type="button" class="tr-3d-btn" :disabled="approving" @click="emit('edit')">여행 조건 수정</button>
-                <button type="button" class="tr-3d-btn" :disabled="approving" @click="emit('regenerate')">
-                  <OsIcon name="refresh" :size="13" />
-                  <span>전체 일정 재생성</span>
-                </button>
-              </div>
-            </article>
-
-            <!-- RIGHT: Overlapping Checkered Game Inventory Window (Landmarks & Trip Items) -->
-            <aside class="tr-retro-win tr-inv-win" aria-label="획득 랜드마크 및 여행 인벤토리">
-              <header class="tr-win-bar tr-win-bar--aqua">
-                <span class="os-mono">🎒 INVENTORY</span>
-                <span class="tr-win-ctrls" aria-hidden="true"><i>─</i><i>×</i></span>
-              </header>
-
-              <div class="tr-inv-body">
-                <div class="tr-inv-checkered">
-                  <div class="tr-inv-grid">
-                    <button
-                      v-for="(item, idx) in inventoryItems"
-                      :key="item.key"
-                      type="button"
-                      class="tr-inv-slot"
-                      :class="{ 'is-selected': selectedInvIndex === idx, 'is-landmark': item.kind === 'LANDMARK' }"
-                      @click="selectInventoryItem(item, idx)"
-                    >
-                      <span class="tr-inv-thumb">
-                        <img v-if="item.image" :src="item.image" :alt="item.name" draggable="false">
-                        <span v-else aria-hidden="true">{{ item.icon }}</span>
-                      </span>
-                      <span class="tr-inv-copy">
-                        <strong>{{ item.name }}</strong>
-                        <small class="os-mono">{{ item.sub }}</small>
-                      </span>
-                      <svg
-                        v-if="selectedInvIndex === idx"
-                        class="tr-inv-cursor"
-                        viewBox="0 0 28 28"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M5 4l18 9-7.5 2.5L13 23 5 4z"
-                          fill="#e9ff6e"
-                          stroke="#1f3b77"
-                          stroke-width="2.4"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-
-                  <RouterLink class="tr-inv-collection-link os-mono" to="/collection">
-                    🏆 수집품 도감 열기 →
-                  </RouterLink>
-                </div>
-
-                <!-- Faux Retro Scrollbar -->
-                <div class="tr-inv-scroll" aria-hidden="true">
-                  <span>▲</span>
-                  <div class="tr-inv-scroll__track"><i /></div>
-                  <span>▼</span>
-                </div>
-              </div>
-            </aside>
-          </div>
-
-          <!-- Retro OS Taskbar -->
-          <footer class="tr-taskbar os-mono">
-            <span class="tr-task-start">⊞ TRIPBIT OS</span>
-            <span class="tr-task-app">★ {{ stageRegionName }}_clear.exe</span>
-            <span class="tr-task-tray">🔊 {{ totalStopsCount }} SPOTS</span>
-          </footer>
+        <div v-if="trip.tags?.length" class="res-header__tags">
+          <span v-for="tag in trip.tags.slice(0, 5)" :key="tag" class="os-badge">#{{ tag }}</span>
         </div>
       </div>
+
+      <div class="res-header__side">
+        <img v-if="cover" class="res-header__cover" :src="cover" :alt="stageRegionName + ' 대표 이미지'">
+        <div class="res-header__actions">
+          <button
+            v-if="!isSaved"
+            type="button"
+            class="os-btn os-btn--primary"
+            :disabled="approving"
+            @click="emit('save')"
+          >
+            <OsIcon name="check" :size="14" />
+            <span>{{ approving ? '저장 중…' : '내 여행에 담기' }}</span>
+          </button>
+          <RouterLink
+            v-else
+            class="os-btn os-btn--lime"
+            :to="{ path: '/trips', query: approvedPlanId ? { planId: approvedPlanId } : savedId ? { trip: savedId } : { recent: '1' } }"
+          >
+            내 여행에서 보기 →
+          </RouterLink>
+          <button type="button" class="os-btn" :disabled="approving" @click="emit('edit')">여행 조건 수정</button>
+          <button type="button" class="os-btn" :disabled="approving" @click="emit('regenerate')">
+            <OsIcon name="refresh" :size="13" />
+            <span>전체 일정 재생성</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Automatic Transport Info Status Banner -->
+    <section v-if="proposalTransportInfo" class="res-transport-info" aria-label="자동 교통편 추천 안내">
+      <span
+        class="os-badge"
+        :class="transportInfoStatusLabels[proposalTransportInfo.status]?.badge || 'os-badge--blue'"
+      >
+        {{ transportInfoStatusLabels[proposalTransportInfo.status]?.label || proposalTransportInfo.status }}
+      </span>
+      <p class="res-transport-info__msg">{{ proposalTransportInfo.message }}</p>
     </section>
 
     <!-- KTX Train Info Banner (Actual Timetable applied to AI Plan) -->
@@ -588,6 +450,41 @@ function reasonFor(stop) {
           rel="noopener noreferrer"
         >
           🎫 KTX 예매하기 ↗
+        </a>
+      </div>
+    </section>
+
+    <!-- Bus Info Banner (When Bus is applied to AI Plan) -->
+    <section v-else-if="proposalBus" class="res-train-banner" aria-label="적용된 버스 정보">
+      <div class="res-train-banner__main">
+        <div class="res-train-banner__badges">
+          <span class="os-badge os-badge--lime">실제 버스 시간표</span>
+          <span v-if="proposalBus.grade" class="os-badge os-badge--blue">{{ proposalBus.grade }}</span>
+        </div>
+        <div class="res-train-banner__route os-mono">
+          <strong>{{ proposalBus.originName || '출발 터미널' }}</strong>
+          <span>{{ formatDateTime(proposalBus.departureAt) }}</span>
+          <span class="res-train-arrow" aria-hidden="true">→</span>
+          <strong>{{ proposalBus.destinationName || '도착 터미널' }}</strong>
+          <span>{{ proposalBus.arrivalAt ? formatDateTime(proposalBus.arrivalAt) : '도착 시각 미제공' }}</span>
+        </div>
+        <p class="os-meta res-train-banner__note">
+          도착 터미널을 기준으로 첫날 동선과 예산을 계산했습니다. 방문 시각은 추천 추정치입니다.
+        </p>
+      </div>
+      <div class="res-train-banner__fare os-mono">
+        <template v-if="proposalBus.adultFare != null">
+          <small class="os-meta">성인 편도 운임</small>
+          <strong>{{ money(proposalBus.adultFare) }}</strong>
+        </template>
+        <small v-else class="os-meta">운임 미제공</small>
+        <a
+          class="os-btn os-btn--lime os-btn--sm"
+          href="https://www.kobus.co.kr/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          🚌 버스 예매하기 ↗
         </a>
       </div>
     </section>
@@ -640,12 +537,28 @@ function reasonFor(stop) {
         </p>
         <p v-if="notice" class="os-alert os-alert--info" role="status">{{ notice }}</p>
 
+        <!-- Per-Day Weather Forecast Banner from AI Plan Suggestion -->
+        <div v-if="proposal && active.weather" class="res-day-weather" :class="{ 'is-rainy': active.weather.rainy }" aria-label="일차별 날씨 예보">
+          <div v-if="active.weather.status === 'FORECASTED'" class="res-day-weather__stats">
+            <span class="res-day-weather__icon" aria-hidden="true">{{ weatherDisplay(active.weather.weatherCondition).icon }}</span>
+            <strong>{{ weatherDisplay(active.weather.weatherCondition).label }}</strong>
+            <span v-if="active.weather.minTemperature != null || active.weather.maxTemperature != null" class="os-badge os-badge--blue os-mono">
+              {{ active.weather.minTemperature ?? '—' }}℃ ~ {{ active.weather.maxTemperature ?? '—' }}℃
+            </span>
+            <span v-if="active.weather.precipitationProbability != null" class="os-badge os-mono" :class="active.weather.rainy ? 'os-badge--coral' : ''">
+              강수확률 {{ active.weather.precipitationProbability }}%
+            </span>
+            <span v-if="active.weather.rainy" class="os-badge os-badge--lime">실내 우선 일정</span>
+          </div>
+          <p v-if="active.weather.message" class="res-day-weather__msg">{{ active.weather.message }}</p>
+        </div>
+
         <div class="res-timeline">
-          <!-- Day 1 KTX Departure Station Start Card (when 대중교통 KTX is used) -->
-          <div v-if="dayIndex === 0 && timelineKtxOrigin" class="os-panel res-ktx-start" aria-label="KTX 출발역 정보">
+          <!-- Day 1 KTX / Bus Departure Start Card -->
+          <div v-if="dayIndex === 0 && timelineKtxOrigin" class="os-panel res-ktx-start" aria-label="출발 교통편 정보">
             <div class="res-ktx-start__lead">
-              <span class="res-ktx-start__icon" aria-hidden="true">🚄</span>
-              <span class="os-badge os-badge--lime">출발역</span>
+              <span class="res-ktx-start__icon" aria-hidden="true">{{ timelineKtxOrigin.icon || '🚄' }}</span>
+              <span class="os-badge os-badge--lime">{{ timelineKtxOrigin.mode === 'BUS' ? '출발 터미널' : '출발역' }}</span>
             </div>
             <div class="res-ktx-start__copy">
               <div class="res-ktx-start__head">
@@ -712,9 +625,18 @@ function reasonFor(stop) {
                     {{ formatClock(stop.startTime) }}–{{ formatClock(stop.endTime) }}
                   </span>
                   <small v-else-if="active.date" class="os-meta os-mono">{{ active.date }}</small>
+                  <span v-if="stop.estimatedCost > 0" class="os-badge os-mono">
+                    활동비 {{ money(stop.estimatedCost) }}
+                  </span>
+                  <span v-if="stop.price?.perPerson != null" class="os-badge os-mono">
+                    1인 {{ money(stop.price.perPerson) }}
+                    <template v-if="priceLevelLabel(stop.price.level)"> · {{ priceLevelLabel(stop.price.level) }}</template>
+                    <template v-if="stop.price.source === 'ESTIMATED'"> (추정)</template>
+                  </span>
                   <span v-if="isStopChanged(dayIndex, stop.id)" class="os-badge os-badge--lime res-new-badge">수정 반영</span>
                 </div>
                 <h3>{{ stop.name }}</h3>
+                <p v-if="stop.reason" class="res-stop-reason-tag">✦ {{ stop.reason }}</p>
                 <p v-if="serverStopById.get(stop.id)?.description" class="res-stop-desc">
                   {{ serverStopById.get(stop.id).description }}
                 </p>
@@ -774,21 +696,71 @@ function reasonFor(stop) {
         </fieldset>
 
         <fieldset v-if="proposal && budgetEstimate" class="os-group res-budget-estimate">
-          <legend>예상 여행 비용 (KTX 운임 포함)</legend>
+          <legend>예상 여행 비용 (여행 전체 추정치)</legend>
           <dl class="res-budget-dl">
             <div v-if="budgetEstimate.intercityFare != null">
-              <dt>KTX 편도 운임 ({{ proposal.proposedPlan.travelerCount || trip.people }}명 전체)</dt>
+              <dt>{{ intercityFareLabel }} ({{ proposal.proposedPlan.travelerCount || trip.people }}명 전체)</dt>
               <dd class="os-mono">{{ money(budgetEstimate.intercityFare) }}</dd>
             </div>
+            <div v-if="budgetEstimate.transport != null">
+              <dt>교통비</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.transport) }}</dd>
+            </div>
+            <div v-if="budgetEstimate.meals != null">
+              <dt>식비</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.meals) }}</dd>
+            </div>
+            <div v-if="budgetEstimate.lodging != null">
+              <dt>숙박비</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.lodging) }}</dd>
+            </div>
+            <div v-if="budgetEstimate.activities != null">
+              <dt>활동·입장비</dt>
+              <dd class="os-mono">{{ money(budgetEstimate.activities) }}</dd>
+            </div>
             <div v-if="budgetEstimate.total != null" class="res-budget-total">
-              <dt>전체 추정 비용 (운임 포함)</dt>
+              <dt>전체 추정 비용</dt>
               <dd class="os-mono">{{ money(budgetEstimate.total) }}</dd>
             </div>
           </dl>
-          <p class="os-meta">열차는 실제 시간표·운임이며, 명소·식당·카페 방문 시각과 현지 비용은 추천 추정치입니다.</p>
-          <p v-if="trip.budget != null && budgetEstimate.total != null && budgetEstimate.total > trip.budget" class="os-alert">
+          <ul v-if="Array.isArray(budgetEstimate.assumptions) && budgetEstimate.assumptions.length" class="res-budget-assumptions">
+            <li v-for="(line, idx) in budgetEstimate.assumptions" :key="idx" class="os-meta">{{ line }}</li>
+          </ul>
+          <p v-else class="os-meta">열차·버스는 실제 시간표·운임이며, 명소·식당·카페 방문 시각과 현지 비용은 추천 추정치입니다.</p>
+          <p v-if="proposalBudgetNotice" class="os-alert" role="status">
+            {{ proposalBudgetNotice }}
+          </p>
+          <p v-else-if="trip.budget != null && budgetEstimate.total != null && budgetEstimate.total > trip.budget" class="os-alert" role="status">
             전체 추정 비용이 설정한 예산({{ money(trip.budget) }})을 초과합니다.
           </p>
+        </fieldset>
+
+        <!-- Recommended Lodging Candidates (not persisted to travel plan on approve) -->
+        <fieldset v-if="proposal && proposalLodgingGroups.length" class="os-group res-lodgings">
+          <legend>추천 숙소 후보</legend>
+          <p class="os-meta">숙소는 참고 후보이며 일정 승인 시 자동 저장되지 않습니다. 전체 인원 기준 요금입니다.</p>
+          <div v-for="group in proposalLodgingGroups" :key="group.key" class="res-lodging-group">
+            <div class="res-lodging-group__head os-mono">
+              <strong>체크인 {{ group.checkIn }}</strong>
+              <span class="os-badge os-badge--blue">{{ group.nights }}박</span>
+            </div>
+            <ul class="res-lodging-list">
+              <li v-for="(lodging, idx) in group.items" :key="lodging.attractionId || lodging.name || idx" class="os-well res-lodging-item">
+                <div class="res-lodging-item__head">
+                  <strong>{{ lodging.name }}</strong>
+                  <span v-if="lodging.overBudget" class="os-badge os-badge--coral">예산 초과</span>
+                </div>
+                <div class="res-lodging-item__meta os-mono">
+                  <span v-if="lodging.pricePerNight != null">1박 {{ money(lodging.pricePerNight) }}</span>
+                  <strong v-if="lodging.totalPrice != null">총 {{ money(lodging.totalPrice) }}</strong>
+                  <span class="os-badge">
+                    {{ lodging.priceSource === 'TOUR_API' ? '비수기 주중 최저가' : '추정치' }}
+                  </span>
+                </div>
+                <p v-if="lodging.reason" class="os-meta">✦ {{ lodging.reason }}</p>
+              </li>
+            </ul>
+          </div>
         </fieldset>
 
         <fieldset v-if="proposal && trip.budget != null" class="os-group">
@@ -843,630 +815,187 @@ function reasonFor(stop) {
   background: var(--os-paper);
 }
 
-/* ─── 90s RETRO GAME CLEAR SHOWCASE (TRIPBIT Pastel Sky-Cobalt-Lime) ─── */
-.tr-game-stage {
-  flex: none;
-  padding: 14px 16px 16px;
-  border-bottom: 1.5px solid var(--os-line);
-  background: linear-gradient(180deg, #eff7ff 0%, #f8fcff 100%);
-}
-
-.tr-crt-monitor {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 9px;
-  border-radius: 24px;
-  background: linear-gradient(160deg, #273861 0%, #162344 100%);
-  box-shadow:
-    0 18px 36px -18px rgba(23, 46, 108, 0.45),
-    inset 0 2px 2px rgba(255, 255, 255, 0.2);
-  animation: tr-stage-enter 480ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes tr-stage-enter {
-  0% { opacity: 0; transform: translateY(14px) scale(0.97); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.tr-crt-screen {
-  position: relative;
-  border-radius: 17px;
-  overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.52);
-  background: linear-gradient(155deg, #c6ecff 0%, #b5dfff 48%, #d7f8ec 100%);
-  display: flex;
-  flex-direction: column;
-}
-
-.tr-crt-scanlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 6;
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.06) 0px,
-      rgba(255, 255, 255, 0.06) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    radial-gradient(ellipse at center, transparent 66%, rgba(23, 46, 108, 0.14) 100%);
-}
-
-.tr-clear-ribbon {
-  position: relative;
-  z-index: 3;
+.res-transport-info {
   display: flex;
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 14px;
-  background: linear-gradient(90deg, #2457d6 0%, #3a8ff6 52%, #2457d6 100%);
-  color: #ffffff;
-  border-bottom: 2px solid #1a356e;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--os-line);
+  background: #f4f9ff;
+}
+
+.res-transport-info__msg {
+  margin: 0;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+}
+
+.res-day-weather {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--os-sky-300);
+  border-radius: var(--os-radius);
+  background: linear-gradient(180deg, #f3faff 0%, #ebf5ff 100%);
+}
+
+.res-day-weather.is-rainy {
+  border-color: #93c5fd;
+  background: linear-gradient(180deg, #eef6ff 0%, #e0eeff 100%);
+}
+
+.res-day-weather__stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--os-text-xs);
+}
+
+.res-day-weather__icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.res-day-weather__msg {
+  margin: 0;
   font-size: 12px;
-  letter-spacing: 0.08em;
-  animation: tr-ribbon-pop 520ms ease-out;
+  color: var(--os-ink-2);
+  line-height: 1.5;
 }
 
-@keyframes tr-ribbon-pop {
-  0% { opacity: 0; letter-spacing: 0.24em; }
-  100% { opacity: 1; letter-spacing: 0.08em; }
+.res-stop-reason-tag {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--os-blue-700);
 }
 
-.tr-clear-star {
-  color: #e9ff6e;
-  font-size: 14px;
-}
-
-.tr-clear-sub {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 10.5px;
-}
-
-.tr-saved-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e9ff6e;
-  color: #16284f;
-  font-size: 10.5px;
-  font-weight: 900;
-}
-
-.tr-desktop-grid {
-  position: relative;
-  z-index: 2;
+.res-budget-assumptions {
+  margin: 4px 0 0;
+  padding-left: 16px;
   display: grid;
-  grid-template-columns: 186px minmax(0, 1fr) 232px;
-  align-items: start;
-  gap: 10px;
-  padding: 14px 14px 12px;
-}
-
-/* Left Column: Shortcut Icons + Mini Info Popup */
-.tr-left-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.tr-desk-icons {
-  display: flex;
-  gap: 8px;
-}
-
-.tr-desk-icon {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: 3px;
-  font-size: 10px;
-  font-weight: 800;
-  color: #1c3d7a;
 }
 
-.tr-desk-icon__box {
+.res-lodgings {
   display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  border: 2px solid #1f3b77;
-  background: rgba(255, 255, 255, 0.85);
-  font-size: 17px;
-  box-shadow: 2px 2px 0 rgba(31, 59, 119, 0.22);
+  gap: 10px;
 }
 
-/* Shared Retro Window Chrome */
-.tr-retro-win {
-  border: 2.5px solid #1f3b77;
-  border-radius: 13px;
-  background: #f8ffd9;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.9),
-    inset 0 -3px 0 #e4f2a7,
-    4px 5px 0 rgba(31, 59, 119, 0.22);
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
+.res-lodging-group {
+  display: grid;
   gap: 6px;
 }
 
-.tr-info-popup {
-  animation: tr-popup-slide 520ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+.res-lodging-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--os-blue-700);
 }
 
-.tr-main-win {
-  min-width: 0;
-  margin-right: -18px;
-  z-index: 2;
-  animation: tr-popup-slide 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+.res-lodging-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
 }
 
-.tr-inv-win {
-  margin-top: 14px;
-  z-index: 4;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -3px 0 #e4f2a7,
-    -4px 8px 18px rgba(24, 52, 115, 0.24),
-    3px 5px 0 rgba(31, 59, 119, 0.25);
-  animation: tr-popup-slide 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+.res-lodging-item {
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
 }
 
-@keyframes tr-popup-slide {
-  0% { opacity: 0; transform: translateY(12px) scale(0.96); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.tr-win-bar {
+.res-lodging-item__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px;
-  border-radius: 7px;
-  border: 1.5px solid rgba(25, 52, 110, 0.25);
-  font-size: 11px;
-  font-weight: 900;
-  color: #ffffff;
+  font-size: 12.5px;
 }
 
-.tr-win-bar--cobalt { background: linear-gradient(90deg, #275ee0 0%, #4b9bff 100%); }
-.tr-win-bar--sky { background: linear-gradient(90deg, #2e84f2 0%, #58c9f8 100%); }
-.tr-win-bar--aqua { background: linear-gradient(90deg, #1f74e8 0%, #37c7e8 100%); }
-
-.tr-win-title {
-  display: inline-flex;
+.res-lodging-item__meta {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
 }
 
-.tr-win-dot {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
-  background: #e9ff6e;
-  color: #18326b;
-  font-size: 11px;
+/* ─── CLEAN TRIPBIT WEB HEADER ─── */
+.res-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--os-line);
+  background: linear-gradient(180deg, #ffffff 0%, #f3f9ff 100%);
 }
 
-.tr-win-ctrls {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.tr-win-ctrls i {
-  font-style: normal;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  border: 1.5px solid #1f3b77;
-  background: #fffef4;
-  color: #1f3b77;
-  font-size: 9px;
-  font-weight: 900;
-}
-
-/* Mini Info Popup Content */
-.tr-info-dl {
-  margin: 0;
-  padding: 7px 8px;
-  border-radius: 7px;
-  border: 1.5px solid #1f3b77;
-  background: #ffffff;
+.res-header__main {
   display: grid;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.res-header__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.tr-info-dl > div {
-  display: grid;
-  gap: 1px;
-}
-
-.tr-info-dl dt {
-  font-size: 10px;
-  font-weight: 800;
-  color: #2f69e4;
-}
-
-.tr-info-dl dd {
+.res-header__title {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 850;
-  color: #16284f;
+  font-size: clamp(19px, 2.2vw, 24px);
+  font-weight: 800;
+  color: var(--os-ink);
+  line-height: 1.28;
+}
+
+.res-header__reason {
+  margin: 0;
+  font-size: var(--os-text-sm);
+  color: var(--os-ink-2);
+  line-height: 1.55;
   word-break: keep-all;
 }
 
-/* Center 3D Room Viewport */
-.tr-room-viewport {
-  position: relative;
-  border: 2px solid #1f3b77;
-  border-radius: 8px;
-  overflow: hidden;
-  min-height: 224px;
+.res-header__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
-.tr-room-grid {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.tr-room-content {
-  position: relative;
-  z-index: 1;
-  padding: 12px 24px 12px 14px;
+.res-header__side {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.tr-hero-models {
-  display: flex;
   align-items: flex-end;
-  justify-content: center;
-  gap: 22px;
-  min-height: 118px;
-}
-
-.tr-model-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.tr-model-wrap.is-landmark img {
-  width: 106px;
-  height: 106px;
-  object-fit: contain;
-  filter: drop-shadow(0 10px 12px rgba(24, 52, 115, 0.25));
-  animation: tr-float 3s ease-in-out infinite;
-}
-
-.tr-model-wrap.is-buddy img {
-  width: 96px;
-  height: 96px;
-  object-fit: contain;
-  filter: drop-shadow(0 10px 12px rgba(24, 52, 115, 0.24));
-  animation: tr-float 2.6s ease-in-out infinite 0.35s;
-}
-
-@keyframes tr-float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-7px); }
-}
-
-.tr-model-tag {
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1.5px solid #1f3b77;
-  background: #ffffff;
-  color: #16284f;
-  font-size: 10px;
-  font-weight: 850;
-}
-
-.tr-model-tag.is-lime {
-  background: #e9ff6e;
-}
-
-.tr-title-plate {
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 2px solid #1f3b77;
-  background: rgba(255, 255, 255, 0.94);
-  display: grid;
-  gap: 4px;
-}
-
-.tr-title-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.tr-title-plate h1 {
-  margin: 0;
-  font-size: clamp(17px, 2vw, 20px);
-  font-weight: 900;
-  color: #152852;
-}
-
-.tr-tags-inline {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tr-pixel-chip {
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1.5px solid #2f69e4;
-  background: #e8f4ff;
-  color: #1d4bb8;
-  font-size: 10.5px;
-  font-weight: 800;
-}
-
-.tr-reason {
-  margin: 0;
-  font-size: 12px;
-  color: #294170;
-  line-height: 1.45;
-}
-
-.tr-meta-line {
-  margin: 0;
-  font-size: 11px;
-  color: #4b628d;
-}
-
-/* 3D Tactile Retro Action Buttons */
-.tr-retro-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  padding-right: 16px;
-}
-
-.tr-3d-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 2px solid #1f3b77;
-  background: linear-gradient(180deg, #ffffff 0%, #dceeff 100%);
-  color: #16284f;
-  font-size: 12px;
-  font-weight: 850;
-  text-decoration: none;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.92), 0 3px 0 #1f3b77;
-  transition: transform 110ms ease, filter 110ms ease;
-}
-
-.tr-3d-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.03);
-  text-decoration: none;
-}
-
-.tr-3d-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.tr-3d-btn--lime {
-  background: linear-gradient(180deg, #f3ff9c 0%, #d4f742 100%);
-  color: #16284f;
-}
-
-/* Right Checkered Game Inventory Window */
-.tr-inv-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 14px;
-  border: 2px solid #1f3b77;
-  border-radius: 7px;
-  overflow: hidden;
-  background: #ffffff;
-}
-
-.tr-inv-checkered {
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  background-color: #ffffff;
-  background-image:
-    linear-gradient(45deg, #e1f2ff 25%, transparent 25%),
-    linear-gradient(-45deg, #e1f2ff 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #e1f2ff 75%),
-    linear-gradient(-45deg, transparent 75%, #e1f2ff 75%);
-  background-size: 20px 20px;
-  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
-}
-
-.tr-inv-grid {
-  display: grid;
-  gap: 5px;
-}
-
-.tr-inv-slot {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 5px 7px;
-  border-radius: 8px;
-  border: 1.5px solid rgba(31, 59, 119, 0.26);
-  background: rgba(255, 255, 255, 0.92);
-  color: #16284f;
-  text-align: left;
-  transition: transform 120ms ease, border-color 120ms ease;
-}
-
-.tr-inv-slot:hover {
-  transform: translateY(-1px);
-  border-color: #2f69e4;
-}
-
-.tr-inv-slot.is-selected {
-  border-color: #1f3b77;
-  background: #ffffff;
-  box-shadow: 2px 2px 0 #2f69e4;
-}
-
-.tr-inv-slot.is-landmark {
-  background: linear-gradient(135deg, #ffffff 0%, #f4ffc9 100%);
-}
-
-.tr-inv-thumb {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  background: #eaf5ff;
-  border: 1px solid #b8d8ff;
-  font-size: 16px;
+  gap: 10px;
   flex: none;
-  overflow: hidden;
 }
 
-.tr-inv-thumb img {
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
+.res-header__cover {
+  width: 168px;
+  height: 92px;
+  object-fit: cover;
+  border-radius: var(--os-radius);
+  border: 1px solid var(--os-line);
+  background: var(--os-sky-50);
 }
 
-.tr-inv-copy {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-}
-
-.tr-inv-copy strong {
-  font-size: 11px;
-  font-weight: 850;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tr-inv-copy small {
-  font-size: 9.5px;
-  color: #3d62a8;
-}
-
-.tr-inv-cursor {
-  position: absolute;
-  right: -4px;
-  bottom: -7px;
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 2px rgba(24, 52, 115, 0.28));
-}
-
-.tr-inv-collection-link {
-  display: block;
-  text-align: center;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1.5px solid #1f3b77;
-  background: #e9ff6e;
-  color: #16284f;
-  font-size: 10.5px;
-  font-weight: 900;
-  text-decoration: none;
-}
-
-.tr-inv-collection-link:hover {
-  filter: brightness(1.04);
-  text-decoration: none;
-}
-
-.tr-inv-scroll {
-  display: flex;
-  flex-direction: column;
-  background: #f4ffd1;
-  border-left: 1.5px solid #1f3b77;
-  font-size: 7px;
-  color: #1f3b77;
-  text-align: center;
-}
-
-.tr-inv-scroll > span {
-  height: 14px;
-  display: grid;
-  place-items: center;
-}
-
-.tr-inv-scroll__track {
-  flex: 1;
-  padding: 3px 2px;
-  border-top: 1px solid rgba(31, 59, 119, 0.3);
-  border-bottom: 1px solid rgba(31, 59, 119, 0.3);
-}
-
-.tr-inv-scroll__track i {
-  display: block;
-  width: 100%;
-  height: 44%;
-  border-radius: 3px;
-  border: 1px solid #1f3b77;
-  background: #b7deff;
-}
-
-/* Taskbar */
-.tr-taskbar {
-  position: relative;
-  z-index: 3;
+.res-header__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  background: linear-gradient(180deg, #ffffff 0%, #e4f1ff 100%);
-  border-top: 2px solid #1f3b77;
-  font-size: 11px;
-  font-weight: 850;
-  color: #16284f;
-}
-
-.tr-task-start {
-  padding: 3px 9px;
-  border-radius: 6px;
-  border: 1.5px solid #1f3b77;
-  background: #e9ff6e;
-}
-
-.tr-task-app {
-  padding: 3px 10px;
-  border-radius: 6px;
-  border: 1.5px solid rgba(31, 59, 119, 0.4);
-  background: #ffffff;
-}
-
-.tr-task-tray {
-  margin-left: auto;
-  color: #2f69e4;
+  flex-wrap: wrap;
+  gap: 7px;
 }
 
 /* ─── KTX BANNER & WORKSPACE BELOW ─── */
@@ -1836,21 +1365,12 @@ function reasonFor(stop) {
 }
 
 @media (max-width: 980px) {
-  .tr-desktop-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+  .res-header__side {
+    width: 100%;
+    align-items: flex-start;
   }
-  .tr-main-win {
-    margin-right: 0;
-  }
-  .tr-inv-win {
-    margin-top: 0;
-  }
-  .tr-room-content {
-    padding-right: 14px;
-  }
-  .tr-retro-actions {
-    padding-right: 0;
+  .res-header__cover {
+    display: none;
   }
   .res-split {
     grid-template-columns: 1fr;
@@ -1866,19 +1386,8 @@ function reasonFor(stop) {
 }
 
 @media (max-width: 600px) {
-  .tr-game-stage {
-    padding: 10px 10px 12px;
-  }
-  .tr-hero-models {
-    gap: 12px;
-  }
-  .tr-model-wrap.is-landmark img {
-    width: 84px;
-    height: 84px;
-  }
-  .tr-model-wrap.is-buddy img {
-    width: 78px;
-    height: 78px;
+  .res-header {
+    padding: 12px 14px;
   }
   .tp-stop {
     flex-wrap: wrap;

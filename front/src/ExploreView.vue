@@ -8,7 +8,7 @@ import TravelMap from './TravelMap.vue'
 import AttractionDiscovery from './AttractionDiscovery.vue'
 import AttractionDetailModal from './AttractionDetailModal.vue'
 import { useAuth } from './stores/auth'
-import { parseAttractionDescription } from './utils/formatAttractionText'
+import { formatTimeLineBreaks, parseAttractionDescription } from './utils/formatAttractionText'
 
 const route = useRoute()
 const router = useRouter()
@@ -140,8 +140,10 @@ const inspectorSchedule = computed(() => {
     : festivalMatch.value?.startDate && festivalMatch.value?.endDate
       ? `${festivalMatch.value.startDate} ~ ${festivalMatch.value.endDate}`
       : parsed.dateRange || (isFestival ? '홈페이지·현장 안내 참고' : '')
-  const timeRange = detail.value?.operatingHours || detail.value?.useTime || parsed.timeRange
-    || (isFestival ? '프로그램별 상이' : '')
+  const timeRange = formatTimeLineBreaks(
+    detail.value?.operatingHours || detail.value?.useTime || parsed.timeRange
+    || (isFestival ? '프로그램별 상이' : ''),
+  )
   return { dateRange, timeRange }
 })
 
@@ -629,8 +631,6 @@ function reset() {
           </option>
         </select>
       </label>
-      <span class="os-toolbar__spacer" />
-      <RouterLink class="os-btn os-btn--sm" to="/tourism-updates">공지·관광 소식</RouterLink>
     </div>
 
     <div ref="discoveryWrap" class="explore__discovery">
@@ -784,17 +784,19 @@ function reset() {
                 @keydown.space.prevent="selectPlace(place)"
               >
                 <td class="explore__cell-name">
-                  <img
-                    v-if="place.thumbnailUrl"
-                    class="explore__mini-thumb"
-                    :src="place.thumbnailUrl"
-                    alt=""
-                    loading="lazy"
-                  >
-                  <span v-else class="explore__mini-thumb explore__mini-thumb--empty" aria-hidden="true">
-                    <OsIcon name="pin" :size="14" />
-                  </span>
-                  <span class="explore__place-name">{{ place.name }}</span>
+                  <div class="explore__cell-name-inner">
+                    <img
+                      v-if="place.thumbnailUrl"
+                      class="explore__mini-thumb"
+                      :src="place.thumbnailUrl"
+                      alt=""
+                      loading="lazy"
+                    >
+                    <span v-else class="explore__mini-thumb explore__mini-thumb--empty" aria-hidden="true">
+                      <OsIcon name="pin" :size="14" />
+                    </span>
+                    <span class="explore__place-name">{{ place.name }}</span>
+                  </div>
                 </td>
                 <td class="explore__col-type">
                   <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
@@ -1454,7 +1456,15 @@ button.explore__crumb:hover {
 
 /* Details Table */
 .explore__table {
+  width: 100%;
+  border-collapse: collapse;
   table-layout: fixed;
+}
+
+.explore__table th,
+.explore__table td {
+  vertical-align: middle;
+  border-bottom: 1px solid var(--os-line-soft);
 }
 
 .explore__col-type {
@@ -1484,6 +1494,10 @@ button.explore__crumb:hover {
 }
 
 .explore__cell-name {
+  min-width: 0;
+}
+
+.explore__cell-name-inner {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1849,7 +1863,11 @@ button.explore__crumb:hover {
 }
 
 .explore__prop-group {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
   padding: 10px 12px;
+  box-sizing: border-box;
 }
 
 .explore__dl {
@@ -1875,18 +1893,24 @@ button.explore__crumb:hover {
   margin: 0;
   color: var(--os-ink);
   word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .explore__desc {
-  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .explore__desc p {
   font-size: var(--os-text-xs);
   line-height: 1.65;
   color: var(--os-ink-2);
+  white-space: pre-line;
 }
 
 .explore__prop-actions {
@@ -2073,18 +2097,13 @@ button.explore__crumb:hover {
   margin-left: auto;
 }
 
-.explore__desc {
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-}
-
 .explore__desc-lead {
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.65;
   color: var(--os-ink);
   word-break: keep-all;
+  white-space: pre-line;
 }
 
 .explore__desc-facts {
@@ -2097,10 +2116,7 @@ button.explore__crumb:hover {
   font-size: 12px;
   line-height: 1.6;
   word-break: keep-all;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  white-space: pre-line;
 }
 
 /* Per-place Bookmark Star Column & Tile Overlay */

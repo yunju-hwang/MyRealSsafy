@@ -13,6 +13,7 @@ const auth = useAuth()
 const form = ref({})
 const checks = ref({})
 const busy = ref(false)
+const sendingVerification = ref(false)
 const error = ref('')
 const message = ref('')
 const sentEmail = ref('')
@@ -26,16 +27,23 @@ const privacyUrl = import.meta.env.VITE_PRIVACY_URL
 const returnPaths = new Set(['/', '/explore', '/planner', '/desktop', '/collection', '/trips', '/island', '/records', '/community', '/hot-places', '/tourism-updates', '/account', '/notifications', '/admin', '/terms'])
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-const SIGNUP_LOGIN_ID_RE = /^[A-Za-z0-9._@-]{4,50}$/
+const SIGNUP_LOGIN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{3,49}$/
+
+function utf8Bytes(value) {
+  return new TextEncoder().encode(String(value || '')).length
+}
 
 function validateLoginId(value, isSignup) {
   const raw = String(value || '')
   if (!raw) return '아이디를 입력해 주세요.'
   if (/\s/.test(raw)) return '아이디에는 공백을 포함할 수 없습니다.'
-  if (raw.includes('@') && !EMAIL_RE.test(raw)) return '이메일 형식의 아이디는 올바른 이메일 주소(예: name@example.com)여야 합니다.'
-  if (isSignup && !SIGNUP_LOGIN_ID_RE.test(raw)) {
-    return '아이디는 4~50자의 영문, 숫자, 특수문자(. _ - @)만 사용할 수 있습니다.'
+  if (isSignup) {
+    if (!SIGNUP_LOGIN_ID_RE.test(raw)) {
+      return '아이디는 4~50자이며 영문 또는 숫자로 시작하고 영문, 숫자, _, -만 사용할 수 있습니다.'
+    }
+    return ''
   }
+  if (raw.includes('@') && !EMAIL_RE.test(raw)) return '이메일 형식의 아이디는 올바른 이메일 주소(예: name@example.com)여야 합니다.'
   return ''
 }
 
@@ -135,20 +143,34 @@ function check(field, path) {
   })
 }
 
-function sendVerification() {
+async function sendVerification() {
+  if (busy.value || sendingVerification.value) return
   const email = form.value.email?.trim()
   const emailError = validateEmail(email)
   if (emailError) {
     error.value = emailError
     return
   }
-  return run(async () => {
+  sendingVerification.value = true
+  error.value = ''
+  message.value = ''
+  try {
     await api('/auth/signup/email-verification', { method: 'POST', body: { email } })
     if (form.value.email?.trim() === email) {
       sentEmail.value = email
       message.value = '이메일로 인증 코드를 보냈습니다. 코드는 10분 동안 유효합니다.'
     }
-  })
+  } catch (cause) {
+    if (cause?.code === 'MAIL_DELIVERY_FAILED' || cause?.status === 503) {
+      error.value = cause.message || '인증 메일 발송에 실패했습니다. 잠시 후 다시 보내기 버튼을 눌러 주세요.'
+    } else if (cause?.status === 429) {
+      error.value = cause.message || '같은 이메일로 60초 이내에는 다시 발송할 수 없습니다. 잠시 후 다시 시도해 주세요.'
+    } else {
+      error.value = cause.message || '인증 코드를 발송하지 못했습니다.'
+    }
+  } finally {
+    sendingVerification.value = false
+  }
 }
 
 function socialLogin(provider, forceAgree = false) {
@@ -201,6 +223,7 @@ function submit() {
       const idErr = validateLoginId(loginId, true)
       if (idErr) throw new Error(idErr)
       if (checks.value.loginId?.ok === false) throw new Error('이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.')
+      if (utf8Bytes(password) > 72) throw new Error('비밀번호는 UTF-8 기준 최대 72바이트까지 입력할 수 있습니다.')
       if (password !== passwordConfirm) throw new Error('비밀번호 확인이 일치하지 않습니다.')
       const emailErr = validateEmail(email)
       if (emailErr) throw new Error(emailErr)
@@ -224,6 +247,9 @@ function submit() {
         if (cause.code === 'DUPLICATE_LOGIN_ID') checks.value.loginId = { ok: false, text: cause.message }
         else if (cause.code === 'DUPLICATE_EMAIL') checks.value.email = { ok: false, text: cause.message }
         else if (cause.code === 'DUPLICATE_NICKNAME') checks.value.nickname = { ok: false, text: cause.message }
+        else if (cause.code === 'INVALID_EMAIL_VERIFICATION_CODE') {
+          throw new Error(cause.message || '이메일 인증 코드가 올바르지 않거나 만료되었습니다. 새 코드를 받아 다시 입력해 주세요.')
+        }
         throw cause
       }
       await router.replace({ path: '/login', query: { ...returnQuery.value, joined: '1' } })
@@ -409,10 +435,10 @@ function submit() {
             <button
               class="os-btn os-btn--sm"
               type="button"
-              :disabled="busy"
+              :disabled="busy || sendingVerification"
               @click="sendVerification"
             >
-              이메일 인증 코드 받기
+              {{ sendingVerification ? '인증 코드 발송 중…' : sentEmail ? '인증 코드 다시 받기' : '이메일 인증 코드 받기' }}
             </button>
           </div>
           <label v-if="route.path === '/signup' && sentEmail" class="os-field">

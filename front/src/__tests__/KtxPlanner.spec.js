@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import PlannerView from '../planner/PlannerView.vue'
+import TripResult from '../planner/TripResult.vue'
 import { useAuth } from '../stores/auth'
 
 const ok = (data, status = 200) => new Response(JSON.stringify({ success: true, data }), {
@@ -181,8 +182,9 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
         },
       })
 
-      // 5) Verify result train banner, timeline departure station, time slots, kinds, and budgetEstimate
+      // 5) Verify result train banner, dynamic fare label, timeline departure station, time slots, kinds, and budgetEstimate
       expect(view.text()).toContain('실제 KTX 시간표')
+      expect(view.text()).toContain('KTX 편도 운임')
       expect(view.get('.res-timeline').text()).toContain('서울역 출발')
       expect(view.text()).toContain('023')
       expect(view.text()).toContain('11:10–12:20')
@@ -239,23 +241,165 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       await flushPromises()
       expect(view.text()).toContain('조건에 맞는 KTX 열차가 없어요')
 
-      // Enable KTX and trigger KTX_NO_MATCHING_TRAIN
+      // Enable KTX and trigger KTX_NO_MATCHING_TRAIN -> stays on failure screen with retry & edit conditions
       await view.get('.wiz-ktx-toggle input[type="checkbox"]').setValue(true)
       await view.findAll('.wiz-step-btn')[6].trigger('click')
       await flushPromises()
       await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
       await flushPromises()
-      expect(view.text()).toContain('KTX 출발일과 기준 시각을 다시 선택해 주세요')
+      expect(view.attributes('data-stage')).toBe('loading')
+      expect(view.text()).toContain('선택한 날짜와 시간에 맞는 열차가 없어요')
+      expect(view.findAll('button').some(b => b.text().includes('다시 시도'))).toBe(true)
+      expect(view.findAll('button').some(b => b.text().includes('조건 수정'))).toBe(true)
 
-      // Trigger KTX_DESTINATION_MISMATCH
+      // Retry with KTX_DESTINATION_MISMATCH using preserved conditions
       errorCodeToReturn = 'KTX_DESTINATION_MISMATCH'
-      await view.findAll('.wiz-step-btn')[6].trigger('click')
+      await view.findAll('button').find(b => b.text().includes('다시 시도')).trigger('click')
       await flushPromises()
-      await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
+      expect(view.attributes('data-stage')).toBe('loading')
+      expect(view.text()).toContain('KTX 도착역과 여행 지역이 달라요')
+
+      // Click 조건 수정 -> returns to conditions keeping previously selected region 부산
+      await view.findAll('button').find(b => b.text().includes('조건 수정')).trigger('click')
       await flushPromises()
-      expect(view.text()).toContain('도착역과 여행 지역을 맞춰 주세요')
+      expect(view.attributes('data-stage')).toBe('conditions')
+      expect(view.text()).toContain('부산')
     } finally {
       view.unmount()
+    }
+  })
+
+  it('renders dynamic intercity fare labels, budgetNotice, and keeps previous result on regenerate failure', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/planner', '/trips', '/collection'].map(path => ({ path, component: { render: () => null } })),
+    })
+    await router.push('/planner')
+
+    const baseTrip = { region: '부산', people: 2, transport: '대중교통', budget: 1000, days: 2, tags: [] }
+    const baseProfile = { name: '균형 여행가', tags: [] }
+
+    // 1) Express bus round-trip + budgetNotice verbatim
+    const roundBusView = mount(TripResult, {
+      props: {
+        trip: baseTrip,
+        profile: baseProfile,
+        modelValue: [],
+        proposal: {
+          suggestionId: 501,
+          status: 'PENDING',
+          proposedPlan: {
+            title: '부산 버스 여행',
+            startDate: '2026-06-10',
+            endDate: '2026-06-11',
+            travelerCount: 2,
+            bus: { type: 'EXPRESS', grade: '고속우등', originName: '서울경부', destinationName: '부산', departureAt: '2026-06-10T08:00:00', arrivalAt: '2026-06-10T12:10:00', adultFare: 30000 },
+            returnBus: { type: 'EXPRESS', grade: '고속우등', originName: '부산', destinationName: '서울경부', departureAt: '2026-06-11T17:00:00', arrivalAt: '2026-06-11T21:10:00', adultFare: 30000 },
+            budgetNotice: '예산 1,000원에 최대한 맞췄지만 59,400원이 부족해요.',
+            budgetEstimate: { intercityFare: 120000, total: 180000 },
+            days: [{ travelDate: '2026-06-10', items: [] }],
+          },
+        },
+      },
+      global: { plugins: [router] },
+    })
+    try {
+      expect(roundBusView.text()).toContain('고속버스 왕복 운임')
+      expect(roundBusView.text()).toContain('120,000원')
+      expect(roundBusView.text()).toContain('예산 1,000원에 최대한 맞췄지만 59,400원이 부족해요.')
+      expect(roundBusView.text()).not.toContain('전체 추정 비용이 설정한 예산')
+    } finally {
+      roundBusView.unmount()
+    }
+
+    // 2) Mixed outbound (KTX) + inbound (bus) -> 왕복 교통비, fallback overflow alert when budgetNotice absent
+    const mixedView = mount(TripResult, {
+      props: {
+        trip: baseTrip,
+        profile: baseProfile,
+        modelValue: [],
+        proposal: {
+          suggestionId: 502,
+          status: 'PENDING',
+          proposedPlan: {
+            title: '부산 복합 교통 여행',
+            startDate: '2026-06-10',
+            endDate: '2026-06-11',
+            travelerCount: 2,
+            train: { grade: 'KTX', trainNumber: '023', origin: 'SEOUL', destination: 'BUSAN', departureAt: '2026-06-10T08:00:00', arrivalAt: '2026-06-10T10:42:00', adultFare: 59800 },
+            returnBus: { type: 'EXPRESS', grade: '고속우등', originName: '부산', destinationName: '서울경부', departureAt: '2026-06-11T17:00:00', arrivalAt: '2026-06-11T21:10:00', adultFare: 30000 },
+            budgetEstimate: { intercityFare: 179600, total: 240000 },
+            days: [{ travelDate: '2026-06-10', items: [] }],
+          },
+        },
+      },
+      global: { plugins: [router] },
+    })
+    try {
+      expect(mixedView.text()).toContain('왕복 교통비')
+      expect(mixedView.text()).toContain('179,600원')
+      expect(mixedView.text()).toContain('전체 추정 비용이 설정한 예산(1,000원)을 초과합니다.')
+    } finally {
+      mixedView.unmount()
+    }
+
+    // 3) Regenerate failure keeps previous result visible alongside error & retry button
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    auth.member = { memberId: 7, nickname: '재생성유저', role: 'USER' }
+    let attempt = 0
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (url.endsWith('/regions')) {
+        return ok([{ regionId: 26, regionCode: '26', regionName: '부산광역시', parentRegionId: null }])
+      }
+      if (url.endsWith('/ai/conversations')) return ok({ conversationId: 903 })
+      if (url.endsWith('/ai/plan-suggestions')) {
+        attempt++
+        if (attempt === 1) {
+          return ok({
+            suggestionId: 601,
+            status: 'PENDING',
+            proposedPlan: {
+              title: '이전 부산 여행 일정',
+              startDate: '2026-06-10',
+              endDate: '2026-06-10',
+              travelerCount: 2,
+              budgetEstimate: { total: 100000 },
+              days: [{ travelDate: '2026-06-10', items: [] }],
+            },
+          })
+        }
+        return fail('SERVER_ERROR', '일시적인 오류가 발생했어요.', 500)
+      }
+      throw new Error('Unexpected request: ' + url)
+    }))
+    const plannerRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/planner', '/trips', '/login', '/collection', '/travel-test'].map(path => ({ path, component: { render: () => null } })),
+    })
+    await plannerRouter.push('/planner?start=conditions')
+    const planner = mount(PlannerView, { global: { plugins: [pinia, plannerRouter] } })
+    try {
+      await flushPromises()
+      await planner.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
+      await planner.findAll('.wiz-step-btn')[1].trigger('click')
+      const dayBtn = planner.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
+      await dayBtn.trigger('click')
+      await dayBtn.trigger('click')
+      await planner.findAll('.wiz-step-btn')[6].trigger('click')
+      await flushPromises()
+      await planner.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
+      await flushPromises()
+      expect(planner.text()).toContain('이전 부산 여행 일정')
+
+      await planner.findAll('button').find(b => b.text().includes('전체 일정 재생성')).trigger('click')
+      await flushPromises()
+      expect(planner.attributes('data-stage')).toBe('result')
+      expect(planner.text()).toContain('이전 부산 여행 일정')
+      expect(planner.text()).toContain('일시적인 오류가 발생했어요.')
+      expect(planner.findAll('button').some(b => b.text().includes('다시 시도'))).toBe(true)
+    } finally {
+      planner.unmount()
     }
   })
 })
