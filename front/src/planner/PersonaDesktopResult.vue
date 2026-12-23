@@ -1,9 +1,7 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { PERSONA_DESCRIPTIONS, PERSONA_SCORE_LABELS, getPersonaTheme } from './personaThemes'
+import { computed } from 'vue'
+import { PERSONA_DESCRIPTIONS, getPersonaTheme } from './personaThemes'
 import PersonaMascotArt from './PersonaMascotArt.vue'
-import { places } from '../demoPlaces'
-import { photoUrl } from '../placePhotos'
 
 const props = defineProps({
   profile: { type: Object, required: true },
@@ -14,34 +12,9 @@ const props = defineProps({
 
 const emit = defineEmits(['plan', 'edit-quiz', 'retake', 'save', 'share'])
 
-const viewTab = ref(0) // 0: 성향 결과 카드, 1: 성향 분석, 2: 추천 여행지
-const staticFlash = ref(false)
-let staticTimer = null
-
 const CLOSEUP_PNG_MAP = {
   romance: 'personas/romance-closeup.png',
   drifter: 'personas/drifter-closeup.png',
-}
-
-const regionFallbackArt = {
-  강원: 'landmarks/seoraksan-3d.png',
-  경기: 'landmarks/hwaseong-3d.png',
-  서울: 'landmarks/namsan-3d.png',
-  전북: 'landmarks/hanok-3d.png',
-  부산: 'landmarks/gwangan-3d.png',
-  제주: 'landmarks/hallasan-3d.png',
-}
-
-function destinationImage(region) {
-  if (region === '부산') return import.meta.env.BASE_URL + 'places/busan-neon-sunset.png'
-  const place = places.find(item => item.region === region)
-  if (place) return photoUrl(place.id)
-  return regionFallbackArt[region] ? import.meta.env.BASE_URL + regionFallbackArt[region] : null
-}
-
-function isArtworkImage(region) {
-  if (region === '부산') return false
-  return !places.some(item => item.region === region) && Boolean(regionFallbackArt[region])
 }
 
 const theme = computed(() => getPersonaTheme(props.profile?.name))
@@ -56,20 +29,8 @@ const displayTags = computed(() => {
   const fromProfile = Array.isArray(props.profile?.tags) ? props.profile.tags.filter(Boolean) : []
   return (fromProfile.length ? fromProfile : theme.value.defaultTags).slice(0, 3)
 })
-const topTrait = computed(() => {
-  const values = props.profile?.scores || []
-  const max = Math.max(...values, 0)
-  const idx = values.indexOf(max)
-  return idx >= 0 ? { label: PERSONA_SCORE_LABELS[idx], score: max } : null
-})
 
-const tabs = [
-  { id: 0, label: '결과 카드' },
-  { id: 1, label: '성향 분석' },
-  { id: 2, label: '추천 여행지' },
-]
-
-const tvVars = computed(() => ({
+const cardVars = computed(() => ({
   '--rt-bg': theme.value.bg,
   '--rt-outline': theme.value.outline,
   '--rt-title-fill': theme.value.titleFill,
@@ -82,96 +43,220 @@ const tvVars = computed(() => ({
   '--rt-tag-bg': theme.value.tagBg,
   '--rt-tag-border': theme.value.tagBorder,
   '--rt-tag-text': theme.value.tagText,
-  '--rt-bar-fill': theme.value.barFill,
 }))
-
-function switchTab(idx) {
-  viewTab.value = idx
-  staticFlash.value = true
-  clearTimeout(staticTimer)
-  staticTimer = setTimeout(() => { staticFlash.value = false }, 180)
-}
-
-watch(() => props.profile?.name, () => {
-  viewTab.value = 0
-})
-
-onBeforeUnmount(() => clearTimeout(staticTimer))
 </script>
 
 <template>
-  <section class="rt-stage" :style="tvVars" aria-label="여행 성향 진단 결과">
-    <!-- ═══ PURE STANDALONE 16:9 ANALOG CRT TV RESULT CARD ═══ -->
-    <article class="rt-crt-frame" aria-label="나의 여행 성향 아날로그 TV 결과 카드">
-      <div class="rt-crt-glass" :class="{ 'is-static': staticFlash }">
-        <!-- Subtle Analog CRT Scanlines, Barrel Vignette & RGB Color Bleed -->
-        <div class="rt-crt-scanlines" aria-hidden="true" />
-        <div class="rt-crt-rgb-bleed" aria-hidden="true" />
-        <div class="rt-crt-static" aria-hidden="true" />
-
-        <!-- Retro Pixel Grid & Theme Scenery Backdrop -->
-        <svg class="rt-scenery" viewBox="0 0 800 450" preserveAspectRatio="none" aria-hidden="true">
+  <section class="rt-stage" :style="cardVars" aria-label="여행 성향 진단 결과">
+    <!-- ═══ FRAMELESS 16:9 ATMOSPHERIC PERSONA RESULT CARD ═══ -->
+    <article class="rt-card" aria-label="나의 여행 성향 결과 카드">
+      <div class="rt-card-surface">
+        <!-- Detailed Soft Atmospheric Scenery Backdrop (Zero Harsh Grid / Scanlines) -->
+        <svg class="rt-scenery" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
-            <pattern :id="'rt-grid-' + theme.id" width="22" height="22" patternUnits="userSpaceOnUse">
-              <path d="M 22 0 L 0 0 0 22" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
-            </pattern>
+            <filter :id="'rt-blur-lg-' + theme.id" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="16" />
+            </filter>
+            <filter :id="'rt-blur-md-' + theme.id" x="-15%" y="-15%" width="130%" height="130%">
+              <feGaussianBlur stdDeviation="6" />
+            </filter>
+            <filter :id="'rt-blur-sm-' + theme.id" x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation="2.5" />
+            </filter>
+            <radialGradient :id="'rt-center-bloom-' + theme.id" cx="52%" cy="46%" r="58%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+              <stop offset="48%" stop-color="#ffffff" stop-opacity="0.1" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient :id="'rt-horizon-mist-' + theme.id" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+              <stop offset="55%" stop-color="#ffffff" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.42" />
+            </linearGradient>
+            <radialGradient :id="'rt-sun-glow-' + theme.id" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#fffce0" stop-opacity="0.92" />
+              <stop offset="35%" stop-color="#ffe89c" stop-opacity="0.46" />
+              <stop offset="100%" stop-color="#ffe89c" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient :id="'rt-aurora-' + theme.id" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#a78bfa" stop-opacity="0" />
+              <stop offset="28%" stop-color="#c4b5fd" stop-opacity="0.48" />
+              <stop offset="58%" stop-color="#67e8f9" stop-opacity="0.4" />
+              <stop offset="82%" stop-color="#f9a8d4" stop-opacity="0.35" />
+              <stop offset="100%" stop-color="#c4b5fd" stop-opacity="0" />
+            </linearGradient>
           </defs>
-          <rect width="800" height="450" :fill="'url(#rt-grid-' + theme.id + ')'" />
 
-          <!-- Perspective Grid Floor (Collector / Planner) -->
-          <g v-if="theme.motif === 'gridfloor'" stroke="rgba(255,255,255,0.36)" stroke-width="1.3">
-            <line x1="0" y1="360" x2="800" y2="360" />
-            <line x1="0" y1="390" x2="800" y2="390" />
-            <line x1="0" y1="424" x2="800" y2="424" />
-            <line x1="120" y1="360" x2="20" y2="450" />
-            <line x1="240" y1="360" x2="180" y2="450" />
-            <line x1="360" y1="360" x2="340" y2="450" />
-            <line x1="480" y1="360" x2="500" y2="450" />
-            <line x1="600" y1="360" x2="660" y2="450" />
-            <line x1="720" y1="360" x2="800" y2="450" />
+          <!-- Soft Luminous Core Light -->
+          <rect width="800" height="450" :fill="'url(#rt-center-bloom-' + theme.id + ')'" />
+
+          <!-- MOTIF 1: DREAMY STARRY NIGHT + AURORA + LAYERED MISTY PEAKS (Romance / Luxury) -->
+          <g v-if="theme.motif === 'night'">
+            <!-- Blurred Aurora Ribbons -->
+            <path
+              d="M-30 130 C 140 50, 320 180, 520 92 C 660 32, 740 96, 830 74"
+              fill="none"
+              :stroke="'url(#rt-aurora-' + theme.id + ')'"
+              stroke-width="46"
+              stroke-linecap="round"
+              :filter="'url(#rt-blur-lg-' + theme.id + ')'"
+            />
+            <path
+              d="M40 190 C 210 120, 410 218, 620 142 C 710 108, 760 145, 830 130"
+              fill="none"
+              :stroke="'url(#rt-aurora-' + theme.id + ')'"
+              stroke-width="32"
+              stroke-linecap="round"
+              opacity="0.72"
+              :filter="'url(#rt-blur-lg-' + theme.id + ')'"
+            />
+            <!-- Glowing Crescent Moon with Soft Halo -->
+            <circle cx="358" cy="74" r="56" :fill="'url(#rt-sun-glow-' + theme.id + ')'" opacity="0.58" />
+            <path d="M352 46a26 26 0 1 0 32 32 21 21 0 1 1-32-32Z" fill="#fff8c9" />
+            <!-- Soft Drifting Night Clouds -->
+            <g :filter="'url(#rt-blur-md-' + theme.id + ')'" fill="#ffffff" opacity="0.22">
+              <ellipse cx="148" cy="112" rx="76" ry="18" />
+              <ellipse cx="478" cy="118" rx="68" ry="15" />
+              <ellipse cx="672" cy="154" rx="84" ry="18" />
+            </g>
+            <!-- Shooting Star Trail -->
+            <line x1="210" y1="54" x2="274" y2="82" stroke="#fff8d6" stroke-width="2" stroke-linecap="round" opacity="0.7" />
+            <circle cx="274" cy="82" r="2.6" fill="#ffffff" />
+            <!-- 3-Tier Atmospheric Mountain Silhouettes -->
+            <path d="M-20 450 L 90 342 L 195 386 L 315 322 L 430 374 L 560 330 L 690 382 L 820 338 L 820 450 Z" fill="#46388f" opacity="0.28" />
+            <path d="M-20 450 L 58 368 L 164 410 L 268 352 L 386 408 L 512 362 L 642 404 L 820 364 L 820 450 Z" fill="#322575" opacity="0.38" />
+            <rect x="0" y="346" width="800" height="104" :fill="'url(#rt-horizon-mist-' + theme.id + ')'" opacity="0.5" />
+            <!-- Distant Warm Village Lights -->
+            <g fill="#ffe98a" opacity="0.72">
+              <circle cx="118" cy="414" r="1.8" /><circle cx="132" cy="418" r="1.4" /><circle cx="154" cy="412" r="2" />
+              <circle cx="246" cy="416" r="1.6" /><circle cx="268" cy="420" r="1.8" /><circle cx="288" cy="415" r="1.4" />
+              <circle cx="520" cy="418" r="1.6" /><circle cx="546" cy="414" r="1.9" />
+            </g>
           </g>
 
-          <!-- Pixel Clouds Bottom Band (Drifter) -->
-          <g v-else-if="theme.motif === 'clouds'" fill="rgba(255,255,255,0.82)">
-            <path d="M0 424h48v-16h44v-18h56v18h36v16h74v-14h48v-20h68v20h42v14h80v-22h64v-18h56v18h44v22h64v-18h76v44H0z" />
+          <!-- MOTIF 2: LUSH SUNLIT CLOUD SEA & DISTANT TURQUOISE HORIZON (Drifter) -->
+          <g v-else-if="theme.motif === 'clouds'">
+            <!-- Warm Sunburst Halo -->
+            <circle cx="635" cy="92" r="110" :fill="'url(#rt-sun-glow-' + theme.id + ')'" opacity="0.65" />
+            <!-- Diagonal Soft Sunbeams -->
+            <g :filter="'url(#rt-blur-lg-' + theme.id + ')'" fill="#ffffff" opacity="0.14">
+              <polygon points="590,0 710,0 480,450 360,450" />
+              <polygon points="720,0 800,0 640,450 540,450" />
+            </g>
+            <!-- Distant Soft Island Silhouettes Above Cloud Horizon -->
+            <path d="M40 356 Q 150 310, 260 350 T 490 342 T 760 356 L 800 450 L 0 450 Z" fill="#2991b8" opacity="0.18" />
+            <!-- Layered Fluffy Volumetric Cloud Banks (3 Depth Tiers) -->
+            <g fill="#d8f9ff" opacity="0.58" :filter="'url(#rt-blur-sm-' + theme.id + ')'">
+              <circle cx="72" cy="396" r="54" /><circle cx="150" cy="382" r="64" /><circle cx="246" cy="394" r="56" />
+              <circle cx="348" cy="378" r="66" /><circle cx="456" cy="392" r="58" /><circle cx="566" cy="376" r="68" />
+              <circle cx="678" cy="388" r="62" /><circle cx="764" cy="394" r="54" />
+            </g>
+            <g fill="#ffffff" opacity="0.82">
+              <circle cx="42" cy="424" r="52" /><circle cx="122" cy="412" r="58" /><circle cx="212" cy="424" r="54" />
+              <circle cx="304" cy="408" r="60" /><circle cx="404" cy="422" r="56" /><circle cx="508" cy="406" r="62" />
+              <circle cx="614" cy="418" r="58" /><circle cx="722" cy="410" r="64" /><circle cx="792" cy="424" r="48" />
+            </g>
+            <!-- Soft Upper Sky Clouds -->
+            <g fill="#ffffff" opacity="0.46" :filter="'url(#rt-blur-md-' + theme.id + ')'">
+              <ellipse cx="188" cy="112" rx="74" ry="20" />
+              <ellipse cx="520" cy="88" rx="88" ry="22" />
+            </g>
           </g>
 
-          <!-- Pixel Mountains + Fluffy Clouds (Explorer / Smart) -->
+          <!-- MOTIF 3: LAYERED ALPINE RIDGES, SUNLIT VALLEY & MIST (Explorer / Smart) -->
           <g v-else-if="theme.motif === 'mountains'">
-            <polygon points="410,450 492,376 574,450" fill="rgba(64, 134, 200, 0.36)" />
-            <polygon points="520,450 618,364 716,450" fill="rgba(52, 116, 186, 0.44)" />
-            <polygon points="650,450 742,382 820,450" fill="rgba(64, 134, 200, 0.34)" />
-            <path d="M402 220h28v-12h24v12h22v12h-74z" fill="rgba(255,255,255,0.8)" />
-            <path d="M688 232h24v-12h28v12h20v12h-72z" fill="rgba(255,255,255,0.8)" />
+            <circle cx="640" cy="96" r="102" :fill="'url(#rt-sun-glow-' + theme.id + ')'" opacity="0.62" />
+            <!-- Soft Drifting Clouds -->
+            <g fill="#ffffff" opacity="0.54" :filter="'url(#rt-blur-sm-' + theme.id + ')'">
+              <ellipse cx="164" cy="108" rx="68" ry="18" />
+              <ellipse cx="204" cy="102" rx="44" ry="16" />
+              <ellipse cx="500" cy="126" rx="76" ry="19" />
+              <ellipse cx="696" cy="168" rx="62" ry="15" />
+            </g>
+            <!-- Far Misty Mountain Range -->
+            <path d="M-10 450 L 120 330 L 245 384 L 395 296 L 525 362 L 665 284 L 810 356 L 810 450 Z" fill="#2e7dc4" opacity="0.24" />
+            <!-- Mid Alpine Peaks with Sunlit / Shaded Slopes -->
+            <polygon points="350,450 478,314 606,450" fill="#2c6eb3" opacity="0.34" />
+            <polygon points="478,314 532,450 606,450" fill="#a8e8ff" opacity="0.24" />
+            <polygon points="498,450 622,302 746,450" fill="#235fa0" opacity="0.4" />
+            <polygon points="622,302 678,450 746,450" fill="#d4fbff" opacity="0.22" />
+            <polygon points="620,450 740,336 836,450" fill="#2d74b8" opacity="0.32" />
+            <!-- Valley Horizon Haze -->
+            <rect x="0" y="346" width="800" height="104" :fill="'url(#rt-horizon-mist-' + theme.id + ')'" opacity="0.65" />
           </g>
 
-          <!-- Starry Night Crescent Moon + Pixel Mountains (Romance / Luxury) -->
-          <g v-else-if="theme.motif === 'night'">
-            <path d="M352 46a26 26 0 1 0 32 32 21 21 0 1 1-32-32Z" fill="#fff7bf" />
-            <path d="M412 104h26v-12h30v12h22v12h-78z" fill="rgba(255,255,255,0.45)" />
-            <polygon points="0,450 74,382 148,450" fill="rgba(75, 62, 152, 0.34)" />
-            <polygon points="96,450 188,372 282,450" fill="rgba(75, 62, 152, 0.4)" />
-            <polygon points="220,450 302,390 384,450" fill="rgba(75, 62, 152, 0.28)" />
+          <!-- MOTIF 4: GOLDEN SUNSET COASTLINE, SHIMMERING SEA & DUSK CLOUDS (Gourmet / Shutter) -->
+          <g v-else-if="theme.motif === 'sunset'">
+            <!-- Glowing Setting Sun + Soft Atmospheric Bloom -->
+            <circle cx="242" cy="242" r="126" :fill="'url(#rt-sun-glow-' + theme.id + ')'" opacity="0.72" />
+            <circle cx="242" cy="242" r="52" fill="#fff6c4" opacity="0.82" />
+            <!-- Soft Rose-Gold & Apricot Dusk Clouds -->
+            <g :filter="'url(#rt-blur-md-' + theme.id + ')'" opacity="0.38">
+              <ellipse cx="140" cy="126" rx="92" ry="20" fill="#ffd8b8" />
+              <ellipse cx="456" cy="96" rx="108" ry="22" fill="#ffe6c4" />
+              <ellipse cx="678" cy="148" rx="86" ry="18" fill="#ffb8cc" />
+            </g>
+            <!-- Distant Coastal Horizon & Silhouetted Headland -->
+            <path d="M0 322 Q 110 296, 200 318 T 420 314 T 660 304 L 800 318 L 800 450 L 0 450 Z" fill="#8c3663" opacity="0.22" />
+            <!-- Shimmering Sunset Water Plane & Light Ripples -->
+            <rect x="0" y="328" width="800" height="122" fill="#5e244c" opacity="0.18" />
+            <g fill="#fff2b2" opacity="0.52" :filter="'url(#rt-blur-sm-' + theme.id + ')'">
+              <ellipse cx="242" cy="346" rx="96" ry="5" />
+              <ellipse cx="242" cy="364" rx="74" ry="4" />
+              <ellipse cx="242" cy="382" rx="54" ry="3.5" />
+              <ellipse cx="242" cy="400" rx="38" ry="3" />
+            </g>
           </g>
 
-          <!-- Floating Pixel Sparkles -->
-          <g fill="#fff8b0">
-            <path d="M58 58h5v10h10v5H63v10h-5V73H48v-5h10z" opacity="0.9" />
-            <path d="M740 88h4v8h8v4h-8v8h-4v-8h-8v-4h8z" opacity="0.88" />
-            <rect x="424" y="38" width="6" height="6" opacity="0.82" />
-            <rect x="752" y="214" width="6" height="6" opacity="0.82" />
+          <!-- MOTIF 5: DREAMY COSMIC ORBITAL HORIZON & SOFT PRISM NEBULA (Collector / Planner) -->
+          <g v-else>
+            <!-- Soft Blurred Nebula Orbs -->
+            <circle cx="190" cy="130" r="145" fill="#7ce8ff" opacity="0.24" :filter="'url(#rt-blur-lg-' + theme.id + ')'" />
+            <circle cx="620" cy="320" r="165" fill="#f0a6ff" opacity="0.28" :filter="'url(#rt-blur-lg-' + theme.id + ')'" />
+            <circle cx="430" cy="190" r="120" fill="#ffffff" opacity="0.16" :filter="'url(#rt-blur-lg-' + theme.id + ')'" />
+            <!-- Subtle Translucent Orbital Arcs (Replacing Harsh Grid Lines) -->
+            <g fill="none" stroke="#ffffff" stroke-linecap="round">
+              <ellipse cx="420" cy="420" rx="440" ry="138" stroke-opacity="0.24" stroke-width="1.6" />
+              <ellipse cx="420" cy="420" rx="330" ry="102" stroke-opacity="0.18" stroke-width="1.2" />
+              <ellipse cx="420" cy="420" rx="220" ry="68" stroke-opacity="0.16" stroke-width="1" />
+            </g>
+            <!-- Soft Distant City / Landmark Skyline in Mist -->
+            <path
+              d="M0 450 L0 392 L54 392 L54 374 L92 374 L92 388 L142 388 L142 362 L176 362 L176 384 L236 384 L236 370 L278 370 L278 394 L350 394 L350 368 L392 368 L392 390 L460 390 L460 358 L496 358 L496 382 L560 382 L560 366 L602 366 L602 392 L676 392 L676 374 L728 374 L728 396 L800 396 L800 450 Z"
+              fill="#192a80"
+              opacity="0.22"
+            />
+            <rect x="0" y="340" width="800" height="110" :fill="'url(#rt-horizon-mist-' + theme.id + ')'" opacity="0.55" />
+          </g>
+
+          <!-- Delicate Bokeh Light Motes & Soft Starlight Sparkles -->
+          <g fill="#ffffff" opacity="0.55" :filter="'url(#rt-blur-sm-' + theme.id + ')'">
+            <circle cx="94" cy="96" r="10" opacity="0.24" />
+            <circle cx="712" cy="76" r="14" opacity="0.22" />
+            <circle cx="436" cy="52" r="8" opacity="0.28" />
+            <circle cx="744" cy="242" r="12" opacity="0.2" />
+          </g>
+          <g fill="#fffbe0">
+            <path d="M64 56 L66.5 64 L74.5 66.5 L66.5 69 L64 77 L61.5 69 L53.5 66.5 L61.5 64 Z" opacity="0.88" />
+            <path d="M736 86 L738 92 L744 94 L738 96 L736 102 L734 96 L728 94 L734 92 Z" opacity="0.84" />
+            <path d="M424 40 L425.6 45 L430.6 46.6 L425.6 48.2 L424 53.2 L422.4 48.2 L417.4 46.6 L422.4 45 Z" opacity="0.78" />
+            <circle cx="152" cy="64" r="2" opacity="0.75" />
+            <circle cx="586" cy="58" r="2.2" opacity="0.75" />
+            <circle cx="754" cy="204" r="2" opacity="0.72" />
+            <circle cx="312" cy="112" r="1.6" opacity="0.65" />
           </g>
         </svg>
 
-        <!-- VIEW 0: PURE REFERENCE-STYLE SPLIT CLOSE-UP CHARACTER + RETRO TYPOGRAPHY -->
-        <div v-if="viewTab === 0" class="rt-composition" :class="`is-char-${theme.side}`">
-          <!-- HUGE Face-Focused Close-up Character (~47% of Card Area) -->
+        <!-- Smooth Edge-Darkening Atmospheric Vignette + Subtle Glass Sheen (No Black Frame / No Scanlines) -->
+        <div class="rt-atmosphere" aria-hidden="true" />
+
+        <!-- SPLIT CLOSE-UP CHARACTER + RETRO TYPOGRAPHY -->
+        <div class="rt-composition" :class="`is-char-${theme.side}`">
           <div class="rt-char-zone">
-            <!-- Yellow Pop Burst Lines (Reference Signature) -->
             <svg class="rt-burst-rays" viewBox="0 0 64 64" aria-hidden="true">
-              <polygon points="8,14 26,4 30,15 10,23" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.6" stroke-linejoin="round" />
-              <polygon points="24,30 52,20 54,32 26,39" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.6" stroke-linejoin="round" />
-              <polygon points="24,49 48,47 46,58 22,57" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.6" stroke-linejoin="round" />
+              <polygon points="8,14 26,4 30,15 10,23" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.4" stroke-linejoin="round" />
+              <polygon points="24,30 52,20 54,32 26,39" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.4" stroke-linejoin="round" />
+              <polygon points="24,49 48,47 46,58 22,57" fill="#ffe64d" :stroke="theme.outline" stroke-width="2.4" stroke-linejoin="round" />
             </svg>
 
             <div class="rt-char-figure">
@@ -191,7 +276,6 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
             </div>
           </div>
 
-          <!-- Retro Pixel Typography, Stepped Cream Box & #Tags -->
           <div class="rt-copy-zone">
             <div class="rt-kicker-row">
               <span class="rt-kicker-star" aria-hidden="true">✦</span>
@@ -217,85 +301,17 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
             </div>
           </div>
         </div>
-
-        <!-- VIEW 1: TRAIT ANALYTICS -->
-        <div v-else-if="viewTab === 1" class="rt-sub-view">
-          <div class="rt-sub-head">
-            <div>
-              <span class="rt-sub-kicker os-mono">TRAIT ANALYTICS</span>
-              <component :is="headingTag" class="rt-sub-title">{{ profile.name }}</component>
-            </div>
-            <span v-if="topTrait" class="rt-sub-pill os-mono">★ TOP {{ topTrait.label }} {{ topTrait.score }}%</span>
-          </div>
-
-          <div class="rt-scores">
-            <div v-for="(score, idx) in profile.scores" :key="PERSONA_SCORE_LABELS[idx]" class="rt-score-row">
-              <strong class="rt-score-label">{{ PERSONA_SCORE_LABELS[idx] }}</strong>
-              <div
-                class="rt-meter"
-                role="meter"
-                :aria-label="PERSONA_SCORE_LABELS[idx]"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-valuenow="score"
-              >
-                <span :style="{ width: Math.max(8, score) + '%' }" />
-              </div>
-              <span class="rt-score-pct os-mono">{{ score }}%</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 2: RECOMMENDED SPOTS -->
-        <div v-else class="rt-sub-view">
-          <div class="rt-sub-head">
-            <div>
-              <span class="rt-sub-kicker os-mono">RECOMMENDED SPOTS</span>
-              <component :is="headingTag" class="rt-sub-title">{{ profile.name }}</component>
-            </div>
-            <span class="rt-sub-pill os-mono">추천 {{ profile.recommended.length }}곳</span>
-          </div>
-
-          <div class="rt-rec-grid">
-            <article v-for="reg in profile.recommended" :key="reg" class="rt-rec-card">
-              <div class="rt-rec-media" :class="{ 'is-artwork': isArtworkImage(reg) }">
-                <img v-if="destinationImage(reg)" :src="destinationImage(reg)" :alt="reg" draggable="false">
-              </div>
-              <div class="rt-rec-foot">
-                <strong>{{ reg }}</strong>
-                <button type="button" class="rt-rec-go" @click="emit('plan', reg)">계획 →</button>
-              </div>
-            </article>
-          </div>
-        </div>
       </div>
     </article>
 
-    <!-- Quiet Minimal Action Row Separated Below the Standalone CRT Card -->
-    <nav class="rt-quiet-bar" aria-label="성향 결과 작업">
-      <div class="rt-quiet-tabs" role="tablist" aria-label="결과 보기 전환">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          class="rt-quiet-tab"
-          :class="{ 'is-active': viewTab === tab.id }"
-          :aria-selected="viewTab === tab.id"
-          @click="switchTab(tab.id)"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-
-      <div class="rt-quiet-actions">
-        <button type="button" class="rt-plan-cta" @click="emit('plan', '')">
-          내 취향으로 여행 계획하기 →
-        </button>
-        <button type="button" class="rt-quiet-link" @click="emit('retake')">다시 테스트</button>
-        <button v-if="mode === 'planner'" type="button" class="rt-quiet-link" @click="emit('save')">저장</button>
-        <button type="button" class="rt-quiet-link" @click="emit('share')">공유</button>
-      </div>
+    <!-- Clean Centered Action Buttons Only (No Tabs; Hidden in Account Profile) -->
+    <nav v-if="mode !== 'account'" class="rt-quiet-bar" aria-label="성향 결과 작업">
+      <button type="button" class="rt-plan-cta" @click="emit('plan', '')">
+        내 취향으로 여행 계획하기 →
+      </button>
+      <button type="button" class="rt-quiet-link" @click="emit('retake')">다시 테스트</button>
+      <button v-if="mode === 'planner'" type="button" class="rt-quiet-link" @click="emit('save')">저장</button>
+      <button type="button" class="rt-quiet-link" @click="emit('share')">공유</button>
     </nav>
   </section>
 </template>
@@ -305,22 +321,19 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   width: min(820px, 100%);
   margin: 0 auto;
 }
 
-/* ─── PURE STANDALONE 16:9 ANALOG CRT TV CARD (ZERO OS CHROME) ─── */
-.rt-crt-frame {
+/* ─── FRAMELESS 16:9 RESULT CARD (NO BLACK OUTLINE / BEZEL) ─── */
+.rt-card {
   width: 100%;
-  padding: 11px;
-  border-radius: 34px;
-  background: linear-gradient(180deg, #1b1c24 0%, #0b0c12 100%);
-  border: 2.5px solid #06070a;
+  border-radius: 26px;
+  overflow: hidden;
   box-shadow:
-    0 26px 54px -26px rgba(12, 14, 28, 0.45),
-    0 8px 18px -10px rgba(12, 14, 28, 0.26),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.14);
+    0 24px 52px -22px rgba(24, 42, 98, 0.34),
+    0 8px 20px -10px rgba(24, 42, 98, 0.16);
   animation: rt-card-pop 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -329,11 +342,10 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   100% { opacity: 1; transform: scale(1); }
 }
 
-.rt-crt-glass {
+.rt-card-surface {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 28px / 22px;
   overflow: hidden;
   background: var(--rt-bg);
   display: flex;
@@ -349,56 +361,21 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   z-index: 0;
 }
 
-/* Subtle CRT Scanlines + Barrel Corner Shadow */
-.rt-crt-scanlines {
+/* Soft Edge-Darkening Vignette & Diffused Atmospheric Depth (Zero Grid / Zero Scanlines) */
+.rt-atmosphere {
   position: absolute;
   inset: 0;
   z-index: 6;
   pointer-events: none;
   background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(0, 0, 0, 0.085) 0px,
-      rgba(0, 0, 0, 0.085) 1.5px,
-      transparent 1.5px,
-      transparent 3.5px
-    ),
-    radial-gradient(ellipse at center, transparent 58%, rgba(8, 8, 22, 0.42) 100%);
-}
-
-/* Subtle Analog RGB Color Bleed & Glass Sheen */
-.rt-crt-rgb-bleed {
-  position: absolute;
-  inset: 0;
-  z-index: 7;
-  pointer-events: none;
-  border-radius: inherit;
+    radial-gradient(ellipse at 50% 46%, rgba(255, 255, 255, 0.08) 0%, transparent 52%, rgba(15, 20, 56, 0.2) 82%, rgba(10, 14, 42, 0.42) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 18%, transparent 80%, rgba(14, 18, 52, 0.26) 100%);
   box-shadow:
-    inset 2.5px 0 8px rgba(255, 70, 140, 0.2),
-    inset -2.5px 0 8px rgba(45, 225, 255, 0.2),
-    inset 0 2px 10px rgba(255, 255, 255, 0.22);
+    inset 0 0 36px rgba(14, 18, 54, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
 }
 
-.rt-crt-static {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  pointer-events: none;
-  opacity: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(255, 255, 255, 0.85) 0px,
-    rgba(120, 220, 255, 0.45) 2px,
-    rgba(255, 130, 210, 0.45) 4px
-  );
-  transition: opacity 110ms ease;
-}
-
-.rt-crt-glass.is-static .rt-crt-static {
-  opacity: 0.55;
-}
-
-/* ─── SPLIT COMPOSITION: ~47% HUGE FACE CLOSE-UP + ~53% RETRO TYPOGRAPHY ─── */
+/* ─── SPLIT COMPOSITION ─── */
 .rt-composition {
   position: relative;
   z-index: 3;
@@ -464,7 +441,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
-  filter: drop-shadow(0 12px 18px rgba(14, 16, 44, 0.34));
+  filter: drop-shadow(0 12px 18px rgba(14, 16, 44, 0.32));
   animation: rt-gentle-breathe 3.4s ease-in-out infinite;
 }
 
@@ -478,7 +455,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   50% { transform: translateY(-5px) scale(1.06); }
 }
 
-/* Retro Pixel Typography & Stepped Description Side */
+/* Retro Typography & Stepped Description Side */
 .rt-copy-zone {
   display: flex;
   flex-direction: column;
@@ -510,10 +487,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   font-style: italic;
   letter-spacing: 0.08em;
   color: var(--rt-kicker);
-  text-shadow:
-    2px 2px 0 var(--rt-outline),
-    -1px 0 0 rgba(255, 60, 140, 0.35),
-    1px 0 0 rgba(40, 220, 255, 0.35);
+  text-shadow: 2px 2px 0 var(--rt-outline);
 }
 
 .rt-plane-svg {
@@ -559,11 +533,11 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   max-width: 368px;
   padding: 13px 18px;
   border-radius: 12px;
-  border: 3.5px solid var(--rt-box-border);
+  border: 3px solid var(--rt-box-border);
   background: var(--rt-box-bg);
   box-shadow:
     0 5px 0 var(--rt-box-shadow),
-    0 10px 20px -10px rgba(15, 18, 44, 0.3);
+    0 10px 20px -10px rgba(15, 18, 44, 0.28);
 }
 
 .rt-sparkle {
@@ -602,7 +576,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
 .rt-tag {
   padding: 5px 14px;
   border-radius: 999px;
-  border: 3px solid var(--rt-tag-border);
+  border: 2.5px solid var(--rt-tag-border);
   background: var(--rt-tag-bg);
   color: var(--rt-tag-text);
   font-size: 13.5px;
@@ -610,211 +584,19 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   box-shadow: 0 3px 0 var(--rt-box-shadow);
 }
 
-/* ─── SUB-VIEWS (ANALYTICS & RECOMMENDATIONS) ─── */
-.rt-sub-view {
-  position: relative;
-  z-index: 3;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 22px 26px;
-}
-
-.rt-sub-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 15px;
-  border-radius: 12px;
-  border: 3px solid var(--rt-outline);
-  background: rgba(255, 254, 246, 0.96);
-  box-shadow: 0 4px 0 var(--rt-box-shadow);
-}
-
-.rt-sub-kicker {
-  display: block;
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  color: var(--rt-outline);
-}
-
-.rt-sub-title {
-  margin: 1px 0 0;
-  font-size: 19px;
-  font-weight: 950;
-  color: #151c33;
-}
-
-.rt-sub-pill {
-  padding: 4px 11px;
-  border-radius: 999px;
-  border: 2px solid var(--rt-outline);
-  background: var(--rt-tag-bg);
-  color: var(--rt-tag-text);
-  font-size: 11.5px;
-  font-weight: 900;
-}
-
-.rt-scores {
-  display: grid;
-  gap: 12px;
-  padding: 18px 18px;
-  border-radius: 14px;
-  border: 3px solid var(--rt-outline);
-  background: rgba(255, 254, 246, 0.96);
-  box-shadow: 0 4px 0 var(--rt-box-shadow);
-  margin: auto 0;
-}
-
-.rt-score-row {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 10px;
-}
-
-.rt-score-label {
-  font-size: 13.5px;
-  font-weight: 850;
-  color: #151c33;
-}
-
-.rt-meter {
-  height: 15px;
-  border-radius: 999px;
-  border: 2px solid var(--rt-outline);
-  background: #edf2ff;
-  overflow: hidden;
-  padding: 1.5px;
-}
-
-.rt-meter > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--rt-bar-fill);
-  transition: width 300ms ease;
-}
-
-.rt-score-pct {
-  text-align: right;
-  font-size: 13px;
-  font-weight: 900;
-  color: var(--rt-outline);
-}
-
-.rt-rec-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  flex: 1;
-}
-
-.rt-rec-card {
-  display: flex;
-  flex-direction: column;
-  border-radius: 12px;
-  border: 3px solid var(--rt-outline);
-  background: #ffffff;
-  overflow: hidden;
-  box-shadow: 0 4px 0 var(--rt-box-shadow);
-}
-
-.rt-rec-media {
-  flex: 1;
-  min-height: 126px;
-  background: #eef5ff;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-
-.rt-rec-media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.rt-rec-media.is-artwork img {
-  width: 72px;
-  height: 72px;
-  object-fit: contain;
-}
-
-.rt-rec-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 2.5px solid var(--rt-outline);
-  background: var(--rt-tag-bg);
-}
-
-.rt-rec-foot strong {
-  font-size: 13.5px;
-  font-weight: 900;
-  color: var(--rt-tag-text);
-}
-
-.rt-rec-go {
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1.5px solid var(--rt-outline);
-  background: var(--rt-outline);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 850;
-}
-
-/* ─── QUIET MINIMAL ACTION BAR BELOW STANDALONE TV CARD ─── */
+/* ─── QUIET CENTERED ACTION BAR BELOW RESULT CARD ─── */
 .rt-quiet-bar {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   padding: 0 4px;
 }
 
-.rt-quiet-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rt-quiet-tab {
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid #d7dfec;
-  background: #ffffff;
-  color: #4b5a78;
-  font-size: 12px;
-  font-weight: 750;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.rt-quiet-tab.is-active {
-  border-color: #1c243b;
-  background: #1c243b;
-  color: #ffffff;
-}
-
-.rt-quiet-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .rt-plan-cta {
-  padding: 8px 16px;
+  padding: 8px 18px;
   border-radius: 999px;
   border: 1px solid #1f5ce0;
   background: #2f69e4;
@@ -830,7 +612,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
 }
 
 .rt-quiet-link {
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -846,7 +628,7 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
 }
 
 @media (max-width: 720px) {
-  .rt-crt-glass {
+  .rt-card-surface {
     aspect-ratio: auto;
   }
 
@@ -864,14 +646,6 @@ onBeforeUnmount(() => clearTimeout(staticTimer))
   .rt-char-figure {
     max-width: 260px;
     height: 250px;
-  }
-
-  .rt-rec-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .rt-quiet-bar {
-    justify-content: center;
   }
 }
 </style>

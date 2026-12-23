@@ -201,7 +201,7 @@ const hasBody = computed(() => busy.value || Boolean(error.value) || Boolean(dat
             <button
               type="button"
               class="discovery__tile"
-              @click="emit('select', item.attractionId)"
+              @click="emit('select', item.attractionId, item)"
             >
               <span class="discovery__tile-top">
                 <strong class="discovery__tile-name">{{ item.name }}</strong>

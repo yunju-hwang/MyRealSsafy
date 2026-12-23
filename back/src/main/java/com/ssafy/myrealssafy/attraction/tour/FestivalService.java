@@ -39,9 +39,13 @@ public class FestivalService {
     }
 
     /** 기간과 하루라도 겹치는 지역 행사를 시작일 순으로 돌려준다. */
-    public List<Festival> during(long regionId, LocalDate from, LocalDate to) { return list(regionId, from, to, 0, 200).content(); }
+    public List<Festival> during(long regionId, LocalDate from, LocalDate to) { return list(regionId, from, to, null, 0, 200).content(); }
 
     FestivalPage list(Long regionId, LocalDate from, LocalDate to, int page, int size) {
+        return list(regionId, from, to, null, page, size);
+    }
+
+    FestivalPage list(Long regionId, LocalDate from, LocalDate to, String keyword, int page, int size) {
         if (from.getYear() < 1900 || to.getYear() > 9999 || to.isBefore(from) || to.isAfter(from.plusDays(89))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "조회 기간은 시작일부터 최대 90일입니다.");
         }
@@ -55,10 +59,35 @@ public class FestivalService {
             snapshot = new Snapshot(load(period), Instant.now().plus(Duration.ofMinutes(10)));
             snapshots.put(period, snapshot);
         }
-        var festivals = snapshot.festivals();
+        String term = keyword == null ? "" : keyword.strip().toLowerCase();
+        var festivals = term.isEmpty()
+                ? snapshot.festivals()
+                : snapshot.festivals().stream()
+                        .filter(f -> f.title().toLowerCase().contains(term)
+                                || (f.address() != null && f.address().toLowerCase().contains(term)))
+                        .toList();
         int start = Math.min(page * size, festivals.size());
         int end = Math.min(start + size, festivals.size());
-        return new FestivalPage(festivals.subList(start, end), page, size, festivals.size(), end < festivals.size());
+        var slice = festivals.subList(start, end);
+        var linked = attachAttractionIds(slice);
+        return new FestivalPage(linked, page, size, festivals.size(), end < festivals.size());
+    }
+
+    private List<Festival> attachAttractionIds(List<Festival> slice) {
+        if (slice.isEmpty()) return slice;
+        var contentIds = slice.stream().map(Festival::contentId).toList();
+        var links = catalog.findIdsByContentIds(contentIds);
+        if (links == null || links.isEmpty()) return slice;
+        Map<Long, Long> idByContent = new LinkedHashMap<>();
+        for (var link : links) {
+            idByContent.putIfAbsent(link.contentId(), link.attractionId());
+        }
+        return slice.stream()
+                .map(f -> {
+                    Long attractionId = idByContent.get(f.contentId());
+                    return attractionId == null ? f : f.withAttractionId(attractionId);
+                })
+                .toList();
     }
 
     private List<Festival> load(Period period) {
@@ -121,6 +150,15 @@ public class FestivalService {
     private record Period(RegionCodes codes, LocalDate from, LocalDate to) {}
     private record Snapshot(List<Festival> festivals, Instant expiresAt) {}
     public record Festival(long contentId, String title, LocalDate startDate, LocalDate endDate, String address, String imageUrl,
-                           Double latitude, Double longitude) {}
+                           Double latitude, Double longitude, Long attractionId) {
+        public Festival(long contentId, String title, LocalDate startDate, LocalDate endDate, String address, String imageUrl,
+                        Double latitude, Double longitude) {
+            this(contentId, title, startDate, endDate, address, imageUrl, latitude, longitude, null);
+        }
+
+        public Festival withAttractionId(Long id) {
+            return new Festival(contentId, title, startDate, endDate, address, imageUrl, latitude, longitude, id);
+        }
+    }
     record FestivalPage(List<Festival> content, int page, int size, int totalElements, boolean hasNext) {}
 }

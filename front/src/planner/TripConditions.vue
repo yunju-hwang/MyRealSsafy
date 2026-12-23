@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useAuth } from '../stores/auth'
 import { questions, recommendTransit, regions, requests, dateKey, plusDays } from './data'
 import { durationLabel, money } from './itinerary'
-import ChoiceArt from './ChoiceArt.vue'
+import QuizPixelIcon from './QuizPixelIcon.vue'
 import CollectionFigurine from '../CollectionFigurine.vue'
 import { collectionRegions, REGION_LANDMARK_MAP } from '../collectionGeography'
 import TravelCalendar from './TravelCalendar.vue'
@@ -51,11 +51,6 @@ const stepMeta = [
   { id: 'summary', label: '생성', full: '최종 확인' },
 ]
 
-const PLANNER_LANDMARKS = {
-  ...REGION_LANDMARK_MAP,
-  세종: { id: 'sejong-gov', name: '정부세종청사', label: '세종', group: '강원·충청' },
-}
-
 const plannerMapRegions = collectionRegions.filter(area => area.id !== '독도')
 const plannerMapMetro = new Set(['서울', '인천', '대전', '세종', '광주', '대구', '울산', '부산'])
 const plannerMapAnchors = {
@@ -94,7 +89,7 @@ function mapAreaStroke(areaId) {
 }
 
 function regionLandmark(region) {
-  return PLANNER_LANDMARKS[region] || { id: 'namsan', name: `${region} 대표 명소`, label: region, group: '대한민국' }
+  return REGION_LANDMARK_MAP[region] || { id: 'namsan', name: `${region} 대표 명소`, label: region, group: '대한민국' }
 }
 
 const transports = [['대중교통', '🚆'], ['자가용', '🚙'], ['렌터카', '🚗'], ['도보', '🥾'], ['자전거', '🚲'], ['AI 추천', '🧭']]
@@ -108,6 +103,27 @@ const companionIcons = {
   '단체 여행': '🚌',
   '아직 미정': '🧭',
   '아이와 함께': '🧸',
+}
+const budgetOptions = [
+  { amount: 100000, label: '10만원', symbol: '🪙' },
+  { amount: 300000, label: '30만원', symbol: '🧺' },
+  { amount: 500000, label: '50만원', symbol: '🎟️' },
+  { amount: 1000000, label: '100만원', symbol: '💎' },
+  { amount: null, label: '예산 미정', symbol: '🧭' },
+]
+const requestIcons = {
+  '여유로운 일정': '🍃',
+  '맛집 위주': '🍜',
+  '이동 최소화': '🚆',
+  '비 오는 날 대비': '☔',
+  '유명 관광지 필수': '🗼',
+  '숨은 명소 탐방': '🧭',
+  '랜드마크 수집': '🏯',
+  '숙소 주변 중심': '🛏️',
+  '사진 명소 중심': '📸',
+  '야간 관광': '🌃',
+  '반려동물 동반': '🐕',
+  '아이와 함께하기': '🧸',
 }
 const featuredRegions = ['제주', '서울', '부산']
 
@@ -1453,16 +1469,16 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="wiz-pane-body">
-            <div class="wiz-option-grid">
+            <div class="wiz-option-grid wiz-option-grid--retro">
               <button
-                v-for="(companion, index) in questions[0].options"
+                v-for="companion in questions[0].options"
                 :key="companion"
                 type="button"
-                class="wiz-tile"
+                class="wiz-tile wiz-tile--retro"
                 :aria-pressed="trip.companion === companion"
                 @click="changeCompanion(companion)"
               >
-                <ChoiceArt :symbol="companionIcons[companion] || '✦'" :tone="index" />
+                <QuizPixelIcon :symbol="companionIcons[companion] || '✦'" :size="38" />
                 <strong>{{ companion }}</strong>
                 <span v-if="trip.companion === companion" class="wiz-check" aria-hidden="true">
                   <OsIcon name="check" :size="12" />
@@ -1568,16 +1584,16 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="wiz-option-grid">
+            <div class="wiz-option-grid wiz-option-grid--retro">
               <button
-                v-for="([name, symbol], index) in transports"
+                v-for="([name, symbol]) in transports"
                 :key="name"
                 type="button"
-                class="wiz-tile"
+                class="wiz-tile wiz-tile--retro"
                 :aria-pressed="trip.transport === name"
                 @click="selectTransport(name)"
               >
-                <ChoiceArt :symbol="symbol" :tone="index" />
+                <QuizPixelIcon :symbol="symbol" :size="38" />
                 <strong>{{ name }}</strong>
                 <span v-if="trip.transport === name" class="wiz-check" aria-hidden="true">
                   <OsIcon name="check" :size="12" />
@@ -2126,21 +2142,21 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="wiz-chip-row">
+            <div class="wiz-budget-grid">
               <button
-                v-for="amount in [100000, 300000, 500000, 1000000]"
-                :key="amount"
+                v-for="opt in budgetOptions"
+                :key="opt.label"
                 type="button"
-                class="os-chip"
-                :aria-pressed="trip.budget === amount"
-                @click="selectBudget(amount)"
-              >{{ amount / 10000 }}만원</button>
-              <button
-                type="button"
-                class="os-chip"
-                :aria-pressed="trip.budget === null"
-                @click="selectBudget(null)"
-              >예산 미정</button>
+                class="wiz-tile wiz-tile--retro wiz-tile--compact"
+                :aria-pressed="trip.budget === opt.amount"
+                @click="selectBudget(opt.amount)"
+              >
+                <QuizPixelIcon :symbol="opt.symbol" :size="32" />
+                <strong>{{ opt.label }}</strong>
+                <span v-if="trip.budget === opt.amount" class="wiz-check" aria-hidden="true">
+                  <OsIcon name="check" :size="12" />
+                </span>
+              </button>
             </div>
 
             <details class="wiz-details os-panel">
@@ -2182,15 +2198,21 @@ onBeforeUnmount(() => {
           <div class="wiz-pane-body wiz-stack">
             <fieldset class="os-group">
               <legend>여행 분위기·테마 (여러 항목을 자유롭게 고른 뒤 다음을 눌러 주세요)</legend>
-              <div class="wiz-chip-row">
+              <div class="wiz-mood-grid">
                 <button
                   v-for="tag in requests"
                   :key="tag"
                   type="button"
-                  class="os-chip"
+                  class="wiz-tile wiz-tile--retro wiz-tile--compact"
                   :aria-pressed="trip.tags.includes(tag)"
                   @click="toggleTag(tag)"
-                >{{ tag }}</button>
+                >
+                  <QuizPixelIcon :symbol="requestIcons[tag] || '✦'" :size="32" />
+                  <strong>{{ tag }}</strong>
+                  <span v-if="trip.tags.includes(tag)" class="wiz-check" aria-hidden="true">
+                    <OsIcon name="check" :size="12" />
+                  </span>
+                </button>
               </div>
             </fieldset>
 
@@ -2570,6 +2592,26 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.wiz-option-grid--retro {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  max-width: 540px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.wiz-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wiz-mood-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .wiz-tile {
   position: relative;
   display: flex;
@@ -2580,7 +2622,7 @@ onBeforeUnmount(() => {
   border-radius: var(--os-radius);
   background: var(--os-white);
   text-align: left;
-  transition: background var(--os-fast), border-color var(--os-fast);
+  transition: background var(--os-fast), border-color var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
 }
 
 .wiz-tile:hover {
@@ -2592,6 +2634,75 @@ onBeforeUnmount(() => {
   border-color: var(--os-blue-500);
   background: var(--os-sky-100);
   box-shadow: inset 2px 0 0 var(--os-blue-500);
+}
+
+.wiz-tile--retro {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  aspect-ratio: 1 / 0.84;
+  min-height: 122px;
+  padding: 14px 10px 12px;
+  border: 2px dotted var(--os-blue-400);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #f5faff 100%);
+  box-shadow: 3px 3px 0 rgba(47, 105, 228, 0.14);
+  text-align: center;
+}
+
+.wiz-tile--retro strong {
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.32;
+  color: var(--os-ink);
+  word-break: keep-all;
+  text-align: center;
+}
+
+.wiz-tile--retro:hover {
+  border-color: var(--os-blue-600);
+  background: linear-gradient(180deg, #ffffff 0%, #eaf4ff 100%);
+  box-shadow: 4px 4px 0 rgba(47, 105, 228, 0.24);
+  transform: translateY(-2px);
+}
+
+.wiz-tile--retro:hover :deep(.quiz-px-icon) {
+  transform: translateY(-2px) scale(1.08);
+}
+
+.wiz-tile--retro[aria-pressed='true'] {
+  border: 2px dotted var(--os-blue-700);
+  background: linear-gradient(180deg, #fbffd6 0%, #e4f3ff 100%);
+  box-shadow: 4px 4px 0 var(--os-blue-500);
+}
+
+.wiz-tile--compact {
+  aspect-ratio: auto;
+  min-height: 92px;
+  gap: 7px;
+  padding: 11px 8px 10px;
+}
+
+.wiz-tile--compact strong {
+  font-size: 12px;
+}
+
+@media (max-width: 780px) {
+  .wiz-budget-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .wiz-mood-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .wiz-option-grid--retro,
+  .wiz-budget-grid,
+  .wiz-mood-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .wiz-region-tile {
@@ -3043,6 +3154,8 @@ onBeforeUnmount(() => {
 
 .wiz-cal-wrap--full {
   width: 100%;
+  display: flex;
+  justify-content: center;
 }
 
 .wiz-date-undecided {

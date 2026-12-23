@@ -285,19 +285,21 @@ onUnmounted(() => {
                   :title="landmark.name"
                   @click="selectLandmark(landmark)"
                 >
-                  <span class="slot-meta">
-                    <span class="slot-coord os-mono">{{ coordinates }}</span>
-                    <span class="slot-state-icon" aria-hidden="true">
-                      <OsIcon v-if="isCollected(landmark)" name="check" :size="12" />
-                      <OsIcon v-else name="lock" :size="11" />
+                  <span class="slot-top">
+                    <span class="slot-meta-left">
+                      <span class="slot-coord os-mono">{{ coordinates }}</span>
+                      <span class="slot-state-icon" aria-hidden="true">
+                        <OsIcon v-if="isCollected(landmark)" name="check" :size="11" />
+                        <OsIcon v-else name="lock" :size="10" />
+                      </span>
+                    </span>
+                    <span class="slot-caption">
+                      <strong class="slot-region">{{ landmark.regionKey }}</strong>
+                      <span class="slot-name">{{ landmark.name }}</span>
                     </span>
                   </span>
                   <span class="slot-artwork">
                     <CollectionFigurine :id="landmark.id" class="slot-figure" />
-                  </span>
-                  <span class="slot-caption">
-                    <strong class="slot-region">{{ landmark.regionKey }}</strong>
-                    <span class="slot-name">→ {{ landmark.name }}</span>
                   </span>
                 </button>
 
@@ -320,13 +322,19 @@ onUnmounted(() => {
         <template v-if="selected">
           <div class="inspector-preview os-well" :class="{ 'is-locked': !isCollected(selected) }">
             <div class="inspector-preview__top">
-              <span v-if="selectedSlot" class="os-badge os-mono">{{ selectedSlot.coordinates }}</span>
-              <span
-                class="os-badge"
-                :class="isCollected(selected) ? 'os-badge--green' : ''"
-              >
-                {{ isCollected(selected) ? '수집 완료' : '미수집' }}
-              </span>
+              <div class="inspector-preview__badges">
+                <span v-if="selectedSlot" class="os-badge os-mono">{{ selectedSlot.coordinates }}</span>
+                <span
+                  class="os-badge"
+                  :class="isCollected(selected) ? 'os-badge--green' : ''"
+                >
+                  {{ isCollected(selected) ? '수집 완료' : '미수집' }}
+                </span>
+              </div>
+              <div class="inspector-preview__title-right">
+                <strong class="inspector-preview__region">{{ selected.regionKey }}</strong>
+                <span class="inspector-preview__name">{{ selected.name }}</span>
+              </div>
             </div>
             <div class="inspector-preview__art">
               <CollectionFigurine :key="selected.id" :id="selected.id" class="inspector-figure" />
@@ -373,9 +381,6 @@ onUnmounted(() => {
 
             <template v-if="!isCollected(selected)">
               <template v-if="visitPoints[selected.id]">
-                <p class="os-meta inspector-help">
-                  {{ visitPoints[selected.id].name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 GPS 방문 인증을 할 수 있어요.
-                </p>
                 <button
                   type="button"
                   class="os-btn os-btn--primary os-btn--block clay-collection-action"
@@ -383,7 +388,7 @@ onUnmounted(() => {
                   @click="verifyLocation"
                 >
                   <OsIcon name="location" :size="14" />
-                  {{ checking ? '위치 확인 중…' : '현재 위치 인증' }}
+                  {{ checking ? '위치 확인 중…' : '현재 위치로 인증' }}
                 </button>
               </template>
             </template>
@@ -510,26 +515,27 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   aspect-ratio: 1;
-  padding: 5px 4px 4px;
-  border: 1px solid var(--os-line);
+  padding: 5px 6px 5px;
+  border: 1.5px solid var(--os-line);
   border-radius: var(--os-radius-sm);
-  background: var(--os-white);
+  background: linear-gradient(180deg, #ffffff 0%, #f5faff 100%);
   color: var(--os-ink);
   text-align: center;
-  transition: border-color var(--os-fast), background var(--os-fast), box-shadow var(--os-fast);
+  transition: border-color var(--os-fast), background var(--os-fast), box-shadow var(--os-fast), transform var(--os-fast);
 }
 
 button.cabinet-slot:hover {
   border-color: var(--os-blue-400);
-  background: var(--os-sky-25);
+  background: linear-gradient(180deg, #ffffff 0%, #eaf4ff 100%);
+  transform: translateY(-1px);
 }
 
 button.cabinet-slot.is-collected {
   border-color: var(--os-sky-300);
-  background: var(--os-white);
+  background: linear-gradient(180deg, #ffffff 0%, #eef7ff 100%);
 }
 
 button.cabinet-slot.is-locked {
@@ -539,7 +545,7 @@ button.cabinet-slot.is-locked {
 
 button.cabinet-slot.is-selected {
   border-color: var(--os-blue-500);
-  background: var(--os-sky-100);
+  background: linear-gradient(180deg, #f3f9ff 0%, #e1f0ff 100%);
   box-shadow: inset 0 0 0 1px var(--os-blue-500);
 }
 
@@ -557,16 +563,26 @@ button.cabinet-slot.is-selected {
   cursor: default;
 }
 
-.slot-meta {
+.slot-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 4px;
   width: 100%;
+  min-width: 0;
+}
+
+.slot-meta-left {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: none;
   line-height: 1;
 }
 
 .slot-coord {
-  font-size: 9.5px;
+  font-size: 8.5px;
   color: var(--os-ink-3);
 }
 
@@ -574,8 +590,8 @@ button.cabinet-slot.is-selected {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: var(--os-radius-xs);
 }
 
@@ -588,41 +604,28 @@ button.cabinet-slot.is-selected {
   color: var(--os-ink-3);
 }
 
-.slot-artwork {
-  flex: 1;
-  min-height: 0;
-  width: 78%;
-  display: grid;
-  place-items: center;
-}
-
-.slot-figure {
-  width: 100%;
-  height: 100%;
-}
-
-.is-locked .slot-figure {
-  filter: grayscale(1);
-  opacity: 0.42;
-}
-
 .slot-caption {
-  width: 100%;
-  display: grid;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
   gap: 1px;
   line-height: 1.15;
 }
 
 .slot-region {
-  font-size: 10px;
-  font-weight: 750;
+  font-size: 9.5px;
+  font-weight: 800;
   color: var(--os-blue-700);
+  letter-spacing: -0.01em;
 }
 
 .slot-name {
-  width: 100%;
-  font-size: 10px;
-  font-weight: 600;
+  max-width: 100%;
+  font-size: 9.5px;
+  font-weight: 700;
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
@@ -632,6 +635,25 @@ button.cabinet-slot.is-selected {
 
 .is-locked .slot-name {
   color: var(--os-ink-2);
+}
+
+.slot-artwork {
+  flex: 1;
+  min-height: 0;
+  width: 76%;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.slot-figure {
+  width: 100%;
+  height: 100%;
+}
+
+.is-locked .slot-figure {
+  filter: grayscale(1);
+  opacity: 0.44;
 }
 
 .slot-empty-mark {
@@ -668,9 +690,37 @@ button.cabinet-slot.is-selected {
 
 .inspector-preview__top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
+}
+
+.inspector-preview__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.inspector-preview__title-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.inspector-preview__region {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--os-blue-700);
+}
+
+.inspector-preview__name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--os-ink);
 }
 
 .inspector-preview__art {

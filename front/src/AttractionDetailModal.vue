@@ -78,6 +78,9 @@ const eventDateDisplay = computed(() => {
   if (detail.value?.startDate && detail.value?.endDate) {
     return `${detail.value.startDate} ~ ${detail.value.endDate}`
   }
+  if (props.fallbackPlace?.startDate && props.fallbackPlace?.endDate) {
+    return `${props.fallbackPlace.startDate} ~ ${props.fallbackPlace.endDate}`
+  }
   if (festivalMatch.value?.startDate && festivalMatch.value?.endDate) {
     return `${festivalMatch.value.startDate} ~ ${festivalMatch.value.endDate}`
   }
@@ -97,15 +100,22 @@ const displayPlace = computed(() => {
   if (detail.value) return detail.value
   if (!normalizedId.value && props.fallbackPlace) {
     return {
+      id: props.fallbackPlace.id,
+      attractionId: props.fallbackPlace.attractionId ?? null,
       name: props.fallbackPlace.name,
-      typeName: props.fallbackPlace.type || props.fallbackPlace.kind || '관광지',
+      typeId: props.fallbackPlace.typeId,
+      typeName: props.fallbackPlace.typeName || props.fallbackPlace.type || props.fallbackPlace.kind || '관광지',
       regionName: props.fallbackPlace.region || '',
       address: props.fallbackPlace.address || '',
       detailAddress: '',
+      latitude: props.fallbackPlace.latitude,
+      longitude: props.fallbackPlace.longitude,
       telephone: props.fallbackPlace.telephone || '',
       homepageUrl: props.fallbackPlace.homepageUrl || '',
       description: props.fallbackPlace.description || '',
       environmentType: props.fallbackPlace.environmentType || '',
+      startDate: props.fallbackPlace.startDate || '',
+      endDate: props.fallbackPlace.endDate || '',
       imageUrls: props.fallbackPlace.thumbnailUrl ? [props.fallbackPlace.thumbnailUrl] : [],
       bookmarked: false,
       localOnly: true,
@@ -402,7 +412,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               v-if="showMapAction"
               type="button"
               class="os-btn"
-              @click="emit('show-on-map')"
+              @click="emit('show-on-map', displayPlace)"
             >
               <OsIcon name="map" :size="14" />
               <span>지도에서 보기</span>

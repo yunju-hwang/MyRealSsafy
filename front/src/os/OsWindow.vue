@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
 })
 
 function goBack() { router.back() }
-function goDesktop() { router.push('/') }
+function goDesktop() { router.push('/desktop') }
 
 defineExpose({
   scrollTop() {
@@ -256,8 +256,8 @@ defineExpose({
         <button type="button" class="os-addrbtn" title="뒤로" aria-label="뒤로" @click="goBack">
           <OsIcon name="back" :size="13"/>
         </button>
-        <button type="button" class="os-addrbtn" title="바탕화면으로" aria-label="바탕화면으로" @click="goDesktop">
-          <OsIcon name="up" :size="13"/>
+        <button type="button" class="os-addrbtn" title="내 여행 공간(My desktop)으로" aria-label="내 여행 공간으로" @click="goDesktop">
+          <OsIcon name="home" :size="13"/>
         </button>
       </div>
       <div class="os-window__address" :title="address">
@@ -274,7 +274,7 @@ defineExpose({
 
     <!-- Bottom status bar -->
     <footer v-if="app.size !== 'compact'" class="os-statusbar os-window__status">
-      <span>{{ statusText || app.hint || 'TRIPBIT OS 준비됨' }}</span>
+      <span>{{ statusText || app.hint || '' }}</span>
       <span class="os-window__status-right os-mono">TRIPBIT OS 2.0</span>
     </footer>
 

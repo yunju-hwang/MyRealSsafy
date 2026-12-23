@@ -190,13 +190,21 @@ const writableVisits = computed(() => {
   return serverVisits.value.filter(v => !usedVisitIds.has(v.visitId))
 })
 
+let noticeTimer = null
+function showNoticeToast(message) {
+  notice.value = message
+  if (noticeTimer) clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    notice.value = ''
+  }, 2600)
+}
+
 async function run(action) {
   if (busy.value) return
   const current = context
   const active = () => context === current
   busy.value = true
   actionError.value = ''
-  notice.value = ''
   try {
     await action(active)
   } catch (error) {
@@ -224,17 +232,18 @@ function parseDiaryBlocks(rawContent) {
   const blocks = []
   let bullets = []
   let checklist = []
+  let currentAlign = 'left'
 
   const flushBullets = () => {
     if (bullets.length) {
-      blocks.push({ type: 'bullets', items: bullets })
+      blocks.push({ type: 'bullets', items: bullets, align: currentAlign })
       bullets = []
     }
   }
 
   const flushChecklist = () => {
     if (checklist.length) {
-      blocks.push({ type: 'checklist', items: checklist })
+      blocks.push({ type: 'checklist', items: checklist, align: currentAlign })
       checklist = []
     }
   }
@@ -246,7 +255,19 @@ function parseDiaryBlocks(rawContent) {
 
   for (const raw of lines) {
     const line = raw.trimEnd()
-    if (!line.trim()) {
+    const trimmed = line.trim()
+    const alignOpen = trimmed.match(/^:::align-(left|center|right)$/)
+    if (alignOpen) {
+      flushLists()
+      currentAlign = alignOpen[1]
+      continue
+    }
+    if (trimmed === ':::' && currentAlign !== 'left') {
+      flushLists()
+      currentAlign = 'left'
+      continue
+    }
+    if (!trimmed) {
       flushLists()
       continue
     }
@@ -276,24 +297,24 @@ function parseDiaryBlocks(rawContent) {
       }
       continue
     }
-    if (/^---+$/.test(line.trim())) {
+    if (/^---+$/.test(trimmed)) {
       flushLists()
       blocks.push({ type: 'divider' })
       continue
     }
     if (line.startsWith('## ')) {
       flushLists()
-      blocks.push({ type: 'heading', text: line.slice(3) })
+      blocks.push({ type: 'heading', text: line.slice(3), align: currentAlign })
       continue
     }
     if (line.startsWith('> 💡 ')) {
       flushLists()
-      blocks.push({ type: 'callout', text: line.slice(4) })
+      blocks.push({ type: 'callout', text: line.slice(4), align: currentAlign })
       continue
     }
     if (line.startsWith('> ')) {
       flushLists()
-      blocks.push({ type: 'quote', text: line.slice(2) })
+      blocks.push({ type: 'quote', text: line.slice(2), align: currentAlign })
       continue
     }
     const checkMatch = line.match(/^- \[([ xX])\]\s+(.+)$/)
@@ -308,7 +329,7 @@ function parseDiaryBlocks(rawContent) {
       continue
     }
     flushLists()
-    blocks.push({ type: 'paragraph', text: line })
+    blocks.push({ type: 'paragraph', text: line, align: currentAlign })
   }
   flushLists()
   return blocks
@@ -396,7 +417,7 @@ function generateAiDraft() {
     if (active() && draft.value === current) {
       if (result.title) current.title = result.title
       if (result.content) current.content = result.content
-      notice.value = 'AI 여행 일기 초안을 작성했어요.'
+      showNoticeToast('AI 여행 일기 초안을 작성했어요.')
     }
   })
 }
@@ -420,7 +441,7 @@ function saveDiary() {
       })
       if (!active()) return
       draft.value = null
-      notice.value = '여행 일기를 수정했어요.'
+      showNoticeToast('여행 일기를 수정했어요.')
       refresh.value++
     })
   }
@@ -442,7 +463,7 @@ function saveDiary() {
       draft.value = null
       page.value = 0
       await router.push({ path: '/records', query: { recordId: result.recordId } })
-      notice.value = '새 여행 일기를 저장했어요.'
+      showNoticeToast('새 여행 일기를 저장했어요.')
       refresh.value++
     })
   }
@@ -469,7 +490,7 @@ function saveDiary() {
       draft.value = null
       page.value = 0
       await router.push({ path: '/records', query: { recordId: result.recordId } })
-      notice.value = '새 여행 일기를 저장했어요.'
+      showNoticeToast('새 여행 일기를 저장했어요.')
       refresh.value++
     })
   }
@@ -494,7 +515,7 @@ function saveDiary() {
       return
     }
     draft.value = null
-    notice.value = '여행 일기를 수정했어요.'
+    showNoticeToast('여행 일기를 수정했어요.')
     return
   }
 
@@ -520,7 +541,7 @@ function saveDiary() {
     return
   }
   draft.value = null
-  notice.value = '새 여행 일기를 저장했어요.'
+  showNoticeToast('새 여행 일기를 저장했어요.')
   router.push({ path: '/records', query: { diaryId: newDiaryId } })
 }
 
@@ -535,7 +556,7 @@ function deleteDiary() {
       await auth.request('/records/' + id, { method: 'DELETE' })
       if (!active()) return
       await router.replace('/records')
-      notice.value = '여행 일기를 삭제했어요.'
+      showNoticeToast('여행 일기를 삭제했어요.')
       refresh.value++
     })
   }
@@ -546,7 +567,7 @@ function deleteDiary() {
     return
   }
   router.replace('/records')
-  notice.value = '여행 일기를 삭제했어요.'
+  showNoticeToast('여행 일기를 삭제했어요.')
 }
 
 function photoAction(photoId) {
@@ -631,12 +652,19 @@ function photoAction(photoId) {
       </button>
     </header>
 
-    <!-- Feedback Banner -->
-    <div v-if="busy || actionError || notice" class="diary-feedback">
+    <!-- Feedback Banner (busy / error only) -->
+    <div v-if="busy || actionError" class="diary-feedback">
       <p v-if="busy" class="os-alert os-alert--info" role="status">요청을 처리하는 중이에요.</p>
       <p v-if="actionError" class="os-alert" role="alert">{{ actionError }}</p>
-      <p v-if="notice" class="os-alert os-alert--ok" role="status">{{ notice }}</p>
     </div>
+
+    <!-- Transient Toast Popup for Save/Edit/Delete Notices -->
+    <Transition name="diary-toast-fade">
+      <div v-if="notice" class="diary-toast" role="status" aria-live="polite">
+        <OsIcon name="check" :size="14" />
+        <span>{{ notice }}</span>
+      </div>
+    </Transition>
 
     <main class="os-content diary-main">
       <!-- Create / Edit Diary Composer -->
@@ -783,19 +811,19 @@ function photoAction(photoId) {
           <div class="os-well diary-body-well diary-blog-body">
             <p v-if="currentDiary.contentFormat === 'PLAIN_TEXT'" class="diary-content">{{ currentDiary.content }}</p>
             <template v-else v-for="(blk, idx) in renderedDiaryBlocks" :key="'db-' + idx">
-              <h3 v-if="blk.type === 'heading'" class="diary-blog-h3">{{ blk.text }}</h3>
-              <div v-else-if="blk.type === 'callout'" class="diary-blog-callout">
+              <h3 v-if="blk.type === 'heading'" class="diary-blog-h3" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</h3>
+              <div v-else-if="blk.type === 'callout'" class="diary-blog-callout" :class="`is-text-${blk.align || 'left'}`">
                 <span aria-hidden="true">💡</span>
                 <p>{{ blk.text }}</p>
               </div>
-              <blockquote v-else-if="blk.type === 'quote'" class="diary-blog-quote">{{ blk.text }}</blockquote>
-              <ul v-else-if="blk.type === 'checklist'" class="diary-blog-checklist">
+              <blockquote v-else-if="blk.type === 'quote'" class="diary-blog-quote" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</blockquote>
+              <ul v-else-if="blk.type === 'checklist'" class="diary-blog-checklist" :class="`is-text-${blk.align || 'left'}`">
                 <li v-for="(ci, ciIdx) in blk.items" :key="ciIdx">
                   <input type="checkbox" :checked="ci.checked" disabled>
                   <span>{{ ci.text }}</span>
                 </li>
               </ul>
-              <ul v-else-if="blk.type === 'bullets'" class="diary-blog-list">
+              <ul v-else-if="blk.type === 'bullets'" class="diary-blog-list" :class="`is-text-${blk.align || 'left'}`">
                 <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
               </ul>
               <hr v-else-if="blk.type === 'divider'" class="diary-blog-divider">
@@ -808,15 +836,15 @@ function photoAction(photoId) {
                 <img :src="displayDiaryImageUrl(blk.url)" :alt="blk.caption || '여행 일기 사진'" loading="lazy">
                 <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
               </figure>
-              <p v-else class="diary-content">{{ blk.text }}</p>
+              <p v-else class="diary-content" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</p>
             </template>
           </div>
 
           <!-- Photo Album -->
-          <section v-if="validPhotos.length || currentDiary.editable" class="diary-photos">
+          <section v-if="validPhotos.length" class="diary-photos">
             <span class="os-kicker">PHOTO ALBUM ({{ validPhotos.length }})</span>
 
-            <div v-if="validPhotos.length" class="diary-photo-grid">
+            <div class="diary-photo-grid">
               <figure v-for="photo in validPhotos" :key="photo.photoId" class="os-panel diary-photo-card">
                 <div class="diary-photo-frame">
                   <img :src="displayDiaryImageUrl(photo.imageUrl)" alt="여행 일기 사진" loading="lazy">
@@ -829,26 +857,6 @@ function photoAction(photoId) {
                 </figcaption>
               </figure>
             </div>
-
-            <fieldset v-if="currentDiary.editable" class="os-group diary-photo-add">
-              <legend>사진 주소 추가</legend>
-              <form class="diary-photo-form" @submit.prevent="photoAction()">
-                <input
-                  v-model="photoUrl"
-                  class="os-input"
-                  type="text"
-                  maxlength="500"
-                  required
-                  aria-label="여행 일기 사진 주소"
-                  placeholder="https://example.com/photo.jpg 또는 /api/v1/media/..."
-                  :readonly="busy"
-                >
-                <button type="submit" class="os-btn os-btn--sm" :disabled="busy">
-                  <OsIcon name="plus" :size="13" />
-                  <span>사진 추가</span>
-                </button>
-              </form>
-            </fieldset>
           </section>
         </template>
       </section>
@@ -924,6 +932,37 @@ function photoAction(photoId) {
   padding: 8px 14px 0;
   display: grid;
   gap: 6px;
+}
+
+.diary-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--os-taskbar-h, 46px) + 22px);
+  transform: translateX(-50%);
+  z-index: 680;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border: 1.5px solid #1d4ed8;
+  border-radius: 999px;
+  background: rgba(17, 34, 71, 0.94);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 12px 26px -8px rgba(17, 34, 71, 0.42);
+  pointer-events: none;
+}
+
+.diary-toast-fade-enter-active,
+.diary-toast-fade-leave-active {
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.diary-toast-fade-enter-from,
+.diary-toast-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.96);
 }
 
 .diary-main {
@@ -1098,6 +1137,38 @@ function photoAction(photoId) {
   overflow-wrap: anywhere;
   line-height: 1.75;
   color: var(--os-ink);
+}
+
+.is-text-left {
+  text-align: left;
+}
+
+.is-text-center {
+  text-align: center;
+}
+
+.is-text-right {
+  text-align: right;
+}
+
+.diary-blog-callout.is-text-center {
+  justify-content: center;
+}
+
+.diary-blog-callout.is-text-right {
+  justify-content: flex-end;
+}
+
+.diary-blog-list.is-text-center,
+.diary-blog-list.is-text-right {
+  list-style-position: inside;
+  padding-left: 0;
+}
+
+.diary-blog-quote.is-text-right {
+  border-left: 0;
+  border-right: 3.5px solid var(--os-blue-500);
+  border-radius: 6px 0 0 6px;
 }
 
 .diary-photos {

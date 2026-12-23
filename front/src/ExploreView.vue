@@ -19,8 +19,11 @@ const type = ref('')
 const sort = ref('')
 const selectedId = ref('')
 const modalAttractionId = ref('')
+const modalPlace = ref(null)
+const focusedMapPlace = ref(null)
 const detailModalOpen = ref(false)
 const viewMode = ref('details') // 'details' | 'icons' | 'map'
+const previousViewMode = ref('details')
 const inspectorTab = ref('properties') // 'properties' | 'bookmarks'
 const bookmarkModalOpen = ref(false)
 const sidebarOpen = ref(false)
@@ -115,6 +118,60 @@ const order = computed(() => sort.value || 'popularity,desc')
 
 const ymd = date => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(date)
 
+function addDaysYmd(baseYmd, days) {
+  const [y, m, d] = String(baseYmd).split('-').map(Number)
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+const todayYmd = ymd(new Date())
+const festivalStartDate = ref(todayYmd)
+const festivalEndDate = ref(addDaysYmd(todayYmd, 89))
+const maxFestivalEndDate = computed(() => addDaysYmd(festivalStartDate.value || todayYmd, 89))
+
+watch(festivalStartDate, next => {
+  const safeStart = !next || next < todayYmd ? todayYmd : next
+  if (safeStart !== festivalStartDate.value) {
+    festivalStartDate.value = safeStart
+    return
+  }
+  const maxEnd = addDaysYmd(safeStart, 89)
+  if (!festivalEndDate.value || festivalEndDate.value < safeStart) {
+    festivalEndDate.value = maxEnd
+  } else if (festivalEndDate.value > maxEnd) {
+    festivalEndDate.value = maxEnd
+  }
+})
+
+watch(festivalEndDate, next => {
+  const minEnd = festivalStartDate.value || todayYmd
+  const maxEnd = addDaysYmd(minEnd, 89)
+  if (!next || next < minEnd) festivalEndDate.value = minEnd
+  else if (next > maxEnd) festivalEndDate.value = maxEnd
+})
+
+function formatFestivalDate(value) {
+  if (!value) return ''
+  return String(value).replace(/-/g, '.')
+}
+
+function formatFestivalPeriod(place) {
+  if (!place) return '일정 미정'
+  const start = place.startDate || place.eventStartDate
+  const end = place.endDate || place.eventEndDate
+  if (start && end) {
+    return start === end
+      ? formatFestivalDate(start)
+      : `${formatFestivalDate(start)} ~ ${formatFestivalDate(end)}`
+  }
+  if (start) return `${formatFestivalDate(start)} ~`
+  return '일정 확인'
+}
+
+function isNumericId(value) {
+  return /^[1-9]\d*$/.test(String(value || '').trim())
+}
+
 function extractScheduleInfo(text = '') {
   const source = String(text || '')
   if (!source) return { dateRange: '', timeRange: '' }
@@ -134,12 +191,14 @@ const inspectorSchedule = computed(() => {
   const text = detail.value?.description || ''
   const parsed = extractScheduleInfo(text)
   const typeLabel = detail.value?.typeName || typeNames.value.get(selectedPlace.value?.typeId) || ''
-  const isFestival = /축제|행사|공연/.test(typeLabel) || detail.value?.typeId === 15
+  const isFestival = /축제|행사|공연/.test(typeLabel) || detail.value?.typeId === 15 || selectedPlace.value?.typeId === 15
   const dateRange = detail.value?.eventStartDate && detail.value?.eventEndDate
     ? `${detail.value.eventStartDate} ~ ${detail.value.eventEndDate}`
-    : festivalMatch.value?.startDate && festivalMatch.value?.endDate
-      ? `${festivalMatch.value.startDate} ~ ${festivalMatch.value.endDate}`
-      : parsed.dateRange || (isFestival ? '홈페이지·현장 안내 참고' : '')
+    : selectedPlace.value?.startDate && selectedPlace.value?.endDate
+      ? `${selectedPlace.value.startDate} ~ ${selectedPlace.value.endDate}`
+      : festivalMatch.value?.startDate && festivalMatch.value?.endDate
+        ? `${festivalMatch.value.startDate} ~ ${festivalMatch.value.endDate}`
+        : parsed.dateRange || (isFestival ? '홈페이지·현장 안내 참고' : '')
   const timeRange = formatTimeLineBreaks(
     detail.value?.operatingHours || detail.value?.useTime || parsed.timeRange
     || (isFestival ? '프로그램별 상이' : ''),
@@ -149,7 +208,10 @@ const inspectorSchedule = computed(() => {
 
 const inspectorSummary = computed(() => parseAttractionDescription(detail.value?.description || ''))
 
-const selectedPlace = computed(() => results.value.find(item => item.id === selectedId.value) || null)
+const selectedPlace = computed(() =>
+  results.value.find(item => item.id === selectedId.value)
+  || (focusedMapPlace.value && focusedMapPlace.value.id === selectedId.value ? focusedMapPlace.value : null),
+)
 
 const activeRegionLabel = computed(() => {
   if (!region.value) return '전체 지역'
@@ -163,6 +225,14 @@ const activeTypeLabel = computed(() => {
   if (!type.value) return ''
   return typeNames.value.get(Number(type.value)) || typeNames.value.get(type.value) || ''
 })
+
+const isFestivalFilter = computed(() =>
+  Number(type.value) === 15 || /축제|행사|공연/.test(activeTypeLabel.value),
+)
+
+const showDateColumn = computed(() =>
+  isFestivalFilter.value || results.value.some(item => Boolean(item.startDate || item.eventStartDate)),
+)
 
 watch(() => route.query.keyword, value => {
   const next = String(value || '')
@@ -184,34 +254,98 @@ async function loadFilters() {
 }
 onMounted(loadFilters)
 
-watch([keyword, region, type, sort], () => { page.value = 0 }, { flush: 'sync' })
-watch([keyword, region, type, page, retry, sort], ([query, regionId, typeId, currentPage, , sortOrder], _, onCleanup) => {
-  let active = true
-  loading.value = true
-  searchError.value = ''
-  results.value = []
-  const timer = setTimeout(async () => {
-    const params = new URLSearchParams({ page: currentPage, size: 24 })
-    if (query.trim()) params.set('keyword', query.trim())
-    if (regionId) params.set('regionId', regionId)
-    if (typeId) params.set('typeId', typeId)
-    params.set('sort', sortOrder || 'popularity,desc')
-    try {
-      const data = await api('/attractions?' + params)
-      if (!active) return
-      results.value = data.content.map(item => ({ ...item, id: String(item.attractionId) }))
-      total.value = data.totalElements
-      hasNext.value = data.hasNext
-    } catch (error) {
-      if (!active) return
-      searchError.value = error.message
-      hasNext.value = false
-    } finally {
-      if (active) loading.value = false
-    }
-  }, 250)
-  onCleanup(() => { active = false; clearTimeout(timer) })
-}, { immediate: true })
+watch([keyword, region, type, sort, festivalStartDate, festivalEndDate], () => { page.value = 0 }, { flush: 'sync' })
+watch(
+  [keyword, region, type, page, retry, sort, festivalStartDate, festivalEndDate],
+  ([query, regionId, typeId, currentPage, , sortOrder, startDate, endDate], _, onCleanup) => {
+    let active = true
+    loading.value = true
+    searchError.value = ''
+    results.value = []
+    const timer = setTimeout(async () => {
+      const festivalMode = Number(typeId) === 15
+        || /축제|행사|공연/.test(typeNames.value.get(Number(typeId)) || '')
+
+      if (festivalMode) {
+        const safeStart = startDate && startDate >= todayYmd ? startDate : todayYmd
+        const maxEnd = addDaysYmd(safeStart, 89)
+        const safeEnd = endDate && endDate >= safeStart && endDate <= maxEnd ? endDate : maxEnd
+        const fParams = new URLSearchParams({
+          startDate: safeStart,
+          endDate: safeEnd,
+          page: String(currentPage),
+          size: '24',
+        })
+        if (regionId) fParams.set('regionId', String(regionId))
+        if (query.trim()) fParams.set('keyword', query.trim())
+        try {
+          const data = await api('/festivals?' + fParams)
+          if (!active) return
+          const mapped = (Array.isArray(data?.content) ? data.content : [])
+            .map(item => ({
+              id: item.attractionId ? String(item.attractionId) : `festival-${item.contentId}`,
+              attractionId: item.attractionId ?? null,
+              contentId: item.contentId,
+              name: item.title,
+              typeId: 15,
+              typeName: '축제·공연·행사',
+              address: item.address || '',
+              thumbnailUrl: item.imageUrl || '',
+              latitude: item.latitude,
+              longitude: item.longitude,
+              startDate: item.startDate || '',
+              endDate: item.endDate || '',
+              bookmarked: item.attractionId ? bookmarkedIds.value.has(String(item.attractionId)) : false,
+            }))
+            .sort((a, b) => {
+              const s = (a.startDate || '9999-12-31').localeCompare(b.startDate || '9999-12-31')
+              if (s !== 0) return s
+              const e = (a.endDate || '9999-12-31').localeCompare(b.endDate || '9999-12-31')
+              if (e !== 0) return e
+              return String(a.name || '').localeCompare(String(b.name || ''), 'ko')
+            })
+          results.value = mapped
+          total.value = Number(data?.totalElements ?? mapped.length)
+          hasNext.value = Boolean(data?.hasNext)
+          loading.value = false
+          return
+        } catch {
+          // Fallback to DB attractions when TourAPI festival endpoint is unavailable
+        }
+      }
+
+      const params = new URLSearchParams({ page: currentPage, size: 24 })
+      if (query.trim()) params.set('keyword', query.trim())
+      if (regionId) params.set('regionId', regionId)
+      if (typeId) params.set('typeId', typeId)
+      params.set('sort', sortOrder || 'popularity,desc')
+      try {
+        const data = await api('/attractions?' + params)
+        if (!active) return
+        const mapped = data.content.map(item => ({ ...item, id: String(item.attractionId) }))
+        if (festivalMode) {
+          mapped.sort((a, b) => {
+            const s = (a.startDate || a.eventStartDate || '9999-12-31')
+              .localeCompare(b.startDate || b.eventStartDate || '9999-12-31')
+            if (s !== 0) return s
+            return String(a.name || '').localeCompare(String(b.name || ''), 'ko')
+          })
+        }
+        results.value = mapped
+        total.value = data.totalElements
+        hasNext.value = data.hasNext
+      } catch (error) {
+        if (!active) return
+        searchError.value = error.message
+        hasNext.value = false
+      } finally {
+        if (active) loading.value = false
+      }
+    }, 250)
+    onCleanup(() => { active = false; clearTimeout(timer) })
+  },
+  { immediate: true },
+)
 
 const activeDetailId = computed(() => modalAttractionId.value || linkedId.value || selectedId.value)
 
@@ -230,8 +364,8 @@ watch([selectedId, () => auth.member?.memberId], async ([id, memberId], _, onCle
   rewardPreview.value = null
   festivalMatch.value = null
   bookmarkError.value = ''
-  detailLoading.value = Boolean(id)
-  if (!id) return
+  detailLoading.value = isNumericId(id)
+  if (!isNumericId(id)) return
   try {
     const data = await (memberId == null ? api('/attractions/' + id) : auth.request('/attractions/' + id))
     if (!active) return
@@ -426,22 +560,76 @@ function handleModalBookmarkChanged({ attractionId, bookmarked }) {
   }
 }
 
-function openDetailById(id) {
+function openDetailById(id, placeObj = null) {
   const normalized = String(id || '')
   if (!normalized) return
-  if (results.value.some(item => item.id === normalized)) selectedId.value = normalized
-  modalAttractionId.value = normalized
+  const fromResults = results.value.find(item => item.id === normalized)
+  if (fromResults) {
+    selectedId.value = normalized
+    modalPlace.value = fromResults
+  } else if (placeObj) {
+    modalPlace.value = {
+      ...placeObj,
+      id: String(placeObj.attractionId ?? placeObj.id ?? normalized),
+      attractionId: placeObj.attractionId ?? (isNumericId(normalized) ? Number(normalized) : null),
+    }
+  } else {
+    modalPlace.value = null
+  }
+  modalAttractionId.value = isNumericId(normalized) ? normalized : ''
   detailModalOpen.value = true
 }
 
 function closeDetailModal() {
   detailModalOpen.value = false
   modalAttractionId.value = ''
+  modalPlace.value = null
   if (linkedId.value) {
     const query = { ...route.query }
     delete query.attractionId
     router.replace({ path: '/explore', query })
   }
+}
+
+function setViewMode(nextMode) {
+  if (nextMode !== 'map') {
+    previousViewMode.value = nextMode
+    focusedMapPlace.value = null
+  } else if (viewMode.value !== 'map') {
+    previousViewMode.value = viewMode.value
+  }
+  viewMode.value = nextMode
+}
+
+function closeMapView() {
+  focusedMapPlace.value = null
+  viewMode.value = previousViewMode.value === 'icons' ? 'icons' : 'details'
+}
+
+function handleShowOnMap(placeData = null) {
+  const source = placeData || modalPlace.value || selectedPlace.value
+  const targetId = String(
+    source?.attractionId ?? source?.id ?? modalAttractionId.value ?? selectedId.value ?? '',
+  )
+  if (source && targetId) {
+    const thumbnail = source.thumbnailUrl || (Array.isArray(source.imageUrls) ? source.imageUrls[0] : '') || ''
+    focusedMapPlace.value = {
+      ...source,
+      id: targetId,
+      attractionId: source.attractionId ?? (isNumericId(targetId) ? Number(targetId) : null),
+      name: source.name || '',
+      address: source.address || '',
+      thumbnailUrl: thumbnail,
+      latitude: source.latitude != null ? Number(source.latitude) : source.latitude,
+      longitude: source.longitude != null ? Number(source.longitude) : source.longitude,
+    }
+    selectedId.value = targetId
+  }
+  if (viewMode.value !== 'map') {
+    previousViewMode.value = viewMode.value
+  }
+  viewMode.value = 'map'
+  closeDetailModal()
 }
 
 function onKeydown(event) {
@@ -452,32 +640,47 @@ onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 const mapStops = computed(() => {
-  const places = results.value.filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
+  const combined = [...results.value]
+  if (
+    focusedMapPlace.value
+    && !combined.some(item => item.id === focusedMapPlace.value.id)
+  ) {
+    combined.unshift(focusedMapPlace.value)
+  }
+  const places = combined.filter(
+    item => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)),
+  )
   if (!places.length) return []
-  const latitudes = places.map(item => item.latitude)
-  const longitudes = places.map(item => item.longitude)
+  const latitudes = places.map(item => Number(item.latitude))
+  const longitudes = places.map(item => Number(item.longitude))
   const north = Math.max(...latitudes)
   const west = Math.min(...longitudes)
   const height = north - Math.min(...latitudes)
   const width = Math.max(...longitudes) - west
   return places.map(item => ({
     ...item,
+    latitude: Number(item.latitude),
+    longitude: Number(item.longitude),
     description: item.id === (linkedId.value || selectedId.value) && detail.value
       ? [detail.value.address, detail.value.description, detail.value.telephone].filter(Boolean).join(' · ')
       : item.address,
-    x: width ? 12 + (item.longitude - west) / width * 76 : 50,
-    y: height ? 15 + (north - item.latitude) / height * 70 : 50,
+    x: width ? 12 + (Number(item.longitude) - west) / width * 76 : 50,
+    y: height ? 15 + (north - Number(item.latitude)) / height * 70 : 50,
   }))
 })
 
 watch(results, items => {
+  if (focusedMapPlace.value && focusedMapPlace.value.id === selectedId.value) return
   if (!items.some(place => place.id === selectedId.value)) selectedId.value = ''
 })
 
 async function selectPlace(place) {
   selectedId.value = place.id
   inspectorTab.value = 'properties'
-  modalAttractionId.value = place.id
+  modalPlace.value = place
+  modalAttractionId.value = isNumericId(place.attractionId ?? place.id)
+    ? String(place.attractionId ?? place.id)
+    : ''
   detailModalOpen.value = true
   await nextTick()
   const heading = selectionHeading.value
@@ -522,7 +725,10 @@ function reset() {
   region.value = ''
   type.value = ''
   sort.value = ''
+  festivalStartDate.value = todayYmd
+  festivalEndDate.value = addDaysYmd(todayYmd, 89)
   selectedId.value = ''
+  focusedMapPlace.value = null
   expandedProvinceId.value = null
 }
 </script>
@@ -589,7 +795,7 @@ function reset() {
           type="button"
           class="os-btn os-btn--sm"
           :aria-pressed="viewMode === 'details'"
-          @click="viewMode = 'details'"
+          @click="setViewMode('details')"
         >
           <OsIcon name="list" :size="14" />
           <span>상세 목록</span>
@@ -598,7 +804,7 @@ function reset() {
           type="button"
           class="os-btn os-btn--sm"
           :aria-pressed="viewMode === 'icons'"
-          @click="viewMode = 'icons'"
+          @click="setViewMode('icons')"
         >
           <OsIcon name="grid" :size="14" />
           <span>큰 아이콘</span>
@@ -607,7 +813,7 @@ function reset() {
           type="button"
           class="os-btn os-btn--sm"
           :aria-pressed="viewMode === 'map'"
-          @click="viewMode = 'map'"
+          @click="setViewMode('map')"
         >
           <OsIcon name="map" :size="14" />
           <span>지도</span>
@@ -615,7 +821,7 @@ function reset() {
       </div>
     </div>
 
-    <!-- Sub-toolbar: Sort & Quick Shortcuts -->
+    <!-- Sub-toolbar: Sort & Festival Date Range Filter -->
     <div class="os-toolbar explore__subbar">
       <label class="explore__sort-wrap">
         <span class="os-meta explore__sort-label">정렬</span>
@@ -631,6 +837,30 @@ function reset() {
           </option>
         </select>
       </label>
+
+      <div v-if="isFestivalFilter" class="explore__festival-dates" role="group" aria-label="축제·행사 기간 선택">
+        <span class="os-meta explore__sort-label">
+          <OsIcon name="calendar" :size="12" />
+          <span>행사 기간</span>
+        </span>
+        <input
+          v-model="festivalStartDate"
+          type="date"
+          class="os-input os-mono explore__date-input"
+          :min="todayYmd"
+          aria-label="행사 시작일"
+        >
+        <span class="os-meta" aria-hidden="true">~</span>
+        <input
+          v-model="festivalEndDate"
+          type="date"
+          class="os-input os-mono explore__date-input"
+          :min="festivalStartDate"
+          :max="maxFestivalEndDate"
+          aria-label="행사 종료일"
+        >
+        <span class="os-badge os-badge--lime explore__date-order">날짜 오름차순</span>
+      </div>
     </div>
 
     <div ref="discoveryWrap" class="explore__discovery">
@@ -703,13 +933,14 @@ function reset() {
                 class="os-nav explore__sublist"
               >
                 <li class="explore__sublist-head">
-                  <span class="os-meta">{{ prov.regionName }} 상세 지역</span>
                   <button
                     type="button"
                     class="explore__sublist-collapse"
+                    :aria-label="`${prov.regionName} 하위 지역 접기`"
                     @click="expandedProvinceId = null"
                   >
-                    접기
+                    <OsIcon name="chevron-up" :size="11" />
+                    <span>접기</span>
                   </button>
                 </li>
                 <li v-for="sub in subRegionsByParent.get(prov.regionId)" :key="sub.regionId">
@@ -746,7 +977,7 @@ function reset() {
           </div>
         </div>
 
-        <div v-else-if="!results.length" class="os-empty explore__state" role="status">
+        <div v-else-if="!results.length && !(viewMode === 'map' && mapStops.length)" class="os-empty explore__state" role="status">
           <OsIcon name="folder" :size="42" />
           <p>조건에 맞는 관광지가 없습니다.</p>
           <button v-if="hasFilters" type="button" class="os-btn os-btn--sm" @click="reset">
@@ -760,6 +991,7 @@ function reset() {
             <thead>
               <tr>
                 <th scope="col">이름</th>
+                <th v-if="showDateColumn" scope="col" class="explore__col-date">기간</th>
                 <th scope="col" class="explore__col-type">유형</th>
                 <th scope="col" class="explore__col-addr">주소</th>
                 <th scope="col" class="explore__col-bm" aria-label="북마크">
@@ -798,12 +1030,16 @@ function reset() {
                     <span class="explore__place-name">{{ place.name }}</span>
                   </div>
                 </td>
+                <td v-if="showDateColumn" class="explore__col-date">
+                  <span class="explore__date-pill os-mono">{{ formatFestivalPeriod(place) }}</span>
+                </td>
                 <td class="explore__col-type">
-                  <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
+                  <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || place.typeName || '관광지' }}</span>
                 </td>
                 <td class="explore__col-addr os-muted">{{ place.address || '—' }}</td>
                 <td class="explore__col-bm" @click.stop>
                   <button
+                    v-if="isNumericId(place.attractionId ?? place.id)"
                     type="button"
                     class="explore__row-star"
                     :class="{ 'is-bookmarked': isPlaceBookmarked(place) }"
@@ -817,6 +1053,7 @@ function reset() {
                       <path d="M12 3.2l2.75 5.57 6.15.9-4.45 4.34 1.05 6.12L12 17.24l-5.5 2.89 1.05-6.12-4.45-4.34 6.15-.9L12 3.2z" />
                     </svg>
                   </button>
+                  <span v-else class="os-meta">—</span>
                 </td>
               </tr>
             </tbody>
@@ -838,6 +1075,7 @@ function reset() {
               @keydown.space.prevent="selectPlace(place)"
             >
               <button
+                v-if="isNumericId(place.attractionId ?? place.id)"
                 type="button"
                 class="explore__row-star explore__tile-star"
                 :class="{ 'is-bookmarked': isPlaceBookmarked(place) }"
@@ -858,8 +1096,12 @@ function reset() {
                 </span>
               </span>
               <span class="explore__tile-meta">
-                <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || '관광지' }}</span>
+                <span class="os-badge os-badge--blue">{{ typeNames.get(place.typeId) || place.typeName || '관광지' }}</span>
                 <strong class="explore__tile-name">{{ place.name }}</strong>
+                <span v-if="showDateColumn" class="explore__tile-date os-mono">
+                  <OsIcon name="calendar" :size="11" />
+                  <span>{{ formatFestivalPeriod(place) }}</span>
+                </span>
                 <small class="explore__tile-addr">{{ place.address || '주소 정보 없음' }}</small>
               </span>
             </div>
@@ -868,12 +1110,31 @@ function reset() {
 
         <!-- View 3: Map View -->
         <div v-else class="explore__map-pane">
+          <div class="explore__map-bar">
+            <div class="explore__map-bar-info">
+              <OsIcon name="map" :size="14" />
+              <strong>지도 보기</strong>
+              <span v-if="focusedMapPlace?.name || selectedPlace?.name" class="os-badge os-badge--blue explore__map-place-pill">
+                {{ focusedMapPlace?.name || selectedPlace?.name }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="os-btn os-btn--sm explore__map-close"
+              title="지도 닫기"
+              aria-label="지도 닫기"
+              @click="closeMapView"
+            >
+              <OsIcon name="close" :size="13" />
+              <span>닫기</span>
+            </button>
+          </div>
           <TravelMap
             v-model="selectedId"
             class="explore__map-viewer"
             :stops="mapStops"
             map-label="관광지 위치 개략도"
-            @update:model-value="id => id && openDetailById(id)"
+            @detail="stop => stop && openDetailById(stop.attractionId ?? stop.id, stop)"
           />
         </div>
 
@@ -1068,10 +1329,19 @@ function reset() {
                 v-if="viewMode !== 'map'"
                 type="button"
                 class="os-btn os-btn--block"
-                @click="viewMode = 'map'"
+                @click="setViewMode('map')"
               >
                 <OsIcon name="map" :size="14" />
                 <span>지도에서 위치 보기</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="os-btn os-btn--block"
+                @click="closeMapView"
+              >
+                <OsIcon name="close" :size="13" />
+                <span>지도 닫기</span>
               </button>
               <template v-if="detail">
                 <button
@@ -1175,12 +1445,12 @@ function reset() {
     <AttractionDetailModal
       :open="detailModalOpen"
       :attraction-id="activeDetailId"
-      :fallback-place="selectedPlace"
+      :fallback-place="modalPlace || selectedPlace"
       :type-names="typeNames"
-      :show-map-action="Boolean(selectedPlace && viewMode !== 'map')"
+      :show-map-action="true"
       @close="closeDetailModal"
       @bookmark-changed="handleModalBookmarkChanged"
-      @show-on-map="viewMode = 'map'; closeDetailModal()"
+      @show-on-map="handleShowOnMap"
     />
 
     <!-- Bottom Explorer Status Bar -->
@@ -1272,8 +1542,35 @@ button.explore__crumb:hover {
 }
 
 .explore__subbar {
-  gap: 8px;
+  gap: 10px;
   padding-block: 6px;
+  flex-wrap: wrap;
+}
+
+.explore__festival-dates {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--os-line);
+}
+
+.explore__festival-dates .explore__sort-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explore__date-input {
+  width: auto;
+  min-height: 28px;
+  padding: 2px 7px;
+  font-size: var(--os-text-xs);
+}
+
+.explore__date-order {
+  font-size: 10.5px;
 }
 
 .explore__sort-wrap {
@@ -1401,24 +1698,30 @@ button.explore__crumb:hover {
 .explore__sublist-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 2px 6px 4px;
-  font-size: var(--os-text-xs);
+  padding: 2px 2px 5px;
 }
 
 .explore__sublist-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
   border: 1px solid var(--os-line);
-  border-radius: var(--os-radius-xs);
-  background: var(--os-white);
+  border-radius: var(--os-radius-sm);
+  background: linear-gradient(180deg, #ffffff 0%, var(--os-sky-50) 100%);
   color: var(--os-blue-700);
-  padding: 1px 6px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  transition: background var(--os-fast), border-color var(--os-fast), color var(--os-fast);
 }
 
 .explore__sublist-collapse:hover {
+  border-color: var(--os-blue-400);
   background: var(--os-sky-100);
+  color: var(--os-blue-700);
 }
 
 .explore__subitem {
@@ -1465,6 +1768,24 @@ button.explore__crumb:hover {
 .explore__table td {
   vertical-align: middle;
   border-bottom: 1px solid var(--os-line-soft);
+}
+
+.explore__col-date {
+  width: 174px;
+  white-space: nowrap;
+}
+
+.explore__date-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: 999px;
+  background: var(--os-lime-soft);
+  color: var(--os-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .explore__col-type {
@@ -1609,6 +1930,24 @@ button.explore__crumb:hover {
   white-space: nowrap;
 }
 
+.explore__tile-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--os-lime-border);
+  border-radius: var(--os-radius-xs);
+  background: var(--os-lime-soft);
+  color: var(--os-ink);
+  font-size: 10px;
+  font-weight: 700;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .explore__tile-addr {
   font-size: var(--os-text-xs);
   color: var(--os-ink-3);
@@ -1621,8 +1960,52 @@ button.explore__crumb:hover {
 .explore__map-pane {
   flex: 1;
   min-height: 0;
-  padding: 12px;
+  padding: 10px 12px 12px;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.explore__map-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: linear-gradient(180deg, #ffffff 0%, var(--os-sky-50) 100%);
+  flex: none;
+}
+
+.explore__map-bar-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--os-blue-700);
+  font-size: var(--os-text-xs);
+}
+
+.explore__map-place-pill {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore__map-close {
+  flex: none;
+  gap: 4px;
+  border-color: var(--os-line-strong);
+  background: var(--os-white);
+  color: var(--os-ink);
+}
+
+.explore__map-close:hover {
+  border-color: var(--os-blue-500);
+  background: var(--os-sky-100);
+  color: var(--os-blue-700);
 }
 
 .explore__map-viewer {

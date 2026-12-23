@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { resolveMediaUrl } from './api'
 import { useAuth } from './stores/auth'
@@ -17,7 +17,6 @@ const previewProfile = {
   memberId: 0, loginId: 'preview-traveler', email: 'traveler@example.test',
   nickname: '제주를 걷는 여행자', profileImageUrl: null, emailVerified: true,
 }
-const previewPreferences = ref([{ type: 'COMPANION', value: 'FRIENDS' }, { type: 'PLACE', value: 'SEA' }])
 const auth = useAuth()
 const router = useRouter()
 const route = useRoute()
@@ -28,6 +27,7 @@ const profileImageBusy = ref(false)
 const profileFileInput = ref(null)
 const error = ref('')
 const message = ref('')
+let messageTimer = null
 const socialConnections = ref([])
 const socialConnectionsLoaded = ref(false)
 const socialBusy = ref(false)
@@ -37,10 +37,29 @@ const panel = ref(route.query.social === 'withdraw_confirm' ? 'withdraw' : 'prof
 const hasNaverConnection = computed(() => socialConnections.value.includes('NAVER'))
 const hasKakaoConnection = computed(() => socialConnections.value.includes('KAKAO'))
 const isLinkConfirm = computed(() => route.query.social === 'link_confirm')
-const preferences = ref([])
-const preferencesLoaded = ref(false)
 const personaProfileKey = 'enjoytrip.planner.profile.v1'
 const savedPersonaAnswers = ref(null)
+
+function clearMessageToast() {
+  if (messageTimer) {
+    clearTimeout(messageTimer)
+    messageTimer = null
+  }
+  message.value = ''
+}
+
+function showToast(text, duration = 2600) {
+  clearMessageToast()
+  message.value = text
+  messageTimer = setTimeout(() => {
+    message.value = ''
+    messageTimer = null
+  }, duration)
+}
+
+onBeforeUnmount(() => {
+  if (messageTimer) clearTimeout(messageTimer)
+})
 
 function loadSavedPersona() {
   const raw = readLocal(personaProfileKey, null)
@@ -54,35 +73,6 @@ const personaResult = computed(() => {
   return analyze(savedPersonaAnswers.value)
 })
 
-async function sharePersonaResult() {
-  if (!personaResult.value) return
-  const p = personaResult.value
-  const text = [p.name, p.style, p.tags.map(tag => '#' + tag).join(' ')].filter(Boolean).join('\n')
-  try {
-    if (navigator.share) await navigator.share({ title: '나의 TRIPBIT 여행 유형', text })
-    else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text)
-      message.value = '여행 유형 결과를 클립보드에 복사했습니다.'
-    } else {
-      message.value = text
-    }
-  } catch (cause) {
-    if (cause?.name !== 'AbortError') message.value = text
-  }
-}
-const groups = {
-  COMPANION: ['동행', 'SOLO:혼자', 'PARTNER:연인', 'FRIENDS:친구', 'FAMILY:가족', 'COLLEAGUES:동료', 'PET:반려동물', 'GROUP:단체 여행', 'UNDECIDED:미정'],
-  TRAVEL_GOAL: ['여행 목적', 'HEALING:힐링', 'FOOD:미식', 'ADVENTURE:모험', 'PHOTO:사진', 'HISTORY_CULTURE:역사·문화', 'SHOPPING:쇼핑', 'NATURE:자연', 'ACTIVITY:액티비티', 'LANDMARK_COLLECTION:랜드마크 수집'],
-  SPENDING_STYLE: ['소비 스타일', 'FRUGAL:절약', 'VALUE:가성비', 'SELECTIVE:선택적 소비', 'SPLURGE:아낌없이'],
-  PACE: ['여행 속도', 'SLOW:느긋하게', 'BALANCED:균형 있게', 'PACKED:알차게', 'FULL_DAY:하루 종일'],
-  PLACE: ['선호 장소', 'SEA:바다', 'MOUNTAIN:산', 'FOREST:숲', 'CITY_NIGHT:야경', 'RURAL_VILLAGE:시골 마을', 'CAFE:카페', 'HISTORIC_SITE:유적지', 'MARKET:시장', 'THEME_PARK:테마파크', 'FESTIVAL:축제', 'FAMOUS_ATTRACTION:유명 명소', 'HIDDEN_GEM:숨은 명소', 'MUSEUM:박물관', 'SPA:온천·스파', 'VIEWPOINT:전망대', 'LANDMARK:랜드마크'],
-  PLANNING_STYLE: ['계획 스타일', 'DETAILED:세부 계획', 'MODERATE:주요 장소만', 'SPONTANEOUS:즉흥'],
-  FOOD: ['선호 음식', 'LOCAL_RECOMMENDED:현지인 추천', 'FAMOUS:유명 맛집', 'STREET_FOOD:길거리 음식', 'TRADITIONAL:전통 음식', 'CAFE_DESSERT:카페·디저트', 'FINE_DINING:파인 다이닝', 'VALUE:가성비', 'NO_PREFERENCE:선호 없음'],
-}
-const priority = ['FOOD:음식', 'ACCOMMODATION:숙소', 'SIGHTSEEING:관광', 'EXPERIENCE:체험', 'REST:휴식', 'PHOTO:사진', 'SAVINGS:비용 절약']
-for (let rank = 1; rank <= 3; rank++) groups['PRIORITY_' + rank] = [rank + '순위', ...priority]
-const multi = ['TRAVEL_GOAL', 'PLACE']
-
 const sections = [
   { id: 'profile', label: '프로필', icon: 'user' },
   { id: 'preferences', label: '여행 취향', icon: 'sparkle' },
@@ -93,7 +83,7 @@ const sections = [
 async function run(operation) {
   busy.value = true
   error.value = ''
-  message.value = ''
+  clearMessageToast()
   try { await operation() } catch (cause) { error.value = cause.message }
   finally { busy.value = false }
 }
@@ -213,7 +203,7 @@ async function uploadProfileFile(file) {
   }
   profileImageBusy.value = true
   error.value = ''
-  message.value = ''
+  clearMessageToast()
   try {
     const formData = new FormData()
     formData.append('file', file)
@@ -221,7 +211,7 @@ async function uploadProfileFile(file) {
     const data = await auth.request('/media/images', { method: 'POST', body: formData })
     if (data?.url) {
       form.value.profileImageUrl = data.url
-      message.value = '프로필 사진을 업로드했습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.'
+      showToast('프로필 사진을 업로드했습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.', 3200)
     }
   } catch (cause) {
     error.value = cause.message || '프로필 사진을 업로드하지 못했습니다.'
@@ -235,7 +225,7 @@ async function importProfileImageUrl(url) {
   if (!clean || props.preview || profileImageBusy.value) return
   profileImageBusy.value = true
   error.value = ''
-  message.value = ''
+  clearMessageToast()
   try {
     const data = await auth.request('/media/images/from-url', {
       method: 'POST',
@@ -243,7 +233,7 @@ async function importProfileImageUrl(url) {
     })
     if (data?.url) {
       form.value.profileImageUrl = data.url
-      message.value = '프로필 사진을 가져왔습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.'
+      showToast('프로필 사진을 가져왔습니다. 아래 "프로필 저장"을 눌러 반영해 주세요.', 3200)
     }
   } catch (cause) {
     error.value = cause.message || '이미지 주소를 가져오지 못했습니다.'
@@ -286,40 +276,19 @@ function saveProfile() {
     if (!Object.keys(body).length) return
     if (props.preview) showProfile({ ...profile.value, ...body })
     else showProfile(await auth.request('/members/me', { method: 'PATCH', body }))
-    message.value = '프로필을 저장했습니다.'
+    showToast('프로필을 저장했습니다.')
   })
 }
 
 function open(next) {
   panel.value = next
   error.value = ''
-  message.value = ''
+  clearMessageToast()
   const { nickname, profileImageUrl } = form.value
   form.value = { nickname, profileImageUrl }
   if (next === 'preferences') {
     loadSavedPersona()
-    preferencesLoaded.value = false
-    return run(async () => {
-      preferences.value = props.preview ? [...previewPreferences.value] : (await auth.request('/members/me/preferences')).preferences
-      preferencesLoaded.value = true
-    })
   }
-}
-
-function select(type, value, checked) {
-  const updated = preferences.value.filter(item => item.type !== type || (multi.includes(type) && item.value !== value))
-  if (checked && value) updated.push({ type, value })
-  preferences.value = updated
-}
-
-function savePreferences() {
-  return run(async () => {
-    if (props.preview) previewPreferences.value = [...preferences.value]
-    else preferences.value = (await auth.request('/members/me/preferences', {
-      method: 'PUT', body: { preferences: preferences.value },
-    })).preferences
-    message.value = '여행 취향을 저장했습니다.'
-  })
 }
 
 function updateSecurity() {
@@ -337,9 +306,9 @@ function updateSecurity() {
         if (profile.value?.loginId) {
           await auth.login({ loginId: profile.value.loginId, password: newPassword })
         }
-        message.value = '비밀번호를 변경했습니다. 로그인 상태가 그대로 유지됩니다.'
+        showToast('비밀번호를 변경했습니다. 로그인 상태가 그대로 유지됩니다.', 3200)
       } catch {
-        message.value = '비밀번호를 변경했습니다. 보안상 필요 시 다시 로그인해 주세요.'
+        showToast('비밀번호를 변경했습니다. 보안상 필요 시 다시 로그인해 주세요.', 3200)
       }
       return
     }
@@ -371,6 +340,13 @@ function confirmWithdrawal() {
 
 <template>
   <div class="os-app cp-app">
+    <Transition name="cp-toast-fade">
+      <div v-if="message" class="cp-toast" role="status" aria-live="polite">
+        <OsIcon name="check" :size="14" />
+        <span>{{ message }}</span>
+      </div>
+    </Transition>
+
     <div v-if="preview" class="os-toolbar cp-preview-bar" role="status">
       <OsIcon name="info" :size="15"/>
       <span class="cp-preview-text">UI 미리보기 · 예시 프로필이며 변경 내용은 새로고침하면 초기화됩니다.</span>
@@ -427,7 +403,6 @@ function confirmWithdrawal() {
       <section class="os-content cp-content" aria-label="설정 시트">
         <div class="cp-feedback">
           <p v-if="error" class="os-alert" role="alert">{{ error }}</p>
-          <p v-if="message" class="os-alert os-alert--ok" role="status">{{ message }}</p>
           <p v-if="busy" class="os-alert os-alert--info" role="status">처리 중…</p>
         </div>
 
@@ -624,7 +599,7 @@ function confirmWithdrawal() {
           </fieldset>
         </div>
 
-        <!-- 여행 취향 (여행 유형 테스트 결과 카드 캐러셀) -->
+        <!-- 여행 취향 (여행 유형 테스트 결과 카드) -->
         <div v-else-if="panel === 'preferences'" class="cp-sheet cp-sheet--wide">
           <!-- 여행 유형 테스트를 아직 하지 않은 경우 -->
           <div v-if="!personaResult" class="os-well cp-persona-empty">
@@ -637,69 +612,19 @@ function confirmWithdrawal() {
             </div>
             <RouterLink class="os-btn os-btn--primary" to="/travel-test">
               <OsIcon name="sparkle" :size="14" />
-              <span>여행 유형 테스트 하러 이동하기 →</span>
+              <span>테스트 하러 가기</span>
             </RouterLink>
           </div>
 
-          <!-- 여행 유형 테스트 완료 결과지 (Y2K 레트로 데스크탑 캐릭터 쇼케이스) -->
+          <!-- 여행 유형 테스트 완료 결과 카드 -->
           <div v-else class="cp-persona-shell">
             <PersonaDesktopResult
               :profile="personaResult"
               :answers="savedPersonaAnswers"
               mode="account"
               heading-tag="h3"
-              @plan="reg => router.push({ path: '/planner', query: reg ? { region: reg } : {} })"
-              @retake="router.push('/travel-test')"
-              @share="sharePersonaResult"
             />
           </div>
-
-          <!-- 서버 저장 세부 취향 (접힘 상태 유지로 기존 API 기능 보존) -->
-          <details class="os-well cp-pref-details">
-            <summary class="cp-pref-details__summary">
-              <OsIcon name="edit" :size="13" />
-              <span>세부 서버 취향 항목 직접 편집</span>
-            </summary>
-            <div class="cp-pref-details__body">
-              <p v-if="!preferencesLoaded && !error" class="os-meta" role="status">여행 취향 정보를 불러오는 중…</p>
-              <form v-else-if="preferencesLoaded" class="cp-form" @submit.prevent="savePreferences">
-                <fieldset v-for="([label, ...options], type) in groups" :key="type" class="os-group" :disabled="busy">
-                  <legend>{{ label }}</legend>
-                  <div v-if="multi.includes(type)" class="cp-chip-grid">
-                    <label
-                      v-for="option in options"
-                      :key="option"
-                      class="os-chip cp-check-chip"
-                      :class="{ 'is-active': preferences.some(item => item.type === type && item.value === option.split(':')[0]) }"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="preferences.some(item => item.type === type && item.value === option.split(':')[0])"
-                        @change="select(type, option.split(':')[0], $event.target.checked)"
-                      >
-                      <span>{{ option.split(':')[1] }}</span>
-                    </label>
-                  </div>
-                  <label v-else class="os-field">
-                    <select
-                      class="os-select"
-                      :aria-label="label"
-                      :value="preferences.find(item => item.type === type)?.value || ''"
-                      @change="select(type, $event.target.value, true)"
-                    >
-                      <option value="">선택 안 함</option>
-                      <option v-for="option in options" :key="option" :value="option.split(':')[0]">
-                        {{ option.split(':')[1] }}
-                      </option>
-                    </select>
-                  </label>
-                </fieldset>
-                <div class="cp-actions">
-                  <button class="os-btn os-btn--primary" :disabled="busy">여행 취향 저장</button>
-                </div>
-              </form>
-            </div>
-          </details>
         </div>
 
         <!-- 비밀번호 변경 -->
@@ -865,6 +790,38 @@ function confirmWithdrawal() {
 
 .cp-feedback:empty {
   display: none;
+}
+
+.cp-toast {
+  position: fixed;
+  top: calc(var(--os-topbar-h, 38px) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 760;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 212, 160, 0.72);
+  background: rgba(16, 44, 72, 0.94);
+  color: #f4fbff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(10, 26, 52, 0.28);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.cp-toast-fade-enter-active,
+.cp-toast-fade-leave-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.cp-toast-fade-enter-from,
+.cp-toast-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -10px);
 }
 
 .cp-sheet {
@@ -1176,29 +1133,7 @@ function confirmWithdrawal() {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
-  padding: 20px 16px 24px;
-  border: 1px solid var(--os-line);
-  border-radius: 16px;
-  background: #ffffff;
-}
-
-.cp-pref-details {
-  padding: 10px 12px;
-}
-
-.cp-pref-details__summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--os-ink-2);
-}
-
-.cp-pref-details__body {
-  padding-top: 12px;
+  padding: 4px 0;
 }
 
 .cp-load-state {

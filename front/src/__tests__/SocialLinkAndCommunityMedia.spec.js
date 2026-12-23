@@ -331,9 +331,12 @@ describe('계정 여행 취향 결과지 및 비밀번호 변경 세션 유지',
 
     let reloginCalled = false
     vi.stubGlobal('fetch', vi.fn(async (url, options) => {
-      if (url.endsWith('/members/me')) return ok(member)
+      if (url.endsWith('/members/me') && (!options?.method || options.method === 'GET')) return ok(member)
+      if (url.endsWith('/members/me') && options?.method === 'PATCH') {
+        const body = JSON.parse(options.body)
+        return ok({ ...member, ...body })
+      }
       if (url.endsWith('/auth/social/connections')) return ok({ providers: [] })
-      if (url.endsWith('/members/me/preferences')) return ok({ preferences: [] })
       if (url.endsWith('/members/me/password')) {
         expect(options.method).toBe('PATCH')
         return ok(null)
@@ -350,13 +353,28 @@ describe('계정 여행 취향 결과지 및 비밀번호 변경 세션 유지',
     const view = mount(AccountView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
-      // 1) Open 여행 취향 without saved quiz -> shows 이동하기 link to /travel-test
+      // 0) Saving profile displays top floating toast popup (not static inline alert)
+      vi.useFakeTimers()
+      const nickInput = view.get('input[minlength="2"]')
+      await nickInput.setValue('새닉네임')
+      await view.get('form.cp-form').trigger('submit')
+      await flushPromises()
+      expect(view.find('.cp-toast').exists()).toBe(true)
+      expect(view.get('.cp-toast').text()).toContain('프로필을 저장했습니다.')
+      expect(view.find('.cp-feedback .os-alert--ok').exists()).toBe(false)
+      vi.advanceTimersByTime(3000)
+      await flushPromises()
+      expect(view.find('.cp-toast').exists()).toBe(false)
+      vi.useRealTimers()
+
+      // 1) Open 여행 취향 without saved quiz -> shows '테스트 하러 가기' link and no server preference editor
       await view.findAll('button[role="tab"]').find(b => b.text().includes('여행 취향')).trigger('click')
       await flushPromises()
-      expect(view.text()).toContain('여행 유형 테스트 하러 이동하기')
+      expect(view.text()).toContain('테스트 하러 가기')
+      expect(view.text()).not.toContain('세부 서버 취향 항목 직접 편집')
       expect(view.get('a[href="/travel-test"]').exists()).toBe(true)
 
-      // 2) Save quiz result and reopen 여행 취향 -> renders persona result sheet
+      // 2) Save quiz result and reopen 여행 취향 -> renders ONLY persona result card (no action buttons)
       localStorage.setItem('enjoytrip.planner.profile.v1', JSON.stringify({
         0: ['친구'],
         1: ['인생샷'],
@@ -368,12 +386,13 @@ describe('계정 여행 취향 결과지 및 비밀번호 변경 세션 유지',
       expect(view.text()).toContain('셔터를 멈출 수 없는 여행가')
       expect(view.text()).toContain('MY TRAVEL TYPE')
       expect(view.find('.rt-char-svg, .rt-char-png').exists()).toBe(true)
-      await view.findAll('button.rt-quiet-tab').find(b => b.text().includes('성향 분석')).trigger('click')
-      await flushPromises()
-      expect(view.text()).toContain('TRAIT ANALYTICS')
-      await view.findAll('button.rt-quiet-tab').find(b => b.text().includes('추천 여행지')).trigger('click')
-      await flushPromises()
-      expect(view.text()).toContain('RECOMMENDED SPOTS')
+      expect(view.findAll('button.rt-quiet-tab')).toHaveLength(0)
+      expect(view.find('.rt-quiet-bar').exists()).toBe(false)
+      expect(view.text()).not.toContain('내 취향으로 여행 계획하기')
+      expect(view.text()).not.toContain('다시 테스트')
+      expect(view.text()).not.toContain('공유')
+      expect(view.text()).not.toContain('세부 서버 취향 항목 직접 편집')
+      expect(view.text()).not.toContain('테스트 하러 가기')
 
       // 3) Change password -> stays logged in on /account via fresh session re-login
       await view.findAll('button[role="tab"]').find(b => b.text().includes('비밀번호')).trigger('click')

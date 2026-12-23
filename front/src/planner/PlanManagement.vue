@@ -145,12 +145,24 @@ async function reorder(itemIds, expectedVersion = props.plan.version) {
 }
 
 function move(index, delta) {
-  const ids = day.value.items.map(item => item.itemId)
+  const currentDay = day.value
+  if (!currentDay) return
   const target = index + delta
-  if (target < 0 || target >= ids.length) return
-  const [item] = ids.splice(index, 1)
-  ids.splice(target, 0, item)
-  return run(() => reorder(ids))
+  if (target < 0 || target >= currentDay.items.length) return
+  const previous = [...currentDay.items]
+  const reordered = [...currentDay.items]
+  const [moved] = reordered.splice(index, 1)
+  reordered.splice(target, 0, moved)
+  currentDay.items = reordered
+  const ids = reordered.map(item => item.itemId)
+  return run(async () => {
+    try {
+      await reorder(ids)
+    } catch (failure) {
+      currentDay.items = previous
+      throw failure
+    }
+  })
 }
 
 function showRoute() {
@@ -343,7 +355,7 @@ const attractionName = id => day.value?.items.find(item => item.itemId === id)?.
 
       <template v-if="day">
         <div class="os-well pm-stops-well">
-          <ol v-if="day.items.length" class="pm-stops">
+          <TransitionGroup v-if="day.items.length" name="stop-glide" tag="ol" class="pm-stops">
             <li v-for="(item, index) in day.items" :key="item.itemId" class="pm-stop-row">
               <span class="pm-stop-index os-mono">{{ String(index + 1).padStart(2, '0') }}</span>
               <span class="pm-stop-name">{{ item.attractionName }}</span>
@@ -354,7 +366,7 @@ const attractionName = id => day.value?.items.find(item => item.itemId === id)?.
                 <button type="button" class="os-btn os-btn--sm os-btn--danger" :disabled="busy" @click="removeItem(item.itemId)">빼기</button>
               </div>
             </li>
-          </ol>
+          </TransitionGroup>
           <p v-else class="os-meta pm-empty-stops">이 날짜에 등록된 관광지가 없어요. 아래에서 관광지를 검색해 추가해 보세요.</p>
         </div>
 
@@ -727,6 +739,21 @@ const attractionName = id => day.value?.items.find(item => item.itemId === id)?.
   font-size: var(--os-text-sm);
   font-weight: 600;
   word-break: keep-all;
+}
+
+.stop-glide-move {
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.stop-glide-enter-active,
+.stop-glide-leave-active {
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stop-glide-enter-from,
+.stop-glide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
 @media (max-width: 560px) {

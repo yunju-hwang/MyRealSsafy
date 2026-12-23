@@ -6,6 +6,8 @@ import { candidatesFor, durationLabel, money, optimizeStops, transferMinutes } f
 import ChoiceArt from './ChoiceArt.vue'
 import TravelMap from '../TravelMap.vue'
 import AttractionDetailModal from '../AttractionDetailModal.vue'
+import CollectionFigurine from '../CollectionFigurine.vue'
+import { REGION_LANDMARK_MAP } from '../collectionGeography'
 import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
 import { ktxStationLabel } from './transportCatalog'
@@ -16,7 +18,7 @@ const props = defineProps({
   proposal: Object, previousProposal: Object, approvedPlanId: Number, approving: Boolean,
 })
 const itinerary = defineModel({ type: Array, required: true })
-const emit = defineEmits(['edit', 'regenerate', 'save'])
+const emit = defineEmits(['edit', 'regenerate', 'save', 'accept-revision', 'reject-revision'])
 const dayIndex = ref(0)
 const selectedStop = ref('')
 const dragging = ref(null)
@@ -226,6 +228,16 @@ const totalChangedStops = computed(() => {
   return count
 })
 
+const hasPendingRevision = computed(() =>
+  Boolean(
+    props.proposal
+    && props.previousProposal
+    && props.proposal.suggestionId !== props.previousProposal.suggestionId
+    && props.proposal.status === 'PENDING'
+    && !props.approvedPlanId,
+  ),
+)
+
 function isStopChanged(dIdx, stopId) {
   return Boolean(changedStopIdsByDay.value.get(dIdx)?.has(String(stopId)))
 }
@@ -392,6 +404,9 @@ function reasonFor(stop) {
 
       <div class="res-header__side">
         <img v-if="cover" class="res-header__cover" :src="cover" :alt="stageRegionName + ' 대표 이미지'">
+        <div v-else-if="REGION_LANDMARK_MAP[trip.region]" class="res-header__cover res-header__cover--pixel" :aria-label="REGION_LANDMARK_MAP[trip.region].name">
+          <CollectionFigurine :id="REGION_LANDMARK_MAP[trip.region].id" class="res-header__figurine" />
+        </div>
         <div class="res-header__actions">
           <button
             v-if="!isSaved"
@@ -418,6 +433,42 @@ function reasonFor(stop) {
         </div>
       </div>
     </header>
+
+    <!-- AI Revised Schedule Accept / Reject Decision Banner -->
+    <section
+      v-if="hasPendingRevision"
+      class="res-revision-banner"
+      role="region"
+      aria-label="AI 수정 일정 확인"
+    >
+      <div class="res-revision-banner__copy">
+        <div class="res-revision-banner__badges">
+          <span class="os-badge os-badge--lime">AI 수정 일정</span>
+          <span v-if="totalChangedStops" class="os-badge os-badge--blue os-mono">변경 {{ totalChangedStops }}곳</span>
+        </div>
+        <strong>AI가 요청하신 내용으로 일정을 수정했어요. 바뀐 일정을 적용할까요?</strong>
+      </div>
+      <div class="res-revision-banner__actions">
+        <button
+          type="button"
+          class="os-btn os-btn--primary os-btn--sm"
+          :disabled="approving"
+          @click="emit('accept-revision')"
+        >
+          <OsIcon name="check" :size="13" />
+          <span>수락</span>
+        </button>
+        <button
+          type="button"
+          class="os-btn os-btn--danger os-btn--sm"
+          :disabled="approving"
+          @click="emit('reject-revision')"
+        >
+          <OsIcon name="close" :size="13" />
+          <span>거절하기</span>
+        </button>
+      </div>
+    </section>
 
     <!-- Automatic Transport Info Status Banner -->
     <section v-if="proposalTransportInfo" class="res-transport-info" aria-label="자동 교통편 추천 안내">
@@ -848,6 +899,40 @@ function reasonFor(stop) {
   background: var(--os-paper);
 }
 
+.res-revision-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 11px 16px;
+  border-bottom: 1.5px solid var(--os-lime-border);
+  background: linear-gradient(90deg, #f8ffd6 0%, #eaf6ff 100%);
+}
+
+.res-revision-banner__copy {
+  display: grid;
+  gap: 4px;
+}
+
+.res-revision-banner__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.res-revision-banner__copy strong {
+  font-size: var(--os-text-sm);
+  color: var(--os-ink);
+}
+
+.res-revision-banner__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .res-transport-info {
   display: flex;
   align-items: center;
@@ -1022,6 +1107,18 @@ function reasonFor(stop) {
   border-radius: var(--os-radius);
   border: 1px solid var(--os-line);
   background: var(--os-sky-50);
+}
+
+.res-header__cover--pixel {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  background: linear-gradient(180deg, #f3f9ff 0%, #e1f1ff 100%);
+}
+
+.res-header__figurine {
+  width: 72px;
+  height: 72px;
 }
 
 .res-header__actions {

@@ -26,7 +26,7 @@ const landmarks = Object.entries(REGION_LANDMARK_MAP).map(([region, item]) => ({
 const legacyNames = new Map(earlierItems.map(item => [item.id, item.name]))
 const matches = (name, item) => name === item.name || name === legacyNames.get(item.id)
 const reservedSlots = new Set(landmarks.map(collectionSlot))
-const regionGroups = ['전체', '수도권', '강원·충청', '전라·제주', '경상·독도']
+const regionCategories = Object.keys(REGION_LANDMARK_MAP)
 
 const stored = readLocal(landmarkLayoutKey, {}) || {}
 const cells = ref(stored)
@@ -40,7 +40,6 @@ const displayed = computed(() => new Set(inventory.value
   .filter(item => Object.values(cells.value).some(name => matches(name, item))).map(item => item.id)))
 
 const selectedRegion = ref('')
-const selectedGroup = ref('전체')
 const activeId = ref('')
 const landmarkList = ref(null)
 const mapPanel = ref(null)
@@ -57,6 +56,7 @@ const sphereAngle = ref(0) // snaps cleanly to multiples of 180deg (front/back l
 const dragDeg = ref(0)
 const isSwiping = ref(false)
 const isRotating = ref(false)
+const mapRevealKey = ref(0)
 let rotateEndTimer = null
 let swipeStartX = 0
 let swipeStartY = 0
@@ -88,6 +88,7 @@ function setSphereFace(face) {
   if (sphereFace.value === face) return
   triggerRotateWindow()
   sphereFace.value = face
+  if (face === 'map') mapRevealKey.value += 1
   // Snap smoothly to nearest front (0 mod 360) or back (180 mod 360)
   sphereAngle.value = face === 'map'
     ? Math.round(sphereAngle.value / 360) * 360
@@ -99,12 +100,14 @@ function flipSphere(direction = 1) {
   triggerRotateWindow()
   sphereAngle.value += direction * 180
   sphereFace.value = Math.abs(Math.round(sphereAngle.value / 180)) % 2 === 0 ? 'map' : 'list'
+  if (sphereFace.value === 'map') mapRevealKey.value += 1
 }
 
 function toggleSplitView() {
   splitView.value = !splitView.value
   dragDeg.value = 0
   isSwiping.value = false
+  mapRevealKey.value += 1
 }
 
 function onSpherePointerDown(event) {
@@ -254,7 +257,6 @@ watch(() => auth?.member?.memberId, memberId => {
 const visible = computed(() => {
   const list = landmarks.filter(item => {
     if (selectedRegion.value) return item.region === selectedRegion.value
-    if (selectedGroup.value !== '전체') return item.group === selectedGroup.value
     return true
   })
   return [...list].sort((a, b) => {
@@ -270,7 +272,6 @@ const activeItem = computed(() => {
 
 watch(() => route.query.tab, () => {
   selectedRegion.value = ''
-  selectedGroup.value = '전체'
 })
 
 function showNotice(text) {
@@ -279,13 +280,22 @@ function showNotice(text) {
   noticeTimer = setTimeout(() => { notice.value = '' }, 3200)
 }
 
-function selectGroup(group) {
-  selectedGroup.value = group
-  selectedRegion.value = ''
-  activeId.value = visible.value[0]?.id ?? ''
+function toggleRegionCategory(region) {
+  if (selectedRegion.value === region) {
+    selectedRegion.value = ''
+    activeId.value = visible.value[0]?.id ?? ''
+    return
+  }
+  selectedRegion.value = region
+  const item = landmarks.find(entry => entry.region === region)
+  if (item) activeId.value = item.id
 }
 
 function handleRegionClick(region) {
+  if (selectedRegion.value === region) {
+    selectedRegion.value = ''
+    return
+  }
   selectedRegion.value = region
   const item = landmarks.find(entry => entry.region === region)
   if (item) activeId.value = item.id
@@ -296,7 +306,6 @@ function handleRegionClick(region) {
 
 async function showAllLandmarks() {
   selectedRegion.value = ''
-  selectedGroup.value = '전체'
   await nextTick()
   landmarkList.value?.focus({ preventScroll: true })
 }
@@ -467,26 +476,17 @@ onBeforeUnmount(() => {
         보관함
       </RouterLink>
 
-      <div class="group-filters" role="group" aria-label="권역 필터">
+      <div class="group-filters" role="group" aria-label="세부 지역 필터">
         <button
-          v-for="group in regionGroups"
-          :key="group"
+          v-for="region in regionCategories"
+          :key="region"
           type="button"
           class="os-chip group-chip"
-          :aria-pressed="!selectedRegion && selectedGroup === group"
-          @click="selectGroup(group)"
-        >{{ group }}</button>
+          :class="{ 'is-active': selectedRegion === region }"
+          :aria-pressed="selectedRegion === region"
+          @click="toggleRegionCategory(region)"
+        >{{ region }}</button>
       </div>
-
-      <button
-        v-if="selectedRegion"
-        type="button"
-        class="os-btn os-btn--sm"
-        @click="showAllLandmarks"
-      >
-        <OsIcon name="close" :size="12" />
-        {{ selectedRegion }} 필터 해제
-      </button>
 
       <span class="os-toolbar__spacer"></span>
 
@@ -547,7 +547,7 @@ onBeforeUnmount(() => {
           <span>왼쪽 회전</span>
         </button>
         <span class="os-meta sphere-hint-text">
-          {{ sphereFace === 'map' ? '구의 앞면 · 지도 (좌우 스와이프 · 마우스 휠로 구 회전)' : '구의 뒷면 · 랜드마크 목록 (목록 스크롤 · 좌우 스와이프/휠로 지도)' }}
+          마우스 휠, 좌우 스와이프로 회전
         </span>
         <button type="button" class="os-btn os-btn--sm os-btn--ghost" aria-label="오른쪽으로 구 회전" @click.stop="flipSphere(1)">
           <span>오른쪽 회전</span>
@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
           >
             <!-- FRONT HEMISPHERE (0deg) / LEFT PANE (Split): Korea Map -->
             <section ref="mapPanel" class="atlas-pane sphere-face sphere-face--front" aria-label="내 랜드마크 지도">
-              <div class="atlas-pane__head">
+              <div :key="`atlas-head-${mapRevealKey}`" class="atlas-pane__head atlas-stagger-head">
                 <span class="os-kicker">KR-ATLAS · FRONT</span>
                 <div class="atlas-pane__head-right">
                   <span class="os-mono atlas-pane__meta">배치 {{ displayed.size }} / {{ landmarks.length }}</span>
@@ -584,7 +584,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
               </div>
-              <div class="atlas-pane__well" :class="{ 'os-well': splitView }">
+              <div class="atlas-pane__well">
                 <LandmarkPlanet
                   :owned="owned"
                   :displayed="displayed"
@@ -592,6 +592,7 @@ onBeforeUnmount(() => {
                   :selected-region="selectedRegion"
                   :focused-region="activeItem?.region"
                   :in-sphere="!splitView"
+                  :reveal-key="mapRevealKey"
                   @region="handleRegionClick"
                 />
               </div>
@@ -694,10 +695,7 @@ onBeforeUnmount(() => {
                   <p v-if="visitResults[activeItem.id]" class="os-alert os-alert--info inspector-status" role="status">
                     {{ visitFeedback(visitResults[activeItem.id]) }}
                   </p>
-                  <p v-else-if="activeItem.visit" class="os-meta inspector-copy">
-                    {{ activeItem.visit.name }} 기준 반경 <span class="os-mono">{{ visitRadius }}m</span> 이내에서 인증할 수 있어요.
-                  </p>
-                  <p v-else class="os-meta inspector-copy">
+                  <p v-else-if="!activeItem.visit" class="os-meta inspector-copy">
                     이 랜드마크의 방문 인증 지점을 준비 중이에요.
                   </p>
 
@@ -723,7 +721,6 @@ onBeforeUnmount(() => {
     <!-- Bottom Status Bar -->
     <footer class="os-statusbar">
       <span v-if="notice" class="statusbar-notice" role="status">{{ notice }}</span>
-      <span v-else>{{ splitView ? '왼쪽 지도와 오른쪽 랜드마크 목록을 동시에 보고 있어요.' : '입체 구체를 좌우로 스와이프해 앞면(지도)과 뒷면(랜드마크 목록)을 회전하세요.' }}</span>
       <span class="statusbar-right os-mono">
         배치 {{ displayed.size }} · 보유 {{ owned.size }} / {{ landmarks.length }}
       </span>
@@ -740,13 +737,21 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .group-chip {
-  min-height: 26px;
-  padding: 0 9px;
-  font-size: var(--os-text-xs);
+  min-height: 23px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.group-chip.is-active {
+  background: var(--os-blue-600);
+  border-color: var(--os-blue-700);
+  color: #ffffff;
 }
 
 .sphere-face-switch {
@@ -843,10 +848,25 @@ onBeforeUnmount(() => {
 .is-sphere-mode .sphere-face--front {
   transform: rotateY(0deg);
   border: 0;
-  border-radius: 0;
-  background: #ffffff;
+  border-radius: 14px;
+  background: transparent;
   box-shadow: none;
-  padding: 8px 12px;
+  padding: 6px 10px;
+}
+
+.atlas-stagger-head {
+  animation: atlas-glide-down 460ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+@keyframes atlas-glide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .is-sphere-mode .sphere-face--back {
@@ -875,10 +895,10 @@ onBeforeUnmount(() => {
 }
 
 .is-sphere-mode .atlas-pane__well {
-  background: #ffffff;
+  background: transparent;
   border: 0;
   box-shadow: none;
-  border-radius: 0;
+  border-radius: 14px;
 }
 
 .is-sphere-mode .inventory-pane__head {
@@ -937,7 +957,23 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-height: 0;
   padding: 12px 14px;
-  background: #ffffff;
+  background:
+    radial-gradient(circle at 18% 14%, rgba(255, 250, 232, 0.72) 0%, rgba(247, 250, 255, 0.52) 48%, rgba(235, 244, 255, 0.76) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(130, 152, 186, 0.05) 0px,
+      rgba(130, 152, 186, 0.05) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(130, 152, 186, 0.05) 0px,
+      rgba(130, 152, 186, 0.05) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    #faf8f1;
 }
 
 .atlas-pane__head {
@@ -964,7 +1000,7 @@ onBeforeUnmount(() => {
 .atlas-pane__well {
   flex: 1;
   min-height: 0;
-  background: #ffffff;
+  background: transparent;
   overflow: hidden;
   border-radius: 12px;
 }

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import { useAudioStore } from '../stores/audio'
 import { appForRoute, apps } from './apps'
 import { useWindows } from './windows'
 import { readLocal } from '../planner/storage'
@@ -17,7 +18,13 @@ const emit = defineEmits(['open-chat', 'logout'])
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const audio = useAudioStore()
 const win = useWindows()
+
+function toggleLauncher() {
+  launcherOpen.value = !launcherOpen.value
+  audio.playSfx(launcherOpen.value ? 'open' : 'close')
+}
 
 const launcherOpen = ref(false)
 const activeApp = computed(() => appForRoute(route))
@@ -59,7 +66,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
           title="모든 프로그램"
           aria-label="TRIPBIT OS 시작 메뉴"
           :aria-expanded="launcherOpen"
-          @click.stop="launcherOpen = !launcherOpen"
+          @click.stop="toggleLauncher"
         >
           <span class="os-dock-tile os-dock-tile--lime">
             <OsIcon name="logo" :size="24"/>

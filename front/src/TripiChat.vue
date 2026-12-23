@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import OsIcon from './os/OsIcon.vue'
 import { useAuth } from './stores/auth'
@@ -13,9 +13,182 @@ const auth = useAuth()
 const chat = useChatStore()
 const opened = ref(false)
 const trigger = ref(null)
+const panelRef = ref(null)
 const field = ref(null)
 const closeButton = ref(null)
 const log = ref(null)
+
+/* Free drag & multi-edge resize state for floating TRIPBOT window */
+const winLeft = ref(null)
+const winTop = ref(null)
+const winWidth = ref(null)
+const winHeight = ref(null)
+const isDraggingWin = ref(false)
+const isResizingWin = ref(false)
+
+let pointerOriginX = 0
+let pointerOriginY = 0
+let rectOriginLeft = 0
+let rectOriginTop = 0
+let rectOriginW = 360
+let rectOriginH = 460
+let activeResizeDir = ''
+
+const MIN_WIN_W = 280
+const MIN_WIN_H = 300
+
+const windowStyle = computed(() => {
+  if (props.inline) return undefined
+  const style = {}
+  if (winLeft.value != null && winTop.value != null) {
+    style.left = `${winLeft.value}px`
+    style.top = `${winTop.value}px`
+    style.right = 'auto'
+    style.bottom = 'auto'
+  }
+  if (winWidth.value != null) style.width = `${winWidth.value}px`
+  if (winHeight.value != null) style.height = `${winHeight.value}px`
+  return Object.keys(style).length ? style : undefined
+})
+
+function ensureAnchoredRect() {
+  const el = panelRef.value
+  const rect = el?.getBoundingClientRect()
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const w = Math.round(winWidth.value ?? (rect?.width || 360))
+  const h = Math.round(winHeight.value ?? (rect?.height || 460))
+  const l = Math.round(winLeft.value ?? (rect && rect.width ? rect.left : vw - w - 14))
+  const t = Math.round(winTop.value ?? (rect && rect.height ? rect.top : vh - h - 72))
+  winWidth.value = w
+  winHeight.value = h
+  winLeft.value = l
+  winTop.value = t
+  return { l, t, w, h }
+}
+
+function clampWindowPosition(left, top, width, height) {
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const maxLeft = Math.max(8, vw - Math.min(width, vw - 16) - 8)
+  const maxTop = Math.max(36, vh - 56)
+  return {
+    left: Math.round(Math.max(8, Math.min(maxLeft, left))),
+    top: Math.round(Math.max(36, Math.min(maxTop, top))),
+  }
+}
+
+function onWindowDragMove(event) {
+  if (!isDraggingWin.value) return
+  const nextL = rectOriginLeft + (event.clientX - pointerOriginX)
+  const nextT = rectOriginTop + (event.clientY - pointerOriginY)
+  const clamped = clampWindowPosition(nextL, nextT, rectOriginW, rectOriginH)
+  winLeft.value = clamped.left
+  winTop.value = clamped.top
+}
+
+function stopWindowDrag() {
+  if (!isDraggingWin.value) return
+  isDraggingWin.value = false
+  window.removeEventListener('pointermove', onWindowDragMove)
+  window.removeEventListener('pointerup', stopWindowDrag)
+  window.removeEventListener('pointercancel', stopWindowDrag)
+}
+
+function startWindowDrag(event) {
+  if (props.inline) return
+  if (event.target.closest('button, input, a')) return
+  event.preventDefault()
+  const { l, t, w, h } = ensureAnchoredRect()
+  isDraggingWin.value = true
+  pointerOriginX = event.clientX
+  pointerOriginY = event.clientY
+  rectOriginLeft = l
+  rectOriginTop = t
+  rectOriginW = w
+  rectOriginH = h
+  window.addEventListener('pointermove', onWindowDragMove)
+  window.addEventListener('pointerup', stopWindowDrag)
+  window.addEventListener('pointercancel', stopWindowDrag)
+}
+
+function onWindowResizeMove(event) {
+  if (!isResizingWin.value) return
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const maxW = Math.max(MIN_WIN_W, Math.min(760, vw - 16))
+  const maxH = Math.max(MIN_WIN_H, Math.min(760, vh - 72))
+  const dx = event.clientX - pointerOriginX
+  const dy = event.clientY - pointerOriginY
+
+  let nextL = rectOriginLeft
+  let nextT = rectOriginTop
+  let nextW = rectOriginW
+  let nextH = rectOriginH
+
+  if (activeResizeDir.includes('e')) {
+    nextW = Math.max(MIN_WIN_W, Math.min(maxW, rectOriginW + dx))
+  }
+  if (activeResizeDir.includes('s')) {
+    nextH = Math.max(MIN_WIN_H, Math.min(maxH, rectOriginH + dy))
+  }
+  if (activeResizeDir.includes('w')) {
+    const rawW = rectOriginW - dx
+    const clampedW = Math.max(MIN_WIN_W, Math.min(maxW, rawW))
+    nextL = Math.max(8, rectOriginLeft + (rectOriginW - clampedW))
+    nextW = rectOriginLeft + rectOriginW - nextL
+  }
+  if (activeResizeDir.includes('n')) {
+    const rawH = rectOriginH - dy
+    const clampedH = Math.max(MIN_WIN_H, Math.min(maxH, rawH))
+    nextT = Math.max(36, rectOriginTop + (rectOriginH - clampedH))
+    nextH = rectOriginTop + rectOriginH - nextT
+  }
+
+  winLeft.value = Math.round(nextL)
+  winTop.value = Math.round(nextT)
+  winWidth.value = Math.round(nextW)
+  winHeight.value = Math.round(nextH)
+}
+
+function stopWindowResize() {
+  if (!isResizingWin.value) return
+  isResizingWin.value = false
+  activeResizeDir = ''
+  window.removeEventListener('pointermove', onWindowResizeMove)
+  window.removeEventListener('pointerup', stopWindowResize)
+  window.removeEventListener('pointercancel', stopWindowResize)
+}
+
+function startWindowResize(dir, event) {
+  if (props.inline) return
+  event.preventDefault()
+  event.stopPropagation()
+  const { l, t, w, h } = ensureAnchoredRect()
+  isResizingWin.value = true
+  activeResizeDir = dir
+  pointerOriginX = event.clientX
+  pointerOriginY = event.clientY
+  rectOriginLeft = l
+  rectOriginTop = t
+  rectOriginW = w
+  rectOriginH = h
+  window.addEventListener('pointermove', onWindowResizeMove)
+  window.addEventListener('pointerup', stopWindowResize)
+  window.addEventListener('pointercancel', stopWindowResize)
+}
+
+function resetWindowLayout() {
+  winLeft.value = null
+  winTop.value = null
+  winWidth.value = null
+  winHeight.value = null
+}
+
+onBeforeUnmount(() => {
+  stopWindowDrag()
+  stopWindowResize()
+})
 const input = computed({ get: () => chat.input, set: v => { chat.input = v } })
 const messages = computed({ get: () => chat.messages, set: v => { chat.messages = v } })
 const pending = computed({ get: () => chat.pending, set: v => { chat.pending = v } })
@@ -225,13 +398,24 @@ defineExpose({
     </button>
     <section
       v-show="inline || opened"
+      ref="panelRef"
       :id="inline ? undefined : 'tripi-panel'"
-      :class="inline ? 'tripi-inline-body' : 'tripi-window os-subwindow'"
+      :class="[
+        inline ? 'tripi-inline-body' : 'tripi-window os-subwindow',
+        { 'is-dragging': isDraggingWin, 'is-resizing': isResizingWin },
+      ]"
+      :style="windowStyle"
       :aria-labelledby="inline ? undefined : 'tripi-title'"
       :aria-label="inline ? 'TRIPBOT 메인 화면 챗봇' : undefined"
       @keydown.esc.stop="!inline && toggle(false)"
     >
-      <header v-if="!inline" class="os-subwindow__bar tripi-bar">
+      <header
+        v-if="!inline"
+        class="os-subwindow__bar tripi-bar is-draggable"
+        title="드래그해 채팅창 위치 이동 (더블클릭 시 위치·크기 초기화)"
+        @pointerdown="startWindowDrag"
+        @dblclick="resetWindowLayout"
+      >
         <span class="tripi-bar__title">
           <OsIcon name="assistant" :size="16"/>
           <span id="tripi-title">TRIPBOT.chat · 여행 도우미</span>
@@ -359,6 +543,38 @@ defineExpose({
         >
         <button class="os-btn os-btn--lime" :disabled="pending || !input.trim()">GO!</button>
       </form>
+
+      <!-- Multi-Edge & Corner Resize Handles for Floating TRIPBOT Window -->
+      <template v-if="!inline">
+        <div class="tripi-resize tripi-resize--n" aria-hidden="true" @pointerdown="startWindowResize('n', $event)"/>
+        <div class="tripi-resize tripi-resize--s" aria-hidden="true" @pointerdown="startWindowResize('s', $event)"/>
+        <div class="tripi-resize tripi-resize--e" aria-hidden="true" @pointerdown="startWindowResize('e', $event)"/>
+        <div class="tripi-resize tripi-resize--w" aria-hidden="true" @pointerdown="startWindowResize('w', $event)"/>
+        <div
+          class="tripi-resize tripi-resize--nw"
+          title="드래그해 채팅창 크기 조절"
+          aria-label="채팅창 왼쪽 위 크기 조절"
+          @pointerdown="startWindowResize('nw', $event)"
+        />
+        <div
+          class="tripi-resize tripi-resize--ne"
+          title="드래그해 채팅창 크기 조절"
+          aria-hidden="true"
+          @pointerdown="startWindowResize('ne', $event)"
+        />
+        <div
+          class="tripi-resize tripi-resize--sw"
+          title="드래그해 채팅창 크기 조절"
+          aria-hidden="true"
+          @pointerdown="startWindowResize('sw', $event)"
+        />
+        <div
+          class="tripi-resize tripi-resize--se"
+          title="드래그해 채팅창 크기 조절"
+          aria-label="채팅창 오른쪽 아래 크기 조절"
+          @pointerdown="startWindowResize('se', $event)"
+        />
+      </template>
     </section>
   </div>
 </template>
@@ -437,6 +653,55 @@ defineExpose({
   z-index: 720;
   text-shadow: none;
   color: var(--os-ink);
+  overflow: hidden;
+}
+
+.tripi-window.is-dragging,
+.tripi-window.is-resizing {
+  user-select: none;
+}
+
+.tripi-bar.is-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.tripi-window.is-dragging .tripi-bar.is-draggable {
+  cursor: grabbing;
+}
+
+.tripi-resize {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+
+.tripi-resize--n { top: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.tripi-resize--s { bottom: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.tripi-resize--e { top: 10px; bottom: 10px; right: 0; width: 6px; cursor: ew-resize; }
+.tripi-resize--w { top: 10px; bottom: 10px; left: 0; width: 6px; cursor: ew-resize; }
+.tripi-resize--nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.tripi-resize--ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.tripi-resize--sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.tripi-resize--se {
+  bottom: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.tripi-resize--se::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid rgba(33, 81, 196, 0.52);
+  border-bottom: 2px solid rgba(33, 81, 196, 0.52);
+  border-radius: 0 0 2px 0;
 }
 
 .tripi-bar__title { display: inline-flex; align-items: center; gap: 7px; }

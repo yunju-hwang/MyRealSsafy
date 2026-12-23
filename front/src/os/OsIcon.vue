@@ -269,6 +269,7 @@ const glyph = {
   back: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
   forward: '<path d="m6 3.5 4.5 4.5L6 12.5"/>',
   up: '<path d="M8 13V3.5M4 7.5l4-4 4 4"/>',
+  home: '<path d="M2.5 7.5 8 3l5.5 4.5"/><path d="M4 6.5V13h3V9.5h2V13h3V6.5"/>',
   refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   check: '<path d="m3 8.5 3.2 3L13 4.5"/>',
