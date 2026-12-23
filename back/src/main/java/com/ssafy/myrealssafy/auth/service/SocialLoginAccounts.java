@@ -41,7 +41,7 @@ class SocialLoginAccounts {
     }
 
     private static ApiException linkConflict() {
-        return new ApiException(HttpStatus.CONFLICT, "SOCIAL_LINK_CONFLICT", "이미 연결된 네이버 계정이 있습니다.");
+        return new ApiException(HttpStatus.CONFLICT, "SOCIAL_LINK_CONFLICT", "현재 회원 또는 다른 회원에게 이미 연결된 소셜 계정입니다.");
     }
 
     @Transactional

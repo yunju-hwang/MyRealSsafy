@@ -75,13 +75,14 @@ class SocialLoginController {
                 .body(ApiResponse.success("연결된 소셜 계정 조회 완료", service.connections(session)));
     }
 
-    @PostMapping("/NAVER/link/authorize")
-    ResponseEntity<ApiResponse<AuthorizationResponse>> authorizeLink(@AuthenticationPrincipal AccessSession session) {
-        var authorization = service.authorizeNaverLink(session);
+    @PostMapping("/{provider}/link/authorize")
+    ResponseEntity<ApiResponse<AuthorizationResponse>> authorizeLink(@PathVariable("provider") String provider,
+            @AuthenticationPrincipal AccessSession session) {
+        var authorization = service.authorizeLink(provider, session);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, stateCookie(authorization.browserKey(), SocialLoginService.STATE_TTL).toString(),
                         linkCookie("", Duration.ZERO).toString())
-                .body(ApiResponse.success("네이버 계정 연결 주소를 발급했습니다.", new AuthorizationResponse(authorization.authorizationUrl())));
+                .body(ApiResponse.success("소셜 계정 연결 주소를 발급했습니다.", new AuthorizationResponse(authorization.authorizationUrl())));
     }
 
     @PostMapping("/link")
@@ -90,7 +91,7 @@ class SocialLoginController {
         var result = service.confirmLink(session, proof);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, linkCookie("", Duration.ZERO).toString())
-                .body(ApiResponse.success("네이버 계정 연결 완료", result));
+                .body(ApiResponse.success("소셜 계정 연결 완료", result));
     }
 
     @GetMapping("/{provider}/callback")
@@ -101,7 +102,7 @@ class SocialLoginController {
             @RequestParam(name = "error", required = false) String error) {
         var result = service.callback(provider, state, browser, code, error);
         if (result.linkProof() != null || result.linkError() != null) {
-            var redirect = UriComponentsBuilder.fromUri(linkUrl);
+            var redirect = UriComponentsBuilder.fromUri(linkUrl).queryParam("provider", provider);
             if (result.linkProof() == null) redirect.queryParam("social", "link_error").queryParam("code", result.linkError());
             else redirect.queryParam("social", "link_confirm");
             return ResponseEntity.status(HttpStatus.SEE_OTHER).location(redirect.build().toUri())

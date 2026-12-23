@@ -37,6 +37,8 @@ const panel = ref(route.query.social === 'withdraw_confirm' ? 'withdraw' : 'prof
 const hasNaverConnection = computed(() => socialConnections.value.includes('NAVER'))
 const hasKakaoConnection = computed(() => socialConnections.value.includes('KAKAO') || profile.value?.socialProvider === 'KAKAO')
 const isLinkConfirm = computed(() => route.query.social === 'link_confirm')
+const linkProvider = computed(() => route.query.provider === 'KAKAO' ? 'KAKAO' : 'NAVER')
+const linkProviderName = computed(() => linkProvider.value === 'KAKAO' ? '카카오' : '네이버')
 const socialBusyProvider = ref('')
 const personaProfileKey = 'enjoytrip.planner.profile.v1'
 const savedPersonaAnswers = ref(null)
@@ -111,6 +113,7 @@ async function clearSocialQuery() {
   const nextQuery = { ...route.query }
   delete nextQuery.social
   delete nextQuery.code
+  delete nextQuery.provider
   await router.replace({ path: route.path, query: nextQuery })
 }
 
@@ -153,23 +156,25 @@ async function startSocialLink(provider) {
   }
 }
 
-async function confirmNaverLink() {
+async function confirmSocialLink() {
   if (socialBusy.value || props.preview) return
+  const provider = linkProvider.value
+  const name = linkProviderName.value
   socialBusy.value = true
-  socialBusyProvider.value = 'NAVER'
+  socialBusyProvider.value = provider
   socialError.value = ''
   socialMessage.value = ''
   try {
     const result = await auth.request('/auth/social/link', { method: 'POST' })
     if (Array.isArray(result?.providers)) {
       socialConnections.value = result.providers
-    } else if (!socialConnections.value.includes('NAVER')) {
-      socialConnections.value = [...socialConnections.value, 'NAVER']
+    } else {
+      await loadSocialConnections()
     }
     await clearSocialQuery()
-    socialMessage.value = '네이버 계정을 성공적으로 연결했습니다.'
+    socialMessage.value = `${name} 계정을 성공적으로 연결했습니다.`
   } catch (cause) {
-    socialError.value = socialLinkErrorText(cause.code, cause.message)
+    socialError.value = socialLinkErrorText(cause.code, cause.message, provider)
     if (cause.code === 'INVALID_SOCIAL_LINK_PROOF' || cause.code === 'SOCIAL_LINK_CONFLICT') {
       await clearSocialQuery()
     }
@@ -180,7 +185,7 @@ async function confirmNaverLink() {
 }
 
 watch(
-  () => [route.query.social, route.query.code],
+  () => [route.query.social, route.query.code, route.query.provider],
   ([social, code]) => {
     if (social === 'link_confirm') {
       panel.value = 'profile'
@@ -188,7 +193,7 @@ watch(
     } else if (social === 'link_error') {
       panel.value = 'profile'
       socialMessage.value = ''
-      socialError.value = socialLinkErrorText(String(code || ''))
+      socialError.value = socialLinkErrorText(String(code || ''), '', linkProvider.value)
     }
   },
   { immediate: true },
@@ -443,22 +448,25 @@ function confirmWithdrawal() {
               <p v-if="socialError" class="os-alert" role="alert">{{ socialError }}</p>
               <p v-if="socialMessage" class="os-alert os-alert--ok" role="status">{{ socialMessage }}</p>
 
-              <!-- 네이버 인증 복귀 후 연결 확인 단계 -->
+              <!-- 소셜 인증 복귀 후 연결 확인 단계 -->
               <div v-if="isLinkConfirm" class="cp-social-confirm os-well">
                 <p class="cp-social-confirm__copy">
-                  네이버 계정 인증이 완료되었습니다. 현재 로그인된 계정에 <strong>네이버 계정</strong>을 연결할까요?
+                  {{ linkProviderName }} 계정 인증이 완료되었습니다. 현재 로그인된 계정에 <strong>{{ linkProviderName }} 계정</strong>을 연결할까요?
                 </p>
                 <div class="cp-actions">
                   <button
                     type="button"
-                    class="cp-naver-btn"
+                    :class="linkProvider === 'KAKAO' ? 'cp-kakao-btn' : 'cp-naver-btn'"
                     :disabled="socialBusy || busy || preview"
-                    @click="confirmNaverLink"
+                    @click="confirmSocialLink"
                   >
-                    <svg class="cp-naver-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg v-if="linkProvider === 'KAKAO'" class="cp-social-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#191919" d="M12 3C6.48 3 2 6.58 2 11c0 2.86 1.88 5.37 4.71 6.78l-1.15 4.21c-.09.33.29.6.58.41l4.98-3.3c.29.03.58.05.88.05 5.52 0 10-3.58 10-8.15C22 6.58 17.52 3 12 3z" />
+                    </svg>
+                    <svg v-else class="cp-naver-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
                       <path fill="#FFFFFF" d="M15.17 12.64 8.53 3H3v18h5.83v-9.64L15.47 21H21V3h-5.83z" />
                     </svg>
-                    <span>{{ socialBusy ? '연결 확인 중…' : '네이버 계정 연결 확인' }}</span>
+                    <span>{{ socialBusy ? '연결 확인 중…' : `${linkProviderName} 계정 연결 확인` }}</span>
                   </button>
                   <button
                     type="button"
