@@ -76,14 +76,14 @@ export function recommendTransit(origin: string, destination: string, companion 
     }
     return {
       primaryMode: 'AIR' as TransitMode,
-      primaryLabel: '항공편 + 현지 버스/렌터카',
-      badge: 'AI 추천 · 항공 연계',
-      title: `${origin} → 제주 이동은 항공편 + 현지 대중교통/렌터카를 추천해요`,
+      primaryLabel: '비행기 (국내선 항공편)',
+      badge: 'AI 추천 · 비행기',
+      title: `${origin} → ${destination} 이동은 비행기(국내선 항공편)를 추천해요`,
       eta: '비행 약 1시간 5분',
-      reason: '내륙과 제주 구간은 항공 이동 후 공항 리무진 버스나 렌터카로 일정을 이어가는 동선이 가장 빨라요.',
+      reason: '내륙과 제주 구간은 국내선 비행기로 이동하는 것이 가장 빠르고 편리해요. 아래 비행기 시간표에서 원하는 항공편을 바로 조회해 보세요.',
       extraTip,
       options: [
-        { mode: 'BUS' as TransitMode, transport: '대중교통', icon: '🚌', label: '공항 리무진·현지 버스', eta: '가성비 이동', recommended: true },
+        { mode: 'AIR' as TransitMode, transport: '대중교통', icon: '✈️', label: '비행기 추천 (시간표 연동)', eta: '비행 약 1시간 5분', recommended: true },
         { mode: 'LOCAL' as TransitMode, transport: '렌터카', icon: '🚗', label: '도착 후 렌터카', eta: '자유 동선', recommended: false },
       ],
       ktxRoute: null,

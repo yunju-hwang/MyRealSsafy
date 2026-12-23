@@ -49,6 +49,7 @@ describe('여행 플래너', () => {
     view.unmount()
     view = mount(PlannerView, options)
     expect(button(view, '친구').attributes('aria-pressed')).toBe('true')
+    await view.get('select[aria-label="출발 지역 선택"]').setValue('부산')
     await click(view, '지도에서 선택')
     await click(view, '서울')
     expect(view.get('.route-step-pane[aria-hidden="false"] .tp-calendar').exists()).toBe(true)

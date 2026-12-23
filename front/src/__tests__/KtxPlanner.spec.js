@@ -109,7 +109,8 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
     const view = mount(PlannerView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
-      // 1) Pick region 부산
+      // 1) Pick departure region and destination region 부산
+      await view.get('select[aria-label="출발 지역 선택"]').setValue('서울')
       await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
       // 2) Go to Step 2 (날짜) and pick a date
       await view.findAll('.wiz-step-btn')[1].trigger('click')
@@ -228,6 +229,7 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
     const view = mount(PlannerView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
+      await view.get('select[aria-label="출발 지역 선택"]').setValue('서울')
       await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
       await view.findAll('.wiz-step-btn')[1].trigger('click')
       const dayBtn = view.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
@@ -381,6 +383,7 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
     const planner = mount(PlannerView, { global: { plugins: [pinia, plannerRouter] } })
     try {
       await flushPromises()
+      await planner.get('select[aria-label="출발 지역 선택"]').setValue('서울')
       await planner.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
       await planner.findAll('.wiz-step-btn')[1].trigger('click')
       const dayBtn = planner.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
@@ -466,6 +469,7 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
     const view = mount(PlannerView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
+      await view.get('select[aria-label="출발 지역 선택"]').setValue('서울')
       await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
 
       // Step 2: Calendar only (large), no 출발일/종료일 pills, keep 다시 선택 & 날짜 미정으로 두기
@@ -512,6 +516,166 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       expect(aiPick.text()).toContain('고속·시외버스 (가성비)')
       expect(capturedRecBody).toMatchObject({ style: 'CHEAPEST' })
       expect(aiPick.text()).toContain('25,400원')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('supports domestic flight search, selection, AI plan submission, and flight result banner', async () => {
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    auth.member = { memberId: 12, nickname: '하늘여행자', role: 'USER' }
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/planner', '/trips', '/login', '/collection', '/travel-test'].map(path => ({ path, component: { render: () => null } })),
+    })
+    await router.push('/planner?start=conditions')
+
+    let capturedFlightRecBody = null
+    let capturedPlanBody = null
+
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url.endsWith('/transport/recommendations')) {
+        capturedFlightRecBody = JSON.parse(options.body)
+        return ok({
+          options: [
+            {
+              mode: 'FLIGHT',
+              title: '대한항공 KE1203',
+              originName: '김포공항',
+              destinationName: '제주공항',
+              departureAt: '2026-07-15T08:15:00',
+              arrivalAt: '2026-07-15T09:25:00',
+              totalMinutes: 70,
+              farePerPerson: 78000,
+              ticketFare: 78000,
+              reference: false,
+              planSelection: {
+                regionCode: '50',
+                startDate: '2026-07-15',
+                flight: {
+                  origin: 'GIMPO',
+                  destination: 'JEJU',
+                  flightNumber: 'KE1203',
+                  departureAt: '2026-07-15T08:15:00',
+                },
+              },
+            },
+          ],
+          sources: [{ mode: 'FLIGHT', status: 'AVAILABLE' }],
+        })
+      }
+      if (url.endsWith('/regions')) {
+        return ok([
+          { regionId: 11, regionCode: '11', regionName: '서울특별시', parentRegionId: null },
+          { regionId: 50, regionCode: '50', regionName: '제주특별자치도', parentRegionId: null },
+        ])
+      }
+      if (url.endsWith('/ai/conversations')) return ok({ conversationId: 912 })
+      if (url.endsWith('/ai/plan-suggestions')) {
+        capturedPlanBody = JSON.parse(options.body)
+        return ok({
+          suggestionId: 401,
+          status: 'PENDING',
+          proposedPlan: {
+            title: '제주 항공 1박 2일',
+            startDate: '2026-07-15',
+            endDate: '2026-07-15',
+            travelerCount: 2,
+            flight: {
+              origin: 'GIMPO',
+              destination: 'JEJU',
+              airline: '대한항공',
+              flightNumber: 'KE1203',
+              departureAt: '2026-07-15T08:15:00',
+              arrivalAt: '2026-07-15T09:25:00',
+              adultFare: 78000,
+            },
+            budgetEstimate: {
+              intercityFare: 156000,
+              total: 310000,
+            },
+            days: [
+              {
+                travelDate: '2026-07-15',
+                items: [
+                  { attractionId: 801, name: '용두암', startTime: '10:15', endTime: '11:30', kind: 'ATTRACTION' },
+                ],
+              },
+            ],
+          },
+        })
+      }
+      if (url.includes('/attractions/')) {
+        return ok({ attractionId: 801, name: '용두암', address: '제주 제주시', latitude: 33.516, longitude: 126.512 })
+      }
+      throw new Error('Unexpected request: ' + url)
+    }))
+
+    const view = mount(PlannerView, { global: { plugins: [pinia, router] } })
+    try {
+      await flushPromises()
+      await view.get('select[aria-label="출발 지역 선택"]').setValue('서울')
+      await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '제주').trigger('click')
+      await view.findAll('.wiz-step-btn')[1].trigger('click')
+      const dayBtn = view.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
+      await dayBtn.trigger('click')
+      await dayBtn.trigger('click')
+
+      // Step 4 -> for 서울 → 제주, AI recommendation highlights 비행기 (not 고속버스) and auto-selects 비행기 tab
+      await view.findAll('.wiz-step-btn')[3].trigger('click')
+      await flushPromises()
+
+      const aiTransit = view.get('.wiz-ai-transit')
+      expect(aiTransit.text()).toContain('비행기 추천')
+      expect(aiTransit.text()).not.toContain('고속버스 예매')
+      expect(aiTransit.find('a[href="https://flight.naver.com/"]').exists()).toBe(true)
+
+      const tabLabels = view.findAll('.wiz-transit-tabs button[role="tab"]').map(b => b.text().trim())
+      expect(tabLabels).toEqual(['KTX 시간표', '고속·시외버스', '비행기'])
+      const flightTab = view.findAll('.wiz-transit-tabs button[role="tab"]').find(b => b.text().trim() === '비행기')
+      expect(flightTab.attributes('aria-selected')).toBe('true')
+
+      expect(view.get('select[aria-label="출발 공항 선택"]').element.value).toBe('GIMPO')
+      expect(view.get('select[aria-label="도착 공항 선택"]').element.value).toBe('JEJU')
+
+      await view.get('input[aria-label="항공편 출발일"]').setValue('2026-07-15')
+      await view.findAll('button').find(b => b.text().includes('항공편 시간표 조회')).trigger('click')
+      await flushPromises()
+
+      expect(capturedFlightRecBody).toMatchObject({
+        date: '2026-07-15',
+        origin: { latitude: 37.5587, longitude: 126.7945 },
+        destination: { latitude: 33.507, longitude: 126.4929 },
+      })
+      expect(view.get('[aria-label="항공편 시간표 목록"]').text()).toContain('KE1203')
+      expect(view.get('[aria-label="항공편 시간표 목록"]').text()).toContain('선택됨')
+
+      // Generate AI plan and verify flight payload + TripResult banner
+      await view.findAll('.wiz-step-btn')[6].trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('김포공항 → 제주공항')
+      await view.findAll('button').find(b => b.text().includes('나만의 여행 일정 생성하기')).trigger('click')
+      await flushPromises()
+
+      expect(capturedPlanBody).toMatchObject({
+        regionId: 50,
+        startDate: '2026-07-15',
+        flight: {
+          origin: 'GIMPO',
+          destination: 'JEJU',
+          flightNumber: 'KE1203',
+          departureAt: '2026-07-15T08:15:00',
+        },
+      })
+      expect(capturedPlanBody.ktx).toBeUndefined()
+      expect(capturedPlanBody.bus).toBeUndefined()
+
+      expect(view.text()).toContain('실제 항공편 시간표')
+      expect(view.text()).toContain('KE1203')
+      expect(view.text()).toContain('항공 편도 운임')
+      expect(view.get('.res-timeline').text()).toContain('김포공항 출발')
     } finally {
       view.unmount()
     }

@@ -10,7 +10,7 @@ import CollectionFigurine from '../CollectionFigurine.vue'
 import { REGION_LANDMARK_MAP } from '../collectionGeography'
 import OsIcon from '../os/OsIcon.vue'
 import { places } from '../demoPlaces'
-import { ktxStationLabel } from './transportCatalog'
+import { airportLabel, ktxStationLabel } from './transportCatalog'
 
 const props = defineProps({
   trip: { type: Object, required: true }, profile: { type: Object, required: true },
@@ -142,6 +142,30 @@ const timelineKtxOrigin = computed(() => {
       arrival: formatClock(proposalBus.value.arrivalAt),
       grade: proposalBus.value.grade || '고속·시외버스',
       trainNumber: '',
+    }
+  }
+  if (proposalFlight.value) {
+    return {
+      mode: 'FLIGHT',
+      icon: '✈️',
+      origin: airportLabel(proposalFlight.value.origin) || '출발 공항',
+      destination: airportLabel(proposalFlight.value.destination) || '',
+      departure: formatClock(proposalFlight.value.departureAt),
+      arrival: formatClock(proposalFlight.value.arrivalAt),
+      grade: proposalFlight.value.airline || '국내선 항공',
+      trainNumber: proposalFlight.value.flightNumber || '',
+    }
+  }
+  if (props.trip?.transport === '대중교통' && props.trip?.flightSelection?.origin) {
+    return {
+      mode: 'FLIGHT',
+      icon: '✈️',
+      origin: airportLabel(props.trip.flightSelection.origin) || '출발 공항',
+      destination: airportLabel(props.trip.flightSelection.destination) || '',
+      departure: formatClock(props.trip.flightSelection.departureAt),
+      arrival: '',
+      grade: '국내선 항공',
+      trainNumber: props.trip.flightSelection.flightNumber || '',
     }
   }
   if (props.trip?.transport === '대중교통' && props.trip?.ktx?.enabled) {
@@ -547,6 +571,42 @@ function reasonFor(stop) {
           rel="noopener noreferrer"
         >
           🚌 버스 예매하기 ↗
+        </a>
+      </div>
+    </section>
+
+    <!-- Flight Info Banner (When Flight is applied to AI Plan) -->
+    <section v-else-if="proposalFlight" class="res-train-banner" aria-label="적용된 항공편 정보">
+      <div class="res-train-banner__main">
+        <div class="res-train-banner__badges">
+          <span class="os-badge os-badge--lime">실제 항공편 시간표</span>
+          <span v-if="proposalFlight.airline" class="os-badge os-badge--blue">{{ proposalFlight.airline }}</span>
+          <strong v-if="proposalFlight.flightNumber" class="os-mono">{{ proposalFlight.flightNumber }}</strong>
+        </div>
+        <div class="res-train-banner__route os-mono">
+          <strong>{{ airportLabel(proposalFlight.origin) || '출발 공항' }}</strong>
+          <span>{{ formatDateTime(proposalFlight.departureAt) }}</span>
+          <span class="res-train-arrow" aria-hidden="true">→</span>
+          <strong>{{ airportLabel(proposalFlight.destination) || '도착 공항' }}</strong>
+          <span>{{ proposalFlight.arrivalAt ? formatDateTime(proposalFlight.arrivalAt) : '도착 시각 미제공' }}</span>
+        </div>
+        <p class="os-meta res-train-banner__note">
+          도착 공항을 기준으로 첫날 동선과 예산을 계산했습니다. 방문 시각은 추천 추정치입니다.
+        </p>
+      </div>
+      <div class="res-train-banner__fare os-mono">
+        <template v-if="proposalFlight.adultFare != null">
+          <small class="os-meta">성인 편도 운임</small>
+          <strong>{{ money(proposalFlight.adultFare) }}</strong>
+        </template>
+        <small v-else class="os-meta">운임 미제공</small>
+        <a
+          class="os-btn os-btn--lime os-btn--sm"
+          href="https://flight.naver.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          ✈️ 항공권 예매하기 ↗
         </a>
       </div>
     </section>
