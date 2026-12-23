@@ -1,18 +1,21 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, resolveMediaUrl } from '../api'
+import { handleDevAdminMockRequest } from '../devAdminMock'
 
 const previewSessionKey = 'tripbit.dev-admin-session'
+const previewAccounts = {
+  '1': { memberId: 0, loginId: 'admin', password: 'admin', nickname: '개발용 관리자', role: 'ADMIN' },
+  admin: { memberId: 0, loginId: 'admin', password: 'admin', nickname: '개발용 관리자', role: 'ADMIN' },
+  tripadmin: { memberId: 0, loginId: 'tripadmin', password: 'tripadmin1234', nickname: '프론트 관리자', role: 'ADMIN' },
+  user: { memberId: -1, loginId: 'user', password: 'user', nickname: '개발용 일반 회원', role: 'USER' },
+}
+
 function previewAccount(loginId) {
-  switch (loginId) {
-    case '1': // Restore tabs that signed in before the preview supported two accounts.
-    case 'admin':
-      return { memberId: 0, loginId: 'admin', nickname: '개발용 관리자', role: 'ADMIN' }
-    case 'user':
-      return { memberId: -1, loginId: 'user', nickname: '개발용 일반 회원', role: 'USER' }
-    default:
-      return null
-  }
+  const entry = previewAccounts[loginId]
+  if (!entry) return null
+  const { password: _, ...account } = entry
+  return account
 }
 
 function previewLoginEnabled() {
@@ -23,20 +26,20 @@ export const useAuth = defineStore('auth', () => {
   const token = ref('')
   const member = ref(null)
   const error = ref('')
+  const isPreviewSession = ref(false)
   let refreshRequest
   let restoreRequest
-  let previewSession = false
 
   function clear() {
-    if (previewSession) sessionStorage.removeItem(previewSessionKey)
-    previewSession = false
+    if (isPreviewSession.value) sessionStorage.removeItem(previewSessionKey)
+    isPreviewSession.value = false
     token.value = ''
     member.value = null
   }
 
   function startPreviewSession(account) {
     sessionStorage.setItem(previewSessionKey, account.loginId)
-    previewSession = true
+    isPreviewSession.value = true
     token.value = ''
     member.value = {
       ...account,
@@ -59,7 +62,11 @@ export const useAuth = defineStore('auth', () => {
   }
 
   async function request(path, options) {
-    if (import.meta.env.DEV && previewSession) {
+    if (import.meta.env.DEV && isPreviewSession.value) {
+      if (member.value?.role === 'ADMIN') {
+        const mocked = handleDevAdminMockRequest(path, options, member.value)
+        if (mocked !== undefined) return mocked
+      }
       if (path === '/members/me' && (!options?.method || options.method === 'GET')) return { ...member.value }
       throw new Error('이 기능은 서버 계정으로 로그인하면 사용할 수 있어요.')
     }
@@ -98,12 +105,11 @@ export const useAuth = defineStore('auth', () => {
 
   async function login(body) {
     if (restoreRequest) await restoreRequest
-    if (previewLoginEnabled() && (body.loginId === 'user' || body.loginId === 'admin')) {
-      const account = previewAccount(body.loginId)
-      if (body.password === account.loginId) {
-        startPreviewSession(account)
-        return
-      }
+    const previewEntry = previewLoginEnabled() ? previewAccounts[body.loginId] : null
+    if (previewEntry && body.password === previewEntry.password) {
+      const { password: _, ...account } = previewEntry
+      startPreviewSession(account)
+      return
     }
     const data = await api('/auth/login', { method: 'POST', body })
     clear()
@@ -113,7 +119,7 @@ export const useAuth = defineStore('auth', () => {
   }
 
   async function logout() {
-    if (!previewSession) await request('/auth/logout', { method: 'POST' })
+    if (!isPreviewSession.value) await request('/auth/logout', { method: 'POST' })
     clear()
   }
 
@@ -126,7 +132,7 @@ export const useAuth = defineStore('auth', () => {
       return fetch(resolved, { headers, credentials: 'include' })
     }
     let res = await attempt()
-    if (res.status === 401 && member.value && !previewSession) {
+    if (res.status === 401 && member.value && !isPreviewSession.value) {
       try {
         await refresh()
         res = await attempt()
@@ -138,6 +144,6 @@ export const useAuth = defineStore('auth', () => {
     return res.blob()
   }
 
-  return { member, error, clear, login, logout, request, restore, fetchBlob }
+  return { member, error, isPreviewSession, clear, login, logout, request, restore, fetchBlob }
 })
 

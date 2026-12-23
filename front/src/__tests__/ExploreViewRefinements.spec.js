@@ -169,13 +169,22 @@ describe('ExploreView refinements', () => {
     await flushPromises()
 
     try {
-      // Load 취향 추천
-      const recTab = wrapper.findAll('.discovery__tabs button').find(btn => btn.text().includes('취향 추천'))
+      // Top discovery strip is removed; 취향 추천 and 내 주변 live inside the 북마크 tab
+      expect(wrapper.find('.explore__discovery').exists()).toBe(false)
+      const bookmarkTab = wrapper.findAll('.explore__inspector-tab').find(btn => btn.text().includes('북마크'))
+      await bookmarkTab.trigger('click')
+      await flushPromises()
+
+      const subTabLabels = wrapper.findAll('.explore__bm-subtab').map(btn => btn.text().trim())
+      expect(subTabLabels).toEqual(['북마크', '취향 추천', '내 주변'])
+
+      // Load 취향 추천 inside 북마크 tab
+      const recTab = wrapper.findAll('.explore__bm-subtab').find(btn => btn.text().includes('취향 추천'))
       await recTab.trigger('click')
       await flushPromises()
 
       // Click first recommendation -> modal shows both 찜하기 and 지도에서 보기
-      const tiles = wrapper.findAll('.discovery__tile')
+      const tiles = wrapper.findAll('.explore__rec-item')
       expect(tiles).toHaveLength(2)
       await tiles[0].trigger('click')
       await flushPromises()

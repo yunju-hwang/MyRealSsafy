@@ -353,6 +353,10 @@ describe('계정 여행 취향 결과지 및 비밀번호 변경 세션 유지',
     const view = mount(AccountView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
+      // 0-a) KakaoTalk social link button is always visible when Kakao is not yet connected
+      expect(view.text()).toContain('카카오톡 계정')
+      expect(view.findAll('button').some(b => b.text().includes('카카오 계정 연결'))).toBe(true)
+
       // 0) Saving profile displays top floating toast popup (not static inline alert)
       vi.useFakeTimers()
       const nickInput = view.get('input[minlength="2"]')

@@ -41,7 +41,7 @@ let droppedBloomTimer = null
 function showTrashFeedback(msg) {
   trashFeedback.value = msg
   clearTimeout(trashFeedbackTimer)
-  trashFeedbackTimer = setTimeout(() => { trashFeedback.value = '' }, 3200)
+  trashFeedbackTimer = setTimeout(() => { trashFeedback.value = '' }, 3600)
 }
 
 function triggerDropBloom(dayIdx, attractionId) {
@@ -72,12 +72,23 @@ function onPlanRowDragEnd() {
 
 async function handleTrashDrop(payload) {
   // 1) Dropping a stop block while viewing a trip detail
-  if (draggingBlock.value && plan.value) {
-    const { dayIdx, item } = draggingBlock.value
+  let stopTarget = draggingBlock.value
+  if (!stopTarget && typeof payload === 'string' && payload.startsWith('stop:') && plan.value) {
+    const [, rawDayIdx, rawItemId] = payload.split(':')
+    const dayIdx = Number(rawDayIdx)
+    const itemId = Number(rawItemId)
+    const item = plan.value.days?.[dayIdx]?.items?.find(it => Number(it.itemId) === itemId)
+    if (item) stopTarget = { dayIdx, item }
+  }
+  if (stopTarget && plan.value) {
+    const { dayIdx, item } = stopTarget
     draggingBlock.value = null
     dragOverKey.value = ''
-    await removeStop(dayIdx, item)
-    showTrashFeedback(`‘${item.attractionName}’ 일정을 삭제했어요.`)
+    if (isItemLocked(item)) {
+      showTrashFeedback('방문 완료된 장소는 삭제할 수 없다냥!')
+      return
+    }
+    await removeStop(dayIdx, item, { viaCat: true })
     return
   }
 
@@ -96,9 +107,9 @@ async function handleTrashDrop(payload) {
         content: plans.value.content.filter(p => p.planId !== target.planId),
       }
     }
-    showTrashFeedback(`‘${target.title}’ 여행을 휴지통에 버렸어요.`)
+    showTrashFeedback(`‘${target.title}’ 일정을 삭제했어요.`)
   } catch (failure) {
-    error.value = failure?.message || '여행 일정을 삭제하지 못했어요.'
+    showTrashFeedback(failure?.message || '여행 일정을 삭제하지 못했어요.')
   }
 }
 
@@ -438,15 +449,28 @@ function moveAcrossDays(fromDayIdx, fromItemIdx, toDayIdx, targetIndex = null) {
   })
 }
 
-function removeStop(dayIdx, item) {
-  if (!canEditOrder.value || !plan.value || isItemLocked(item)) return
-  if (!window.confirm(`‘${item.attractionName}’을(를) 일정에서 뺄까요?`)) return
-  return runPlanMutation(async () => {
+async function removeStop(dayIdx, item, { viaCat = false } = {}) {
+  if (!canEditOrder.value || !plan.value || isItemLocked(item) || mutateBusy.value) return
+  mutateBusy.value = true
+  mutateError.value = ''
+  mutateNotice.value = ''
+  try {
     await auth.request(
       `/plans/${plan.value.planId}/items/${item.itemId}?expectedVersion=${plan.value.version}`,
       { method: 'DELETE' },
     )
-  }, `DAY ${dayIdx + 1}에서 장소를 뺐어요.`)
+    await refreshPlan()
+    showTrashFeedback(`‘${item.attractionName}’ 일정을 삭제했어요.`)
+    if (!viaCat) {
+      mutateNotice.value = ''
+    }
+  } catch (failure) {
+    const errMsg = failure?.message || '일정을 삭제하지 못했어요.'
+    if (viaCat) showTrashFeedback(errMsg)
+    else mutateError.value = errMsg
+  } finally {
+    mutateBusy.value = false
+  }
 }
 
 function onBlockDragStart(event, dayIdx, itemIdx, item) {
@@ -458,6 +482,7 @@ function onBlockDragStart(event, dayIdx, itemIdx, item) {
   draggingBlock.value = { dayId: day.dayId, dayIdx, itemId: item.itemId, itemIdx, item }
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-tripbit-trash', `stop:${dayIdx}:${item.itemId}`)
     event.dataTransfer.setData('text/plain', `${dayIdx}:${itemIdx}`)
   }
 }
@@ -467,11 +492,20 @@ function onBlockDragEnd() {
   dragOverKey.value = ''
 }
 
-function onDragOverTarget(event, key) {
+function onDragOverTarget(event, key, selfItemId = null) {
   if (!draggingBlock.value) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  dragOverKey.value = key
+  if (selfItemId != null && draggingBlock.value.itemId === selfItemId) {
+    if (dragOverKey.value) dragOverKey.value = ''
+    return
+  }
+  if (dragOverKey.value !== key) dragOverKey.value = key
+}
+
+function onDragLeaveTarget(event, key) {
+  if (event.currentTarget?.contains?.(event.relatedTarget)) return
+  if (dragOverKey.value === key) dragOverKey.value = ''
 }
 
 function onDropOnItem(event, targetDayIdx, targetItemIdx) {
@@ -803,7 +837,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 :aria-selected="activeDayIdx === idx"
                 @click="activeDayIdx = idx"
                 @dragover="onDragOverTarget($event, `tab-${day.dayId}`)"
-                @dragleave="dragOverKey === `tab-${day.dayId}` && (dragOverKey = '')"
+                @dragleave="onDragLeaveTarget($event, `tab-${day.dayId}`)"
                 @drop="onDropOnDay($event, idx)"
               >
                 <span class="os-mono">DAY {{ idx + 1 }}</span>
@@ -910,9 +944,9 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
           <div v-if="layoutMode === 'split'" class="server-trips__map-split">
             <div
               class="server-trips__timeline"
-              :class="{ 'is-drop-zone': dragOverKey === `day-${activeDay?.dayId}` }"
+              :class="{ 'is-drop-zone': draggingBlock && draggingBlock.dayIdx !== activeDayIdx && dragOverKey === `day-${activeDay?.dayId}` }"
               @dragover="activeDay && onDragOverTarget($event, `day-${activeDay.dayId}`)"
-              @dragleave="activeDay && dragOverKey === `day-${activeDay.dayId}` && (dragOverKey = '')"
+              @dragleave="activeDay && onDragLeaveTarget($event, `day-${activeDay.dayId}`)"
               @drop="activeDay && onDropOnDay($event, activeDayIdx)"
             >
               <div class="server-trips__timeline-head">
@@ -986,8 +1020,8 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                   :draggable="canEditOrder && !isItemLocked(item) && !mutateBusy"
                   @dragstart="onBlockDragStart($event, activeDayIdx, itemIdx, item)"
                   @dragend="onBlockDragEnd"
-                  @dragover.stop="onDragOverTarget($event, `item-${activeDay.dayId}-${itemIdx}`)"
-                  @dragleave="dragOverKey === `item-${activeDay.dayId}-${itemIdx}` && (dragOverKey = '')"
+                  @dragover.stop="onDragOverTarget($event, `item-${activeDay.dayId}-${itemIdx}`, item.itemId)"
+                  @dragleave="onDragLeaveTarget($event, `item-${activeDay.dayId}-${itemIdx}`)"
                   @drop.stop="onDropOnItem($event, activeDayIdx, itemIdx)"
                 >
                   <span
@@ -1063,10 +1097,10 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 class="server-trips__board-col os-well"
                 :class="{
                   'is-active-day': activeDayIdx === dIdx,
-                  'is-drop-zone': dragOverKey === `day-${day.dayId}`,
+                  'is-drop-zone': draggingBlock && draggingBlock.dayIdx !== dIdx && dragOverKey === `day-${day.dayId}`,
                 }"
                 @dragover="onDragOverTarget($event, `day-${day.dayId}`)"
-                @dragleave="dragOverKey === `day-${day.dayId}` && (dragOverKey = '')"
+                @dragleave="onDragLeaveTarget($event, `day-${day.dayId}`)"
                 @drop="onDropOnDay($event, dIdx)"
               >
                 <header class="server-trips__board-head" @click="activeDayIdx = dIdx">
@@ -1097,8 +1131,8 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                     :draggable="canEditOrder && !isItemLocked(item) && !mutateBusy"
                     @dragstart="onBlockDragStart($event, dIdx, itemIdx, item)"
                     @dragend="onBlockDragEnd"
-                    @dragover.stop="onDragOverTarget($event, `item-${day.dayId}-${itemIdx}`)"
-                    @dragleave="dragOverKey === `item-${day.dayId}-${itemIdx}` && (dragOverKey = '')"
+                    @dragover.stop="onDragOverTarget($event, `item-${day.dayId}-${itemIdx}`, item.itemId)"
+                    @dragleave="onDragLeaveTarget($event, `item-${day.dayId}-${itemIdx}`)"
                     @drop.stop="onDropOnItem($event, dIdx, itemIdx)"
                   >
                     <span v-if="canEditOrder && !isItemLocked(item)" class="server-trips__grip" aria-hidden="true">⋮⋮</span>
@@ -1353,7 +1387,6 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   background: var(--os-lime-soft);
   border-color: var(--os-blue-600);
   color: var(--os-ink);
-  transform: translateY(-2px);
 }
 
 .server-trips__tab-count {
@@ -1508,18 +1541,15 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 }
 
 .server-trips__stop.is-dragging {
-  opacity: 0.42;
-  transform: scale(0.98);
+  opacity: 0.45;
 }
 
 .server-trips__stop.is-drop-over {
-  border-color: #60a5fa;
+  border-color: #38bdf8;
   background: linear-gradient(135deg, rgba(224, 244, 255, 0.96) 0%, rgba(236, 253, 245, 0.95) 52%, rgba(243, 232, 255, 0.94) 100%);
   box-shadow:
-    0 -3px 0 #38bdf8,
-    0 0 0 4px rgba(155, 231, 255, 0.42),
-    0 10px 24px -6px rgba(129, 140, 248, 0.36);
-  transform: translateY(-1px);
+    inset 0 3px 0 #38bdf8,
+    0 0 0 2px rgba(56, 189, 248, 0.28);
 }
 
 .server-trips__stop.is-just-dropped {

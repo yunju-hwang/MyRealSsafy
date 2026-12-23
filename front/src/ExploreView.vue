@@ -5,7 +5,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from './api'
 import OsIcon from './os/OsIcon.vue'
 import TravelMap from './TravelMap.vue'
-import AttractionDiscovery from './AttractionDiscovery.vue'
 import AttractionDetailModal from './AttractionDetailModal.vue'
 import { useAuth } from './stores/auth'
 import { formatTimeLineBreaks, parseAttractionDescription } from './utils/formatAttractionText'
@@ -25,12 +24,21 @@ const detailModalOpen = ref(false)
 const viewMode = ref('details') // 'details' | 'icons' | 'map'
 const previousViewMode = ref('details')
 const inspectorTab = ref('properties') // 'properties' | 'bookmarks'
+const bookmarkSubTab = ref('bookmarks') // 'bookmarks' | 'recommended' | 'nearby'
 const bookmarkModalOpen = ref(false)
 const sidebarOpen = ref(false)
 const expandedProvinceId = ref(null)
 const selectionHeading = ref(null)
-const discoveryRef = ref(null)
-const discoveryWrap = ref(null)
+
+const recommendedData = ref(null)
+const recommendedLoading = ref(false)
+const recommendedError = ref('')
+const nearbyData = ref(null)
+const nearbyPage = ref(0)
+const nearbyLoading = ref(false)
+const nearbyError = ref('')
+let nearbyCoords = null
+let discoveryVersion = 0
 
 const sortOptions = [
   { key: 'popular', label: '인기순', patterns: [] },
@@ -495,22 +503,110 @@ watch(() => auth.member?.memberId, memberId => {
   if (memberId != null) {
     syncBookmarkedIds()
     if (inspectorTab.value === 'bookmarks' || bookmarkModalOpen.value) {
-      loadBookmarks(0)
+      if (bookmarkSubTab.value === 'recommended') loadRecommended()
+      else if (bookmarkSubTab.value === 'bookmarks') loadBookmarks(0)
     }
   } else {
     bookmarksData.value = null
+    recommendedData.value = null
     bookmarkedIds.value = new Set()
   }
 }, { immediate: true })
 
+watch([region, type], () => {
+  discoveryVersion++
+  recommendedData.value = null
+  nearbyData.value = null
+  nearbyPage.value = 0
+  if (inspectorTab.value === 'bookmarks') {
+    if (bookmarkSubTab.value === 'recommended') loadRecommended()
+    else if (bookmarkSubTab.value === 'nearby') loadNearby(0)
+  }
+})
+
+function locateCurrentPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('현재 위치를 지원하는 브라우저에서 다시 시도해 주세요.'))
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve(coords),
+      () => reject(new Error('현재 위치를 확인하지 못했어요. 브라우저의 위치 권한을 확인해 주세요.')),
+      { maximumAge: 0, timeout: 10000 },
+    )
+  })
+}
+
+async function loadRecommended() {
+  if (!auth.member) {
+    recommendedData.value = null
+    return
+  }
+  const token = ++discoveryVersion
+  recommendedLoading.value = true
+  recommendedError.value = ''
+  try {
+    const params = new URLSearchParams({ size: '12' })
+    if (region.value) params.set('regionId', String(region.value))
+    if (type.value) params.set('typeId', String(type.value))
+    const list = await auth.request('/attractions/recommendations?' + params)
+    if (token !== discoveryVersion) return
+    recommendedData.value = Array.isArray(list) ? list : (list?.content || [])
+  } catch (error) {
+    if (token === discoveryVersion) {
+      recommendedError.value = error.message || '취향 추천 목록을 불러오지 못했어요.'
+      recommendedData.value = null
+    }
+  } finally {
+    if (token === discoveryVersion) recommendedLoading.value = false
+  }
+}
+
+async function loadNearby(index = 0) {
+  const token = ++discoveryVersion
+  nearbyLoading.value = true
+  nearbyError.value = ''
+  try {
+    if (!index || !nearbyCoords) nearbyCoords = await locateCurrentPosition()
+    if (token !== discoveryVersion) return
+    const params = new URLSearchParams({
+      latitude: String(nearbyCoords.latitude),
+      longitude: String(nearbyCoords.longitude),
+      radius: '5000',
+      page: String(index),
+      size: '10',
+    })
+    if (type.value) params.set('typeId', String(type.value))
+    const res = await api('/attractions/nearby?' + params)
+    if (token !== discoveryVersion) return
+    nearbyData.value = res
+    nearbyPage.value = index
+  } catch (error) {
+    if (token === discoveryVersion) {
+      nearbyError.value = error.message || '내 주변 관광지를 불러오지 못했어요.'
+      nearbyData.value = null
+    }
+  } finally {
+    if (token === discoveryVersion) nearbyLoading.value = false
+  }
+}
+
+async function selectBookmarkSubTab(nextTab) {
+  bookmarkSubTab.value = nextTab
+  if (nextTab === 'bookmarks') {
+    if (auth.member) await loadBookmarks(0)
+  } else if (nextTab === 'recommended') {
+    if (auth.member) await loadRecommended()
+  } else if (nextTab === 'nearby') {
+    await loadNearby(0)
+  }
+}
+
 async function openBookmarksPanel() {
-  if (!auth.member) return router.push({ path: '/login', query: { next: route.fullPath } })
   if (window.innerWidth <= 860) {
     bookmarkModalOpen.value = true
   } else {
     inspectorTab.value = 'bookmarks'
   }
-  await loadBookmarks(0)
+  await selectBookmarkSubTab(bookmarkSubTab.value)
 }
 
 async function removeBookmarkFromPanel(attractionId) {
@@ -863,17 +959,6 @@ function reset() {
       </div>
     </div>
 
-    <div ref="discoveryWrap" class="explore__discovery">
-      <AttractionDiscovery
-        ref="discoveryRef"
-        :region-id="region"
-        :type-id="type"
-        :bookmarks-active="inspectorTab === 'bookmarks' || bookmarkModalOpen"
-        @select="openDetailById"
-        @open-bookmarks="openBookmarksPanel"
-      />
-    </div>
-
     <!-- 3-Pane Explorer Body -->
     <div class="explore__workspace">
       <!-- Left Sidebar: Drives & Folders -->
@@ -1198,60 +1283,177 @@ function reset() {
         </div>
 
         <div class="explore__inspector-body">
-          <!-- Tab 2: Bookmarks Favorites Panel -->
+          <!-- Tab 2: Bookmarks + Recommended + Nearby Panel -->
           <template v-if="inspectorTab === 'bookmarks'">
-            <div v-if="!auth.member" class="explore__inspector-empty">
-              <OsIcon name="star" :size="34" />
-              <strong>로그인이 필요해요</strong>
-              <p>로그인하면 찜한 관광지를 즐겨찾기처럼 모아볼 수 있어요.</p>
-              <RouterLink class="os-btn os-btn--primary os-btn--sm" :to="{ path: '/login', query: { next: route.fullPath } }">
-                로그인하기
-              </RouterLink>
+            <div class="explore__bm-subtabs" role="tablist" aria-label="북마크 및 추천 탐색">
+              <button
+                type="button"
+                role="tab"
+                class="os-btn os-btn--sm explore__bm-subtab"
+                :class="{ 'is-active': bookmarkSubTab === 'bookmarks' }"
+                :aria-selected="bookmarkSubTab === 'bookmarks'"
+                @click="selectBookmarkSubTab('bookmarks')"
+              >
+                <OsIcon name="star" :size="12" />
+                <span>북마크</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="os-btn os-btn--sm explore__bm-subtab"
+                :class="{ 'is-active': bookmarkSubTab === 'recommended' }"
+                :aria-selected="bookmarkSubTab === 'recommended'"
+                @click="selectBookmarkSubTab('recommended')"
+              >
+                <OsIcon name="sparkle" :size="12" />
+                <span>취향 추천</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="os-btn os-btn--sm explore__bm-subtab"
+                :class="{ 'is-active': bookmarkSubTab === 'nearby' }"
+                :aria-selected="bookmarkSubTab === 'nearby'"
+                @click="selectBookmarkSubTab('nearby')"
+              >
+                <OsIcon name="location" :size="12" />
+                <span>내 주변</span>
+              </button>
             </div>
-            <div v-else-if="bookmarksLoading" class="explore__inspector-empty" role="status">
-              <p>북마크 목록을 불러오는 중이에요...</p>
-            </div>
-            <div v-else-if="bookmarksError" class="os-alert" role="alert">
-              <span>{{ bookmarksError }}</span>
-              <button type="button" class="os-btn os-btn--sm" @click="loadBookmarks(bookmarksPage)">다시 시도</button>
-            </div>
-            <div v-else-if="!bookmarksData?.content?.length" class="explore__inspector-empty">
-              <OsIcon name="star" :size="34" />
-              <strong>찜한 관광지가 없어요</strong>
-              <p>마음에 드는 관광지를 찜해두면 여기에 즐겨찾기로 표시됩니다.</p>
-            </div>
-            <div v-else class="explore__bm-panel">
-              <ul class="explore__bm-list">
-                <li v-for="item in bookmarksData.content" :key="item.attractionId" class="explore__bm-item">
-                  <button type="button" class="explore__bm-main" @click="openDetailById(item.attractionId)">
-                    <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
-                    <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
-                      <OsIcon name="star" :size="14" />
-                    </span>
-                    <span class="explore__bm-copy">
-                      <strong>{{ item.name }}</strong>
-                      <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="os-btn os-btn--ghost os-btn--sm explore__bm-remove"
-                    title="북마크 해제"
-                    aria-label="북마크 해제"
-                    :disabled="bookmarkBusy"
-                    @click="removeBookmarkFromPanel(item.attractionId)"
-                  >
-                    <OsIcon name="close" :size="12" />
-                  </button>
-                </li>
-              </ul>
 
-              <nav v-if="bookmarksPage > 0 || bookmarksData.hasNext" class="explore__bm-pager" aria-label="북마크 페이지">
-                <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksPage || bookmarksLoading" @click="loadBookmarks(bookmarksPage - 1)">이전</button>
-                <span class="os-mono os-meta">{{ bookmarksPage + 1 }}p</span>
-                <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksData.hasNext || bookmarksLoading" @click="loadBookmarks(bookmarksPage + 1)">다음</button>
-              </nav>
-            </div>
+            <!-- Sub-tab A: 북마크 -->
+            <template v-if="bookmarkSubTab === 'bookmarks'">
+              <div v-if="!auth.member" class="explore__inspector-empty">
+                <OsIcon name="star" :size="34" />
+                <strong>로그인이 필요해요</strong>
+                <p>로그인하면 찜한 관광지를 즐겨찾기처럼 모아볼 수 있어요.</p>
+                <RouterLink class="os-btn os-btn--primary os-btn--sm" :to="{ path: '/login', query: { next: route.fullPath } }">
+                  로그인하기
+                </RouterLink>
+              </div>
+              <div v-else-if="bookmarksLoading" class="explore__inspector-empty" role="status">
+                <p>북마크 목록을 불러오는 중이에요...</p>
+              </div>
+              <div v-else-if="bookmarksError" class="os-alert" role="alert">
+                <span>{{ bookmarksError }}</span>
+                <button type="button" class="os-btn os-btn--sm" @click="loadBookmarks(bookmarksPage)">다시 시도</button>
+              </div>
+              <div v-else-if="!bookmarksData?.content?.length" class="explore__inspector-empty">
+                <OsIcon name="star" :size="34" />
+                <strong>찜한 관광지가 없어요</strong>
+                <p>마음에 드는 관광지를 찜해두면 여기에 즐겨찾기로 표시됩니다.</p>
+              </div>
+              <div v-else class="explore__bm-panel">
+                <ul class="explore__bm-list">
+                  <li v-for="item in bookmarksData.content" :key="item.attractionId" class="explore__bm-item">
+                    <button type="button" class="explore__bm-main" @click="openDetailById(item.attractionId, item)">
+                      <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                      <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
+                        <OsIcon name="star" :size="14" />
+                      </span>
+                      <span class="explore__bm-copy">
+                        <strong>{{ item.name }}</strong>
+                        <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="os-btn os-btn--ghost os-btn--sm explore__bm-remove"
+                      title="북마크 해제"
+                      aria-label="북마크 해제"
+                      :disabled="bookmarkBusy"
+                      @click="removeBookmarkFromPanel(item.attractionId)"
+                    >
+                      <OsIcon name="close" :size="12" />
+                    </button>
+                  </li>
+                </ul>
+
+                <nav v-if="bookmarksPage > 0 || bookmarksData.hasNext" class="explore__bm-pager" aria-label="북마크 페이지">
+                  <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksPage || bookmarksLoading" @click="loadBookmarks(bookmarksPage - 1)">이전</button>
+                  <span class="os-mono os-meta">{{ bookmarksPage + 1 }}p</span>
+                  <button type="button" class="os-btn os-btn--sm" :disabled="!bookmarksData.hasNext || bookmarksLoading" @click="loadBookmarks(bookmarksPage + 1)">다음</button>
+                </nav>
+              </div>
+            </template>
+
+            <!-- Sub-tab B: 취향 추천 -->
+            <template v-else-if="bookmarkSubTab === 'recommended'">
+              <div v-if="!auth.member" class="explore__inspector-empty">
+                <OsIcon name="sparkle" :size="34" />
+                <strong>로그인이 필요해요</strong>
+                <p>로그인하면 내 여행 취향에 맞는 관광지를 추천받을 수 있어요.</p>
+                <RouterLink class="os-btn os-btn--primary os-btn--sm" :to="{ path: '/login', query: { next: route.fullPath } }">
+                  로그인하기
+                </RouterLink>
+              </div>
+              <div v-else-if="recommendedLoading" class="explore__inspector-empty" role="status">
+                <p>취향 추천 관광지를 불러오는 중이에요...</p>
+              </div>
+              <div v-else-if="recommendedError" class="os-alert" role="alert">
+                <span>{{ recommendedError }}</span>
+                <button type="button" class="os-btn os-btn--sm" @click="loadRecommended()">다시 시도</button>
+              </div>
+              <div v-else-if="!recommendedData?.length" class="explore__inspector-empty">
+                <OsIcon name="sparkle" :size="34" />
+                <strong>추천 관광지가 없어요</strong>
+                <p>여행 유형 테스트를 완료하거나 다른 지역 조건으로 찾아보세요.</p>
+              </div>
+              <div v-else class="explore__bm-panel">
+                <ul class="explore__bm-list">
+                  <li v-for="item in recommendedData" :key="'rec-' + item.attractionId" class="explore__bm-item">
+                    <button type="button" class="explore__bm-main explore__rec-item" @click="openDetailById(item.attractionId, item)">
+                      <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                      <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
+                        <OsIcon name="sparkle" :size="14" />
+                      </span>
+                      <span class="explore__bm-copy">
+                        <strong>{{ item.name }}</strong>
+                        <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </template>
+
+            <!-- Sub-tab C: 내 주변 -->
+            <template v-else>
+              <div v-if="nearbyLoading" class="explore__inspector-empty" role="status">
+                <p>내 주변 관광지를 찾고 있어요...</p>
+              </div>
+              <div v-else-if="nearbyError" class="os-alert" role="alert">
+                <span>{{ nearbyError }}</span>
+                <button type="button" class="os-btn os-btn--sm" @click="loadNearby(0)">다시 시도</button>
+              </div>
+              <div v-else-if="!nearbyData?.content?.length" class="explore__inspector-empty">
+                <OsIcon name="location" :size="34" />
+                <strong>주변 관광지가 없어요</strong>
+                <p>현재 위치 반경 5km 내 관광지를 찾지 못했어요.</p>
+                <button type="button" class="os-btn os-btn--sm" @click="loadNearby(0)">다시 찾기</button>
+              </div>
+              <div v-else class="explore__bm-panel">
+                <ul class="explore__bm-list">
+                  <li v-for="item in nearbyData.content" :key="'near-' + item.attractionId" class="explore__bm-item">
+                    <button type="button" class="explore__bm-main explore__nearby-item" @click="openDetailById(item.attractionId, item)">
+                      <img v-if="item.thumbnailUrl" class="explore__bm-thumb" :src="item.thumbnailUrl" alt="" loading="lazy">
+                      <span v-else class="explore__bm-thumb explore__bm-thumb--empty" aria-hidden="true">
+                        <OsIcon name="location" :size="14" />
+                      </span>
+                      <span class="explore__bm-copy">
+                        <strong>{{ item.name }}</strong>
+                        <small class="os-meta">{{ item.address || '주소 정보 없음' }}</small>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+                <nav v-if="nearbyPage > 0 || nearbyData.hasNext" class="explore__bm-pager" aria-label="내 주변 페이지">
+                  <button type="button" class="os-btn os-btn--sm" :disabled="!nearbyPage || nearbyLoading" @click="loadNearby(nearbyPage - 1)">이전</button>
+                  <span class="os-mono os-meta">{{ nearbyPage + 1 }}p</span>
+                  <button type="button" class="os-btn os-btn--sm" :disabled="!nearbyData.hasNext || nearbyLoading" @click="loadNearby(nearbyPage + 1)">다음</button>
+                </nav>
+              </div>
+            </template>
           </template>
 
           <!-- Tab 1: Selected Place Properties -->
@@ -2300,6 +2502,29 @@ button.explore__crumb:hover {
   margin-top: auto;
   display: grid;
   gap: 6px;
+}
+
+.explore__bm-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--os-line-soft);
+}
+
+.explore__bm-subtab {
+  justify-content: center;
+  padding: 0 6px;
+  min-height: 28px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.explore__bm-subtab.is-active {
+  border-color: var(--os-blue-500);
+  background: linear-gradient(180deg, #eff7ff 0%, #dbeeff 100%);
+  color: var(--os-blue-700);
+  font-weight: 700;
 }
 
 /* Detail Modal Popup */
