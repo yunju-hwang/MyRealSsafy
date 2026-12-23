@@ -4,7 +4,7 @@
 
 **공공 관광 데이터와 AI를 활용한 맞춤형 여행 계획·위치 기반 수집·여행 기록 플랫폼**
 
-[서비스 바로가기](https://tripbit.duckdns.org) · [GitHub 저장소](https://github.com/yunju-hwang/MyRealSsafy)
+[서비스 바로가기](https://tripbit.duckdns.org) 
 
 ---
 
@@ -54,7 +54,7 @@ TRIPBIT은 국내 관광지 탐색, 교통편 선택, AI 여행 일정 생성, �
 | 팀 구성 | 프론트엔드·백엔드 2인 협업 |
 | 서비스 형태 | 반응형 웹 애플리케이션 |
 | 배포 주소 | https://tripbit.duckdns.org |
-| 형상 관리 | Git / GitHub |
+| 형상 관리 | Git / GitLab |
 | 주요 기술 | Vue 3, Spring Boot, Spring AI, MyBatis, MySQL, Redis |
 | 운영 환경 | AWS EC2, Nginx, Docker Compose, systemd, HTTPS |
 | 문서 기준 | 현재 구현과 배포 확인 결과. 외부 서비스별 검증 범위는 15·18절 참고 |
