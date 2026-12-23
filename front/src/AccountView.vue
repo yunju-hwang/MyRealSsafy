@@ -35,8 +35,9 @@ const socialError = ref('')
 const socialMessage = ref('')
 const panel = ref(route.query.social === 'withdraw_confirm' ? 'withdraw' : 'profile')
 const hasNaverConnection = computed(() => socialConnections.value.includes('NAVER'))
-const hasKakaoConnection = computed(() => socialConnections.value.includes('KAKAO'))
+const hasKakaoConnection = computed(() => socialConnections.value.includes('KAKAO') || profile.value?.socialProvider === 'KAKAO')
 const isLinkConfirm = computed(() => route.query.social === 'link_confirm')
+const socialBusyProvider = ref('')
 const personaProfileKey = 'enjoytrip.planner.profile.v1'
 const savedPersonaAnswers = ref(null)
 
@@ -95,14 +96,15 @@ function showProfile(data) {
   form.value.profileImageUrl = data.profileImageUrl || ''
 }
 
-function socialLinkErrorText(code, fallback = '') {
+function socialLinkErrorText(code, fallback = '', provider = 'NAVER') {
+  const name = provider === 'KAKAO' ? '카카오' : '네이버'
   if (code === 'SOCIAL_LINK_CONFLICT') {
-    return '이미 다른 계정에 연결된 네이버 계정입니다. 다른 네이버 계정으로 시도해 주세요.'
+    return `이미 다른 계정에 연결된 ${name} 계정입니다. 다른 ${name} 계정으로 시도해 주세요.`
   }
   if (code === 'INVALID_SOCIAL_LINK_PROOF') {
-    return '네이버 계정 연결 인증이 만료되었거나 유효하지 않습니다. 네이버 계정 연결 버튼부터 다시 시작해 주세요.'
+    return `${name} 계정 연결 인증이 만료되었거나 유효하지 않습니다. ${name} 계정 연결 버튼부터 다시 시작해 주세요.`
   }
-  return fallback || '네이버 계정 인증이 취소되었거나 실패했습니다. 다시 시도해 주세요.'
+  return fallback || `${name} 계정 인증이 취소되었거나 실패했습니다. 다시 시도해 주세요.`
 }
 
 async function clearSocialQuery() {
@@ -130,24 +132,31 @@ async function loadSocialConnections() {
   }
 }
 
-async function startNaverLink() {
+async function startSocialLink(provider) {
   if (socialBusy.value || props.preview) return
   socialBusy.value = true
+  socialBusyProvider.value = provider
   socialError.value = ''
   socialMessage.value = ''
   try {
-    const result = await auth.request('/auth/social/NAVER/link/authorize', { method: 'POST' })
+    const result = await auth.request(`/auth/social/${provider}/link/authorize`, { method: 'POST' })
     openAuthorization(result.authorizationUrl)
   } catch (cause) {
-    socialError.value = socialLinkErrorText(cause.code, cause.message)
+    if (provider === 'KAKAO' && [404, 405, 501].includes(cause?.status)) {
+      socialError.value = '카카오 계정 연결 API가 아직 서버에 준비되지 않았습니다. 백엔드 연동 후 바로 사용할 수 있어요.'
+    } else {
+      socialError.value = socialLinkErrorText(cause.code, cause.message, provider)
+    }
   } finally {
     socialBusy.value = false
+    socialBusyProvider.value = ''
   }
 }
 
 async function confirmNaverLink() {
   if (socialBusy.value || props.preview) return
   socialBusy.value = true
+  socialBusyProvider.value = 'NAVER'
   socialError.value = ''
   socialMessage.value = ''
   try {
@@ -166,6 +175,7 @@ async function confirmNaverLink() {
     }
   } finally {
     socialBusy.value = false
+    socialBusyProvider.value = ''
   }
 }
 
@@ -462,12 +472,24 @@ function confirmWithdrawal() {
               </div>
 
               <div class="cp-social-rows">
-                <div v-if="hasKakaoConnection || profile.socialProvider === 'KAKAO'" class="cp-social-row">
+                <div class="cp-social-row">
                   <div class="cp-social-row__label">
                     <span class="cp-provider-dot cp-provider-dot--kakao" aria-hidden="true">K</span>
-                    <strong>카카오 계정</strong>
+                    <strong>카카오톡 계정</strong>
                   </div>
-                  <span class="os-badge os-badge--green">연결됨</span>
+                  <span v-if="hasKakaoConnection" class="os-badge os-badge--green">연결됨</span>
+                  <button
+                    v-else
+                    type="button"
+                    class="cp-kakao-btn"
+                    :disabled="socialBusy || busy || preview || !socialConnectionsLoaded"
+                    @click="startSocialLink('KAKAO')"
+                  >
+                    <svg class="cp-social-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#191919" d="M12 3C6.48 3 2 6.58 2 11c0 2.86 1.88 5.37 4.71 6.78l-1.15 4.21c-.09.33.29.6.58.41l4.98-3.3c.29.03.58.05.88.05 5.52 0 10-3.58 10-8.15C22 6.58 17.52 3 12 3z" />
+                    </svg>
+                    <span>{{ socialBusy && socialBusyProvider === 'KAKAO' ? '이동 중…' : '카카오 계정 연결' }}</span>
+                  </button>
                 </div>
 
                 <div class="cp-social-row">
@@ -481,12 +503,12 @@ function confirmWithdrawal() {
                     type="button"
                     class="cp-naver-btn"
                     :disabled="socialBusy || busy || preview || !socialConnectionsLoaded"
-                    @click="startNaverLink"
+                    @click="startSocialLink('NAVER')"
                   >
                     <svg class="cp-naver-btn__logo" viewBox="0 0 24 24" aria-hidden="true">
                       <path fill="#FFFFFF" d="M15.17 12.64 8.53 3H3v18h5.83v-9.64L15.47 21H21V3h-5.83z" />
                     </svg>
-                    <span>{{ socialBusy ? '이동 중…' : '네이버 계정 연결' }}</span>
+                    <span>{{ socialBusy && socialBusyProvider === 'NAVER' ? '이동 중…' : '네이버 계정 연결' }}</span>
                   </button>
                 </div>
               </div>
@@ -922,6 +944,41 @@ function confirmWithdrawal() {
 .cp-provider-dot--naver {
   background: #03c75a;
   color: #ffffff;
+}
+
+.cp-kakao-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid #e6cf00;
+  border-radius: 8px;
+  background: #fee500;
+  color: #191919;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: filter var(--os-fast), transform var(--os-fast);
+}
+
+.cp-kakao-btn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.cp-kakao-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cp-kakao-btn:disabled {
+  opacity: 0.55;
+}
+
+.cp-social-btn__logo,
+.cp-naver-btn__logo {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .cp-naver-btn {

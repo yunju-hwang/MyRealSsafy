@@ -58,6 +58,9 @@ describe('Travel type test refinements', () => {
       expect(view.text()).not.toContain('결과 카드')
       expect(view.text()).not.toContain('성향 분석')
       expect(view.text()).not.toContain('추천 여행지')
+      const actionLabels = view.findAll('.rt-quiet-bar button').map(b => b.text().trim())
+      expect(actionLabels).not.toContain('저장')
+      expect(actionLabels).not.toContain('공유')
     } finally {
       view.unmount()
     }

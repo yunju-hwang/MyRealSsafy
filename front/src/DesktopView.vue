@@ -1,9 +1,6 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { ref } from 'vue'
 import OsIcon from '@/os/OsIcon.vue'
-import CuteTrashBin from './CuteTrashBin.vue'
-import { useAuth } from './stores/auth'
-import { commitTrips, savedTrips } from './planner/storage'
 
 const folders = [
   {
@@ -32,93 +29,8 @@ const folders = [
   },
 ]
 
-const auth = useAuth()
 const viewMode = ref('icons')
 const activeId = ref(null)
-const serverPlans = ref([])
-const draggingTrip = ref(null)
-const deletedLabel = ref('')
-let deletedTimer = null
-
-watch(() => auth.member?.memberId, async (memberId, _, onCleanup) => {
-  let active = true
-  onCleanup(() => { active = false })
-  if (memberId == null || import.meta.env.MODE === 'test') {
-    serverPlans.value = []
-    return
-  }
-  try {
-    const res = await auth.request('/plans?page=0&size=8')
-    if (active) serverPlans.value = Array.isArray(res?.content) ? res.content : []
-  } catch {
-    if (active) serverPlans.value = []
-  }
-}, { immediate: true })
-
-const desktopTrips = computed(() => {
-  const remote = serverPlans.value.map(plan => ({
-    key: `plan:${plan.planId}`,
-    kind: 'server',
-    id: plan.planId,
-    title: plan.title,
-    meta: plan.startDate && plan.endDate ? `${plan.startDate} ~ ${plan.endDate}` : '서버 일정',
-    to: { path: '/trips', query: { planId: plan.planId } },
-  }))
-  const local = savedTrips.map((trip, idx) => ({
-    key: `local:${trip.plannerId ?? idx}`,
-    kind: 'local',
-    localIndex: idx,
-    title: trip.title,
-    meta: trip.region || '로컬 일정',
-    to: trip.plannerId ? { path: '/trips', query: { trip: trip.plannerId } } : '/trips',
-  }))
-  return [...remote, ...local].slice(0, 8)
-})
-
-const activeFolder = computed(() => folders.find(f => f.id === activeId.value) ?? null)
-const tripCount = computed(() => serverPlans.value.length + savedTrips.length)
-
-function onTripDragStart(item, event) {
-  draggingTrip.value = item
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('application/x-tripbit-trash', item.key)
-    event.dataTransfer.setData('text/plain', item.key)
-  }
-}
-
-function onTripDragEnd() {
-  draggingTrip.value = null
-}
-
-function showDeletedToast(text) {
-  deletedLabel.value = text
-  clearTimeout(deletedTimer)
-  deletedTimer = setTimeout(() => { deletedLabel.value = '' }, 3200)
-}
-
-async function handleTrashDrop(payload) {
-  const key = payload || draggingTrip.value?.key || ''
-  const target = desktopTrips.value.find(item => item.key === key) || draggingTrip.value
-  draggingTrip.value = null
-  if (!target) return
-  if (target.kind === 'server') {
-    try {
-      await auth.request(`/plans/${target.id}`, { method: 'DELETE' })
-      serverPlans.value = serverPlans.value.filter(plan => plan.planId !== target.id)
-      showDeletedToast(`‘${target.title}’ 일정을 삭제했어요.`)
-    } catch (cause) {
-      showDeletedToast(cause?.message || '일정을 삭제하지 못했어요.')
-    }
-    return
-  }
-  const next = savedTrips.filter((_, idx) => idx !== target.localIndex)
-  if (commitTrips(next)) {
-    showDeletedToast(`‘${target.title}’ 일정을 삭제했어요.`)
-  } else {
-    showDeletedToast('일정을 삭제하지 못했어요.')
-  }
-}
 </script>
 
 <template>
@@ -207,47 +119,12 @@ async function handleTrashDrop(payload) {
           </tbody>
         </table>
 
-        <!-- Draggable Saved Trips on Desktop (drag to trash bin to delete) -->
-        <div v-if="desktopTrips.length" class="my-space__trips" aria-label="저장된 여행 일정 바로가기">
-          <div class="my-space__trips-head">
-            <span class="os-kicker">MY TRIP FILES</span>
-            <span class="os-meta">일정을 오른쪽 아래 휴지통으로 끌어다 놓으면 삭제할 수 있어요</span>
-          </div>
-          <ul class="my-space__trip-list">
-            <li
-              v-for="item in desktopTrips"
-              :key="item.key"
-              class="my-space__trip-item"
-              :class="{ 'is-dragging': draggingTrip?.key === item.key }"
-              draggable="true"
-              @dragstart="onTripDragStart(item, $event)"
-              @dragend="onTripDragEnd"
-            >
-              <RouterLink class="my-space__trip-link" :to="item.to" draggable="false">
-                <OsIcon name="documents" :size="18" />
-                <span class="my-space__trip-copy">
-                  <strong>{{ item.title }}</strong>
-                  <small class="os-meta os-mono">{{ item.meta }}</small>
-                </span>
-              </RouterLink>
-            </li>
-          </ul>
-        </div>
       </div>
     </div>
 
     <footer class="os-statusbar">
       <span>폴더 {{ folders.length }}개</span>
-      <span>저장된 여행 일정 <strong class="os-mono">{{ tripCount }}</strong>개</span>
     </footer>
-
-    <CuteTrashBin
-      context-label="일정"
-      :dragging="Boolean(draggingTrip)"
-      :dragging-label="draggingTrip?.title || ''"
-      :deleted-label="deletedLabel"
-      @drop-item="handleTrashDrop"
-    />
   </section>
 </template>
 

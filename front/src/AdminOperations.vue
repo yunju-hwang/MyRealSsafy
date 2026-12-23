@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from './api'
 import { useAuth } from './stores/auth'
 import { adminLabels, adminResources } from './adminResources'
@@ -20,6 +20,29 @@ const busy = ref(false)
 const error = ref('')
 const actionError = ref('')
 const notice = ref('')
+const confirmModal = ref(null)
+let noticeTimer = null
+
+function clearNoticeToast() {
+  if (noticeTimer) {
+    clearTimeout(noticeTimer)
+    noticeTimer = null
+  }
+  notice.value = ''
+}
+
+function showNoticeToast(text, duration = 2600) {
+  clearNoticeToast()
+  notice.value = text
+  noticeTimer = setTimeout(() => {
+    notice.value = ''
+    noticeTimer = null
+  }, duration)
+}
+
+onBeforeUnmount(() => {
+  if (noticeTimer) clearTimeout(noticeTimer)
+})
 const form = ref(null)
 const member = ref(null)
 const memberStatus = ref('')
@@ -37,8 +60,9 @@ watch(resource, () => {
   applied.value = {}
   form.value = null
   member.value = null
+  confirmModal.value = null
   actionError.value = ''
-  notice.value = ''
+  clearNoticeToast()
 }, { flush: 'sync' })
 watch([resource, page, applied, refresh], async ([section, index, ownFilters], _, onCleanup) => {
   let active = true
@@ -53,7 +77,7 @@ watch([resource, page, applied, refresh], async ([section, index, ownFilters], _
       if (value !== '' && value != null) params.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value)
     }
     const response = section === 'documents' ? await auth.request('/ai/documents')
-      : section === 'notices' ? await api('/notices?' + params)
+      : section === 'notices' ? (auth.isPreviewSession ? await auth.request('/notices?' + params) : await api('/notices?' + params))
         : await auth.request(`/admin/${section}?${params}`)
     if (!active) return
     if (Array.isArray(response)) rows.value = { content: response, hasNext: false }
@@ -75,7 +99,7 @@ async function run(task) {
   const active = () => current === context
   busy.value = true
   actionError.value = ''
-  notice.value = ''
+  clearNoticeToast()
   try { await task(active) }
   catch (failure) { if (active()) actionError.value = failure.message }
   finally { busy.value = false }
@@ -88,7 +112,7 @@ function edit(row) {
   }
   if (id && resource.value === 'notices') {
     return run(async active => {
-      const data = await api('/notices/' + id)
+      const data = auth.isPreviewSession ? await auth.request('/notices/' + id) : await api('/notices/' + id)
       if (active()) show(data)
     })
   }
@@ -110,7 +134,7 @@ function save() {
     await auth.request(id ? `${path.value}/${id}` : path.value, { method: id ? 'PATCH' : 'POST', body })
     if (!active()) return
     form.value = null
-    notice.value = '저장했어요.'
+    showNoticeToast('저장했어요.')
     refresh.value++
   })
 }
@@ -118,16 +142,36 @@ function save() {
 function patchRow(row, suffix, body) {
   return run(async active => {
     await auth.request(`${path.value}/${row[config.value.id]}/${suffix}`, { method: 'PATCH', body })
-    if (active()) { notice.value = '상태를 변경했어요.'; refresh.value++ }
+    if (active()) { showNoticeToast('상태를 변경했어요.'); refresh.value++ }
   })
 }
 
+function closeConfirmModal() {
+  if (busy.value) return
+  confirmModal.value = null
+}
+
+async function acceptConfirmModal() {
+  const modal = confirmModal.value
+  if (!modal || busy.value) return
+  confirmModal.value = null
+  await modal.onConfirm()
+}
+
 function remove(row) {
-  if (!window.confirm('이 항목을 삭제할까요?')) return
-  return run(async active => {
-    await auth.request(`${path.value}/${row[config.value.id]}`, { method: 'DELETE' })
-    if (active()) { notice.value = '삭제했어요.'; refresh.value++ }
-  })
+  const label = config.value?.label || '항목'
+  const preview = String(row?.[config.value?.title] || '').trim()
+  confirmModal.value = {
+    title: `${label} 삭제`,
+    message: `이 ${label}을(를) 삭제할까요?`,
+    preview: preview.length > 60 ? preview.slice(0, 60) + '…' : preview,
+    confirmLabel: '삭제',
+    danger: true,
+    onConfirm: () => run(async active => {
+      await auth.request(`${path.value}/${row[config.value.id]}`, { method: 'DELETE' })
+      if (active()) { showNoticeToast('삭제했어요.'); refresh.value++ }
+    }),
+  }
 }
 
 function openMember(id) {
@@ -138,18 +182,27 @@ function openMember(id) {
 }
 
 function setMemberStatus() {
-  if (memberStatus.value === member.value?.status || !window.confirm('이 회원의 상태를 변경할까요?')) return
-  return run(async active => {
-    const result = await auth.request(`/admin/members/${member.value.memberId}/status`, {
-      method: 'PATCH', body: { status: memberStatus.value },
-    })
-    if (active()) {
-      member.value = result
-      memberStatus.value = result.status
-      refresh.value++
-      notice.value = '회원 상태를 변경했어요.'
-    }
-  })
+  if (memberStatus.value === member.value?.status) return
+  const targetMember = member.value
+  const nextStatus = memberStatus.value
+  confirmModal.value = {
+    title: '회원 상태 변경',
+    message: `'${targetMember.nickname}' 회원의 상태를 ${nextStatus}(으)로 변경할까요?`,
+    preview: '',
+    confirmLabel: '상태 변경',
+    danger: nextStatus === 'SUSPENDED',
+    onConfirm: () => run(async active => {
+      const result = await auth.request(`/admin/members/${targetMember.memberId}/status`, {
+        method: 'PATCH', body: { status: nextStatus },
+      })
+      if (active()) {
+        member.value = result
+        memberStatus.value = result.status
+        refresh.value++
+        showNoticeToast('회원 상태를 변경했어요.')
+      }
+    }),
+  }
 }
 
 function upload() {
@@ -164,13 +217,32 @@ function upload() {
     documentFile.value = null
     if (fileInput.value) fileInput.value.value = ''
     refresh.value++
-    notice.value = '참고 문서를 색인했어요.'
+    showNoticeToast('참고 문서를 색인했어요.')
   })
 }
 
-function format(value) {
+function rowLink(row) {
+  if (resource.value === 'posts' && row?.postId) {
+    return { path: '/community', query: { post: String(row.postId) } }
+  }
+  if (resource.value === 'notices' && row?.noticeId) {
+    return { path: '/community', query: { notice: String(row.noticeId) } }
+  }
+  return null
+}
+
+function format(value, key = '') {
   if (value == null) return '—'
   if (typeof value === 'boolean') return value ? '예' : '아니요'
+  if (key === 'createdAt') {
+    const raw = String(value).trim()
+    const ymdMatch = raw.match(/^(\d{4})[-./](\d{2})[-./](\d{2})/)
+    if (ymdMatch) return `${ymdMatch[1]}-${ymdMatch[2]}-${ymdMatch[3]}`
+    const parsed = new Date(raw)
+    if (!Number.isNaN(parsed.getTime())) {
+      return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`
+    }
+  }
   return value
 }
 
@@ -189,6 +261,13 @@ function badgeTone(key, value) {
 
 <template>
   <section class="os-panel ops-console" aria-label="서버 운영 도구">
+    <Transition name="ops-toast-fade">
+      <div v-if="notice" class="ops-toast" role="status" aria-live="polite">
+        <OsIcon name="check" :size="14" />
+        <span>{{ notice }}</span>
+      </div>
+    </Transition>
+
     <header class="ops-head">
       <div class="ops-head__left">
         <OsIcon name="admin" :size="18" />
@@ -273,7 +352,6 @@ function badgeTone(key, value) {
         <span class="ops-alert__text">{{ error || actionError }}</span>
         <button v-if="error" type="button" class="os-btn os-btn--sm" @click="refresh++">다시 시도</button>
       </div>
-      <p v-if="notice" class="os-alert os-alert--ok" role="status">{{ notice }}</p>
 
       <!-- 등록 / 수정 폼 -->
       <fieldset v-if="form" class="os-group ops-editor-group">
@@ -411,12 +489,17 @@ function badgeTone(key, value) {
           <tbody>
             <tr v-for="row in rows.content" :key="row[config.id]">
               <td class="os-mono os-meta">#{{ row[config.id] }}</td>
-              <td class="ops-cell-title">{{ row[config.title] ?? '—' }}</td>
+              <td class="ops-cell-title">
+                <RouterLink v-if="rowLink(row)" :to="rowLink(row)" class="ops-title-link">
+                  {{ row[config.title] ?? '—' }}
+                </RouterLink>
+                <template v-else>{{ row[config.title] ?? '—' }}</template>
+              </td>
               <td v-for="key in config.columns" :key="key">
                 <span v-if="badgeColumns.has(key)" class="os-badge" :class="badgeTone(key, row[key])">
-                  {{ format(row[key]) }}
+                  {{ format(row[key], key) }}
                 </span>
-                <span v-else class="os-mono">{{ format(row[key]) }}</span>
+                <span v-else class="os-mono">{{ format(row[key], key) }}</span>
               </td>
               <td>
                 <div class="ops-row-actions">
@@ -451,12 +534,150 @@ function badgeTone(key, value) {
         <button type="button" class="os-btn os-btn--sm" :disabled="!rows?.hasNext || busy" @click="page++">다음</button>
       </nav>
     </div>
+
+    <!-- 확인 팝업 모달 (삭제 · 상태 변경) -->
+    <div
+      v-if="confirmModal"
+      class="ops-confirm-backdrop"
+      role="presentation"
+      @click.self="closeConfirmModal"
+      @keydown.esc="closeConfirmModal"
+    >
+      <section class="os-subwindow ops-confirm-modal" role="dialog" aria-modal="true" :aria-label="confirmModal.title">
+        <header class="os-subwindow__bar ops-confirm-bar">
+          <div class="ops-confirm-bar__title">
+            <OsIcon name="info" :size="14" />
+            <span>{{ confirmModal.title }}</span>
+          </div>
+          <button
+            type="button"
+            class="os-btn os-btn--ghost os-btn--sm ops-confirm-close"
+            aria-label="팝업 닫기"
+            @click="closeConfirmModal"
+          >
+            <OsIcon name="close" :size="13" />
+          </button>
+        </header>
+        <div class="os-subwindow__body ops-confirm-body">
+          <p class="ops-confirm-msg">{{ confirmModal.message }}</p>
+          <p v-if="confirmModal.preview" class="os-well ops-confirm-preview">{{ confirmModal.preview }}</p>
+          <div class="ops-confirm-actions">
+            <button type="button" class="os-btn os-btn--sm" :disabled="busy" @click="closeConfirmModal">취소</button>
+            <button
+              type="button"
+              class="os-btn os-btn--sm"
+              :class="confirmModal.danger ? 'os-btn--danger' : 'os-btn--primary'"
+              :disabled="busy"
+              @click="acceptConfirmModal"
+            >
+              {{ confirmModal.confirmLabel }}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .ops-console {
   overflow: hidden;
+}
+
+.ops-toast {
+  position: fixed;
+  top: calc(var(--os-topbar-h, 38px) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 760;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 212, 160, 0.72);
+  background: rgba(16, 44, 72, 0.94);
+  color: #f4fbff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(10, 26, 52, 0.28);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.ops-toast-fade-enter-active,
+.ops-toast-fade-leave-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.ops-toast-fade-enter-from,
+.ops-toast-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -10px);
+}
+
+.ops-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 750;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 34, 71, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.ops-confirm-modal {
+  width: min(380px, 100%);
+  overflow: hidden;
+  box-shadow: var(--os-shadow-pop);
+}
+
+.ops-confirm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ops-confirm-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ops-confirm-close {
+  color: var(--os-white);
+  min-height: 22px;
+  padding: 0 5px;
+}
+
+.ops-confirm-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--os-paper);
+}
+
+.ops-confirm-msg {
+  font-size: var(--os-text-sm);
+  font-weight: 700;
+  color: var(--os-ink);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.ops-confirm-preview {
+  padding: 8px 10px;
+  font-size: var(--os-text-xs);
+  color: var(--os-ink-2);
+  word-break: break-word;
+}
+
+.ops-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .ops-head {
@@ -651,6 +872,16 @@ function badgeTone(key, value) {
   font-weight: 600;
   max-width: 280px;
   word-break: break-word;
+}
+
+.ops-title-link {
+  color: var(--os-blue-700);
+  text-decoration: none;
+}
+
+.ops-title-link:hover {
+  text-decoration: underline;
+  color: var(--os-blue-500);
 }
 
 .ops-row-actions {

@@ -458,10 +458,16 @@ function startDragStop(day, index) {
 
 function onDragOverStop(day, name) {
   if (!draggingStop.value) return
-  dragOverStopKey.value = `${day}:${name}`
+  if (draggingStop.value.day === day && draft.value?.days?.[day]?.[draggingStop.value.index] === name) {
+    if (dragOverStopKey.value) dragOverStopKey.value = ''
+    return
+  }
+  const key = `${day}:${name}`
+  if (dragOverStopKey.value !== key) dragOverStopKey.value = key
 }
 
-function onDragLeaveStop(day, name) {
+function onDragLeaveStop(event, day, name) {
+  if (event?.currentTarget?.contains?.(event.relatedTarget)) return
   if (dragOverStopKey.value === `${day}:${name}`) {
     dragOverStopKey.value = ''
   }
@@ -1091,7 +1097,7 @@ function endDragStop() {
                   draggable="true"
                   @dragstart="startDragStop(index, item)"
                   @dragover.prevent="onDragOverStop(index, name)"
-                  @dragleave="onDragLeaveStop(index, name)"
+                  @dragleave="onDragLeaveStop($event, index, name)"
                   @drop.stop="dropStop(index, item)"
                   @dragend="endDragStop"
                 >
@@ -1662,14 +1668,13 @@ tr.is-dragging {
 
 .doc-stop-item.is-dragging {
   opacity: 0.45;
-  border-style: dashed;
   border-color: var(--os-blue-400);
 }
 
 .doc-stop-item.is-drag-over {
   border-color: var(--os-blue-500);
   background: linear-gradient(135deg, #f0f8ff 0%, #e9ffef 100%);
-  box-shadow: 0 -2px 0 var(--os-blue-400), 0 6px 14px rgba(24, 58, 138, 0.12);
+  box-shadow: inset 0 2px 0 var(--os-blue-400), 0 0 0 2px rgba(59, 130, 246, 0.16);
 }
 
 .doc-stop-item.is-just-moved {

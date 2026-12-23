@@ -26,5 +26,5 @@ export const adminLabels = {
   role: '역할', status: '상태', boardType: '게시판', memberId: '회원 번호', postId: '게시글 번호',
   isActive: '활성', objectCode: '오브젝트 코드', category: '분류',
   rarity: '희귀도', isPinned: '고정',
-  viewCount: '조회 수', chunkCount: '색인 조각', createdAt: '등록 시각',
+  viewCount: '조회 수', chunkCount: '색인 조각', createdAt: '등록일',
 }

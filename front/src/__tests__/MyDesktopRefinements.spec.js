@@ -12,6 +12,7 @@ import LandmarkObservatory from '../LandmarkObservatory.vue'
 import NotionBlogEditor from '../NotionBlogEditor.vue'
 import OsWindow from '../os/OsWindow.vue'
 import ServerTrips from '../planner/ServerTrips.vue'
+import AdminOperations from '../AdminOperations.vue'
 import TripConditions from '../planner/TripConditions.vue'
 import TravelRecordsView from '../TravelRecordsView.vue'
 import TripiChat from '../TripiChat.vue'
@@ -421,6 +422,9 @@ describe('My desktop UI refinements', () => {
       expect(desktop.text()).not.toContain('더블클릭 없이 한 번 클릭으로 열립니다')
       expect(desktop.text()).not.toContain('공간 안내')
       expect(desktop.text()).not.toContain('폴더를 열어 저장된 여행 일정')
+      expect(desktop.find('.my-space__trips').exists()).toBe(false)
+      expect(desktop.text()).not.toContain('MY TRIP FILES')
+      expect(desktop.text()).not.toContain('저장된 여행 일정')
     } finally {
       desktop.unmount()
     }
@@ -506,5 +510,166 @@ describe('My desktop UI refinements', () => {
   it('uses unified full window size for My desktop and all its sub-pages (trips, records, collection)', () => {
     const sizes = ['my-space', 'trips', 'records', 'collection'].map(id => appById(id)?.size)
     expect(sizes).toEqual(['full', 'full', 'full', 'full'])
+  })
+
+  it('deletes a stop via cat trash drop in ServerTrips without window.confirm and shows cat speech bubble', async () => {
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    auth.member = { memberId: 1, nickname: '여행자', role: 'USER' }
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/trips', component: ServerTrips },
+        { path: '/desktop', component: { render: () => null } },
+      ],
+    })
+    await router.push({ path: '/trips', query: { planId: '7' } })
+
+    let items = [
+      { itemId: 101, attractionId: 1, attractionName: '성산일출봉', visitOrder: 1, status: 'PLANNED' },
+      { itemId: 102, attractionId: 2, attractionName: '우도', visitOrder: 2, status: 'PLANNED' },
+    ]
+    const confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
+      throw new Error('window.confirm must not be called when dropping on cat trash')
+    })
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {
+      throw new Error('window.alert must not be called when dropping on cat trash')
+    })
+    vi.spyOn(auth, 'request').mockImplementation(async (path, options = {}) => {
+      if (path.startsWith('/plans/7/items/101') && options.method === 'DELETE') {
+        items = items.filter(it => it.itemId !== 101)
+        return { version: 2 }
+      }
+      if (path === '/plans/7') {
+        return {
+          planId: 7,
+          title: '제주 여행',
+          regionName: '제주',
+          startDate: '2026-06-01',
+          endDate: '2026-06-02',
+          status: 'CONFIRMED',
+          isPublic: true,
+          isOwner: true,
+          version: 1,
+          days: [{ dayId: 11, dayNumber: 1, travelDate: '2026-06-01', items: [...items] }],
+        }
+      }
+      if (path.includes('/expenses')) return { items: [], totalAmount: 0 }
+      return { content: [] }
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      success: true,
+      data: { attractionId: 1, name: '성산일출봉', address: '제주', latitude: 33.4584, longitude: 126.9425 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } })))
+
+    const view = mount(ServerTrips, { global: { plugins: [pinia, router] } })
+    try {
+      await flushPromises()
+      const stops = view.findAll('.server-trips__stop')
+      expect(stops).toHaveLength(2)
+
+      // Drag first stop and verify dragging over itself does NOT toggle is-drop-over
+      await stops[0].trigger('dragstart')
+      await stops[0].trigger('dragover')
+      expect(stops[0].classes()).not.toContain('is-drop-over')
+
+      // Drag over second stop; child-internal dragleave must NOT flicker is-drop-over off
+      await stops[1].trigger('dragover')
+      expect(stops[1].classes()).toContain('is-drop-over')
+      const childSpan = stops[1].get('.server-trips__stop-name').element
+      await stops[1].trigger('dragleave', { relatedTarget: childSpan })
+      expect(stops[1].classes()).toContain('is-drop-over')
+
+      // Drop onto CuteTrashBin -> no confirm/alert, deletes stop, shows cat bubble message
+      await view.get('.cute-trash').trigger('drop')
+      await flushPromises()
+
+      expect(confirmSpy).not.toHaveBeenCalled()
+      expect(alertSpy).not.toHaveBeenCalled()
+      expect(view.get('.cute-trash__bubble').text()).toContain('성산일출봉')
+      expect(view.findAll('.server-trips__stop')).toHaveLength(1)
+    } finally {
+      confirmSpy.mockRestore()
+      alertSpy.mockRestore()
+      view.unmount()
+    }
+  })
+
+  it('signs in with the frontend-only dev admin account (tripadmin) and loads admin mock tabs without backend', async () => {
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    await auth.login({ loginId: 'tripadmin', password: 'tripadmin1234' })
+    expect(auth.member?.role).toBe('ADMIN')
+    expect(auth.member?.nickname).toBe('프론트 관리자')
+    expect(auth.isPreviewSession).toBe(true)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/admin', component: AdminOperations },
+        { path: '/community', component: { render: () => null } },
+      ],
+    })
+    await router.push('/admin')
+    const view = mount(AdminOperations, { global: { plugins: [pinia, router] } })
+    try {
+      await view.findAll('button[role="tab"], button.ops-tab').find(b => b.text().includes('회원')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('프론트 관리자')
+      expect(view.text()).toContain('제주를 걷는 여행자')
+
+      await view.findAll('button[role="tab"], button.ops-tab').find(b => b.text().includes('게시글')).trigger('click')
+      await flushPromises()
+      const postLink = view.get('a.ops-title-link')
+      expect(postLink.attributes('href')).toBe('/community?post=11')
+
+      // Hiding a post displays a floating top popup toast (.ops-toast) instead of an inline banner
+      vi.useFakeTimers()
+      await view.findAll('button').find(b => b.text() === '숨기기').trigger('click')
+      await flushPromises()
+      expect(view.find('.ops-toast').exists()).toBe(true)
+      expect(view.get('.ops-toast').text()).toContain('상태를 변경했어요.')
+      expect(view.find('.ops-body .os-alert--ok').exists()).toBe(false)
+      vi.advanceTimersByTime(3000)
+      await flushPromises()
+      expect(view.find('.ops-toast').exists()).toBe(false)
+      vi.useRealTimers()
+
+      await view.findAll('button[role="tab"], button.ops-tab').find(b => b.text().includes('공지사항')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('TRIPBIT OS 2.0 도트 랜드마크 수집 오픈')
+      const noticeLink = view.get('a.ops-title-link')
+      expect(noticeLink.attributes('href')).toBe('/community?notice=41')
+
+      await view.findAll('button[role="tab"], button.ops-tab').find(b => b.text().includes('AI 참고 문서')).trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('2026-06-10')
+      expect(view.text()).not.toContain('10:15')
+
+      // Deleting a comment opens an in-app popup modal instead of window.confirm
+      const confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
+        throw new Error('window.confirm must not be called for comment deletion')
+      })
+      try {
+        await view.findAll('button[role="tab"], button.ops-tab').find(b => b.text().includes('댓글')).trigger('click')
+        await flushPromises()
+        const beforeCount = view.findAll('tbody tr').length
+        await view.findAll('tbody button').find(b => b.text() === '삭제').trigger('click')
+        await flushPromises()
+        expect(confirmSpy).not.toHaveBeenCalled()
+        expect(view.find('.ops-confirm-modal').exists()).toBe(true)
+        await view.get('.ops-confirm-actions .os-btn--danger').trigger('click')
+        await flushPromises()
+        expect(view.find('.ops-confirm-modal').exists()).toBe(false)
+        expect(view.findAll('tbody tr')).toHaveLength(beforeCount - 1)
+        expect(view.get('.ops-toast').text()).toContain('삭제했어요.')
+      } finally {
+        confirmSpy.mockRestore()
+      }
+    } finally {
+      auth.clear()
+      view.unmount()
+    }
   })
 })

@@ -310,8 +310,6 @@ const cardVars = computed(() => ({
         내 취향으로 여행 계획하기 →
       </button>
       <button type="button" class="rt-quiet-link" @click="emit('retake')">다시 테스트</button>
-      <button v-if="mode === 'planner'" type="button" class="rt-quiet-link" @click="emit('save')">저장</button>
-      <button type="button" class="rt-quiet-link" @click="emit('share')">공유</button>
     </nav>
   </section>
 </template>
