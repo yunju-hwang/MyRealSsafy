@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "MyRealSSAFY API",
+    "title": "TRIPBIT API",
     "version": "1.0.0",
-    "description": "MyRealSSAFY API-first 계약. 33-table ERD v2와 8개 확정 비즈니스 규칙을 기준으로 작성했다. 미확정 운영 수치는 문서의 assumptions에 기록한다."
+    "description": "TRIPBIT API-first 계약. 33-table ERD v2와 8개 확정 비즈니스 규칙을 기준으로 작성했다. 미확정 운영 수치는 문서의 assumptions에 기록한다."
   },
   "servers": [
     {
@@ -9666,7 +9666,7 @@
           },
           "code": {
             "type": "string",
-            "description": "ERROR_CODES.md의 오류 코드"
+            "description": "docs/api/ERROR_CODES.md의 오류 코드 명세"
           },
           "message": {
             "type": "string",
