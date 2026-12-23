@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
+import { useAudioStore } from '../stores/audio'
 import { useNotifications } from '../stores/notifications'
 import { authPaths } from './apps'
 import { useWindows } from './windows'
@@ -19,6 +20,7 @@ const emit = defineEmits(['logout'])
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const audio = useAudioStore()
 const notifications = useNotifications()
 const win = useWindows()
 const theme = useOsTheme()
@@ -117,6 +119,21 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="os-topbar__right">
+      <!-- Quick BGM Play/Pause Toggle synced with Home Audio Player -->
+      <button
+        type="button"
+        class="os-topbar__bgm"
+        :class="{ 'is-playing': audio.isPlaying }"
+        data-audio-toggle="true"
+        :title="audio.isPlaying ? `배경음악 재생 중 (${audio.currentTrack.title}) · 클릭하여 정지` : '배경음악 정지됨 · 클릭하여 재생'"
+        :aria-label="audio.isPlaying ? '배경음악 일시정지' : '배경음악 재생'"
+        :aria-pressed="audio.isPlaying"
+        @click="audio.togglePlay()"
+      >
+        <span aria-hidden="true">{{ audio.isPlaying ? '♪' : '✕' }}</span>
+        <span class="os-mono">{{ audio.isPlaying ? 'BGM' : 'MUTE' }}</span>
+      </button>
+
       <!-- Wallpaper Theme Switcher (물결 / 우주 / CRT) -->
       <div class="os-theme-switch" role="group" aria-label="배경 테마 선택">
         <button
@@ -272,6 +289,33 @@ onBeforeUnmount(() => {
   background: var(--os-lime); color: var(--os-ink); font-weight: 750;
   text-shadow: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 1px 3px rgba(17, 34, 71, .22);
+}
+
+/* Topbar BGM Toggle Pill */
+.os-topbar__bgm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: 999px;
+  background: rgba(17, 34, 71, .26);
+  color: rgba(255, 255, 255, .88);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-shadow: none;
+  flex: none;
+  transition: background var(--os-fast), color var(--os-fast), border-color var(--os-fast);
+}
+.os-topbar__bgm:hover {
+  background: rgba(255, 255, 255, .24);
+  color: var(--os-white);
+}
+.os-topbar__bgm.is-playing {
+  background: rgba(233, 255, 110, .92);
+  border-color: rgba(255, 255, 255, .85);
+  color: var(--os-ink);
 }
 
 /* 3-mode Wallpaper Theme Switcher */

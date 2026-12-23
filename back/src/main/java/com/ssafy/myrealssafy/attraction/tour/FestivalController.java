@@ -23,8 +23,9 @@ class FestivalController {
             @RequestParam(name = "regionId", required = false) @Positive Long regionId,
             @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "page", defaultValue = "0") @Min(0) @Max(9999) int page,
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.success("지역 축제 조회 완료", festivals.list(regionId, startDate, endDate, page, size));
+        return ApiResponse.success("지역 축제 조회 완료", festivals.list(regionId, startDate, endDate, keyword, page, size));
     }
 }

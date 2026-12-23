@@ -41,6 +41,17 @@ const pendingDayDelete = ref(null)
 const scheduleFeedback = ref('')
 const draggingTripIndex = ref(null)
 const draggingStop = ref(null)
+const dragOverStopKey = ref('')
+const movedStopKey = ref('')
+let movedStopTimer = null
+
+function markStopMoved(day, name) {
+  movedStopKey.value = `${day}:${name}`
+  if (movedStopTimer) clearTimeout(movedStopTimer)
+  movedStopTimer = setTimeout(() => {
+    movedStopKey.value = ''
+  }, 460)
+}
 const lastDeletedTrip = ref(null)
 const deletedTripMsg = ref('')
 let tripToastTimer = null
@@ -330,6 +341,21 @@ function endDragTrip() {
 }
 
 function deleteTripByDrop(payload) {
+  if (draggingStop.value && draft.value) {
+    const { day, index } = draggingStop.value
+    const stopName = draft.value.days[day]?.[index]
+    draggingStop.value = null
+    dragOverStopKey.value = ''
+    if (stopName) {
+      removePlace(day, index)
+      deletedTripMsg.value = `‘${stopName}’ 일정을 냠냠 비웠어요!`
+      clearTimeout(tripToastTimer)
+      tripToastTimer = setTimeout(() => {
+        deletedTripMsg.value = ''
+      }, 3600)
+    }
+    return
+  }
   const targetIndex = payload !== '' ? Number(payload) : draggingTripIndex.value
   draggingTripIndex.value = null
   if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= savedTrips.length) return
@@ -411,6 +437,7 @@ function reorder(day, index, direction) {
   if (next < 0 || next >= stops.length) return
   const [stop] = stops.splice(index, 1)
   stops.splice(next, 0, stop)
+  markStopMoved(day, stop)
 }
 
 function transfer(day, index, event) {
@@ -420,6 +447,7 @@ function transfer(day, index, event) {
     const [name] = draft.value.days[day].splice(index, 1)
     stops.push(name)
     activeDay.value = target
+    markStopMoved(target, name)
   }
   event.target.value = ''
 }
@@ -428,7 +456,19 @@ function startDragStop(day, index) {
   draggingStop.value = { day, index }
 }
 
+function onDragOverStop(day, name) {
+  if (!draggingStop.value) return
+  dragOverStopKey.value = `${day}:${name}`
+}
+
+function onDragLeaveStop(day, name) {
+  if (dragOverStopKey.value === `${day}:${name}`) {
+    dragOverStopKey.value = ''
+  }
+}
+
 function dropStop(targetDay, targetIndex) {
+  dragOverStopKey.value = ''
   if (!draggingStop.value) return
   const { day: fromDay, index: fromIndex } = draggingStop.value
   draggingStop.value = null
@@ -439,15 +479,18 @@ function dropStop(targetDay, targetIndex) {
     const stops = draft.value.days[fromDay]
     stops.splice(fromIndex, 1)
     stops.splice(targetIndex, 0, name)
+    markStopMoved(fromDay, name)
   } else if (!draft.value.days[targetDay].includes(name)) {
     draft.value.days[fromDay].splice(fromIndex, 1)
     draft.value.days[targetDay].splice(targetIndex, 0, name)
     activeDay.value = targetDay
+    markStopMoved(targetDay, name)
   }
 }
 
 function endDragStop() {
   draggingStop.value = null
+  dragOverStopKey.value = ''
 }
 </script>
 
@@ -845,7 +888,7 @@ function endDragStop() {
       <footer class="os-statusbar">
         <span>{{ activeFolderLabel ? activeFolderLabel + ' 폴더' : '여행 폴더' }}</span>
         <span>문서 <strong class="os-mono">{{ activeFolder ? visible.length : entries.length }}</strong>개</span>
-        <span class="os-meta">문서를 오른쪽 아래 로켓 휴지통으로 끌어 삭제할 수 있어요</span>
+        <span class="os-meta">문서를 오른쪽 아래 고양이 휴지통으로 끌어 삭제할 수 있어요</span>
       </footer>
     </template>
 
@@ -1035,57 +1078,65 @@ function endDragStop() {
 
               <p v-if="!day.length" class="os-meta">아직 담은 관광지가 없어요.</p>
 
-              <div
-                v-for="(name, item) in day"
-                :key="item + '-' + name"
-                class="doc-stop-item"
-                draggable="true"
-                @dragstart="startDragStop(index, item)"
-                @dragover.prevent
-                @drop.stop="dropStop(index, item)"
-                @dragend="endDragStop"
-              >
-                <div class="doc-stop-item__row">
-                  <OsIcon name="drag" :size="13" class="doc-stop-item__handle" />
-                  <span class="doc-stop-item__name"><span class="os-mono">{{ item + 1 }}.</span> {{ name }}</span>
-                  <div class="doc-stop-item__btns">
-                    <button
-                      type="button"
-                      class="os-btn os-btn--sm"
-                      :aria-label="name + ' 위로'"
-                      :disabled="item === 0"
-                      @click="reorder(index, item, -1)"
-                    >↑</button>
-                    <button
-                      type="button"
-                      class="os-btn os-btn--sm"
-                      :aria-label="name + ' 아래로'"
-                      :disabled="item === day.length - 1"
-                      @click="reorder(index, item, 1)"
-                    >↓</button>
-                    <button
-                      type="button"
-                      class="os-btn os-btn--danger os-btn--sm"
-                      :aria-label="name + ' 삭제'"
-                      @click="removePlace(index, item)"
-                    >삭제</button>
-                  </div>
-                </div>
-                <select
-                  v-if="draft.days.length > 1"
-                  class="os-select doc-stop-item__move"
-                  :aria-label="name + ' 날짜 이동'"
-                  value=""
-                  @change="transfer(index, item, $event)"
+              <TransitionGroup v-else name="stop-glide" tag="div" class="doc-stop-list">
+                <div
+                  v-for="(name, item) in day"
+                  :key="name"
+                  class="doc-stop-item"
+                  :class="{
+                    'is-dragging': draggingStop?.day === index && draggingStop?.index === item,
+                    'is-drag-over': dragOverStopKey === `${index}:${name}`,
+                    'is-just-moved': movedStopKey === `${index}:${name}`,
+                  }"
+                  draggable="true"
+                  @dragstart="startDragStop(index, item)"
+                  @dragover.prevent="onDragOverStop(index, name)"
+                  @dragleave="onDragLeaveStop(index, name)"
+                  @drop.stop="dropStop(index, item)"
+                  @dragend="endDragStop"
                 >
-                  <option value="" disabled>날짜 이동</option>
-                  <template v-for="(_, target) in draft.days" :key="target">
-                    <option v-if="index !== target" :value="target" :disabled="draft.days[target].includes(name)">
-                      {{ dayLabel(draft, target) }}
-                    </option>
-                  </template>
-                </select>
-              </div>
+                  <div class="doc-stop-item__row">
+                    <OsIcon name="drag" :size="13" class="doc-stop-item__handle" />
+                    <span class="doc-stop-item__name"><span class="os-mono">{{ item + 1 }}.</span> {{ name }}</span>
+                    <div class="doc-stop-item__btns">
+                      <button
+                        type="button"
+                        class="os-btn os-btn--sm"
+                        :aria-label="name + ' 위로'"
+                        :disabled="item === 0"
+                        @click="reorder(index, item, -1)"
+                      >↑</button>
+                      <button
+                        type="button"
+                        class="os-btn os-btn--sm"
+                        :aria-label="name + ' 아래로'"
+                        :disabled="item === day.length - 1"
+                        @click="reorder(index, item, 1)"
+                      >↓</button>
+                      <button
+                        type="button"
+                        class="os-btn os-btn--danger os-btn--sm"
+                        :aria-label="name + ' 삭제'"
+                        @click="removePlace(index, item)"
+                      >삭제</button>
+                    </div>
+                  </div>
+                  <select
+                    v-if="draft.days.length > 1"
+                    class="os-select doc-stop-item__move"
+                    :aria-label="name + ' 날짜 이동'"
+                    value=""
+                    @change="transfer(index, item, $event)"
+                  >
+                    <option value="" disabled>날짜 이동</option>
+                    <template v-for="(_, target) in draft.days" :key="target">
+                      <option v-if="index !== target" :value="target" :disabled="draft.days[target].includes(name)">
+                        {{ dayLabel(draft, target) }}
+                      </option>
+                    </template>
+                  </select>
+                </div>
+              </TransitionGroup>
             </fieldset>
 
             <button
@@ -1108,12 +1159,13 @@ function endDragStop() {
     </template>
 
     <CuteTrashBin
-      :dragging="draggingTripIndex !== null"
+      :dragging="draggingTripIndex !== null || draggingStop !== null"
+      :dragging-label="draggingTripIndex !== null ? (savedTrips[draggingTripIndex]?.title || '') : (draggingStop ? (draft?.days?.[draggingStop.day]?.[draggingStop.index] || '') : '')"
       :deleted-label="deletedTripMsg"
       :can-undo="Boolean(lastDeletedTrip)"
       :always-open="Boolean(!draft && activeFolder && visible.length)"
       context-label="여행 일정"
-      guide-text="삭제할 일정을 여기에 버려요!"
+      guide-text="삭제할 일정을 끌어달라냥!"
       @drop-item="deleteTripByDrop"
       @undo="undoDeleteTrip"
     />
@@ -1586,6 +1638,12 @@ tr.is-dragging {
   gap: 6px;
 }
 
+.doc-stop-list {
+  position: relative;
+  display: grid;
+  gap: 8px;
+}
+
 .doc-stop-item {
   display: grid;
   gap: 6px;
@@ -1594,6 +1652,45 @@ tr.is-dragging {
   border-radius: var(--os-radius-sm);
   background: var(--os-white);
   cursor: grab;
+  will-change: transform;
+  transition: border-color 180ms ease, background 220ms ease, box-shadow 220ms ease, opacity 180ms ease;
+}
+
+.doc-stop-item:active {
+  cursor: grabbing;
+}
+
+.doc-stop-item.is-dragging {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: var(--os-blue-400);
+}
+
+.doc-stop-item.is-drag-over {
+  border-color: var(--os-blue-500);
+  background: linear-gradient(135deg, #f0f8ff 0%, #e9ffef 100%);
+  box-shadow: 0 -2px 0 var(--os-blue-400), 0 6px 14px rgba(24, 58, 138, 0.12);
+}
+
+.doc-stop-item.is-just-moved {
+  border-color: var(--os-blue-400);
+  background: linear-gradient(135deg, #ffffff 0%, #eef7ff 60%, #f5ffda 100%);
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.18);
+}
+
+.stop-glide-move {
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.stop-glide-enter-active,
+.stop-glide-leave-active {
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stop-glide-enter-from,
+.stop-glide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
 .doc-stop-item__row {

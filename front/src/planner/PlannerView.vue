@@ -6,7 +6,7 @@ import { api } from '../api'
 import { analyze, initConditions, normalizeAnswers, plusDays, questions, regions } from './data'
 import { copy, durationLabel } from './itinerary'
 import { readLocal, savedTrips, writeLocal } from './storage'
-import ChoiceArt from './ChoiceArt.vue'
+import QuizPixelIcon from './QuizPixelIcon.vue'
 import PersonaDesktopResult from './PersonaDesktopResult.vue'
 import TripConditions from './TripConditions.vue'
 import TripResult from './TripResult.vue'
@@ -68,23 +68,10 @@ let loadingWasResult = false
 
 const question = computed(() => questions[questionIndex.value])
 const profile = computed(() => analyze(answers.value))
-const regionFallbackArt = {
-  강원: 'landmarks/seoraksan-3d.png',
-  경기: 'landmarks/hwaseong-3d.png',
-  서울: 'landmarks/namsan-3d.png',
-  전북: 'landmarks/hanok-3d.png',
-  부산: 'landmarks/gwangan-3d.png',
-  제주: 'landmarks/hallasan-3d.png',
-}
 function destinationImage(region) {
   if (region === '부산') return import.meta.env.BASE_URL + 'places/busan-neon-sunset.png'
   const place = places.find(item => item.region === region)
-  if (place) return photoUrl(place.id)
-  return regionFallbackArt[region] ? import.meta.env.BASE_URL + regionFallbackArt[region] : null
-}
-function isArtworkImage(region) {
-  if (region === '부산') return false
-  return !places.some(item => item.region === region) && Boolean(regionFallbackArt[region])
+  return place ? photoUrl(place.id) : null
 }
 const selected = computed(() => answers.value[questionIndex.value] || [])
 const answeredCount = computed(() => Object.keys(answers.value).filter(key => answers.value[key]?.length).length)
@@ -197,19 +184,26 @@ async function sendPlannerPrompt() {
   }
 }
 
+function acceptRevision() {
+  if (!previousProposal.value || !proposal.value) return
+  previousProposal.value = null
+  notice.value = '수정된 일정을 수락했어요! 마음에 드시면 “내 여행에 담기”로 저장해 보세요.'
+}
+
 async function rejectProposal() {
   if (plannerBusy.value || approving.value || proposal.value?.status !== 'PENDING' || approvedPlanId.value) return
   plannerBusy.value = true
   const suggestionId = proposal.value.suggestionId
+  const hadPrevious = Boolean(previousProposal.value && previousProposal.value.suggestionId !== suggestionId)
   const attempt = generation
   try {
     await auth.request(`/ai/plan-suggestions/${suggestionId}/reject`, { method: 'POST' })
     if (attempt !== generation) return
     proposalVersions.value = proposalVersions.value.filter(item => item.suggestionId !== suggestionId)
-    proposal.value = proposalVersions.value.at(-1) || null
+    proposal.value = proposalVersions.value.at(-1) || (hadPrevious ? previousProposal.value : null)
     previousProposal.value = null
     if (!proposal.value) go('conditions')
-    notice.value = '일정 제안을 거절했어요.'
+    notice.value = hadPrevious ? '수정된 일정을 거절하고 이전 일정으로 되돌렸어요.' : '일정 제안을 거절했어요.'
   } catch (error) {
     if (attempt === generation) notice.value = error.message
   } finally {
@@ -629,10 +623,9 @@ onBeforeUnmount(() => {
               :aria-pressed="selected.includes(option)"
               @click="select(option)"
             >
-              <ChoiceArt :symbol="symbols[questionIndex][index]" :tone="index + questionIndex" />
+              <QuizPixelIcon :symbol="symbols[questionIndex][index]" :size="40" />
               <div class="quiz-choice-copy">
                 <strong>{{ option }}</strong>
-                <small v-if="question.notes">{{ question.notes[index] }}</small>
               </div>
               <span v-if="selected.includes(option)" class="quiz-choice-check" aria-hidden="true">
                 <OsIcon name="check" :size="12" />
@@ -821,13 +814,15 @@ onBeforeUnmount(() => {
       :proposal="proposal"
       :previous-proposal="previousProposal"
       :approved-plan-id="approvedPlanId"
-      :approving="approving || generating"
+      :approving="approving || generating || plannerBusy"
       :saved="saved"
       :saved-id="savedId"
       :cover="destinationImage(trip.region)"
       @edit="go('conditions')"
       @regenerate="generate(true)"
       @save="saveTrip"
+      @accept-revision="acceptRevision"
+      @reject-revision="rejectProposal"
     />
 
     <!-- STAGE: CONDITIONS / WELCOME / INTRO (Desktop Wizard) -->
@@ -1015,16 +1010,17 @@ onBeforeUnmount(() => {
 }
 
 .quiz-question-box {
-  max-width: 820px;
+  max-width: 600px;
   margin: 0 auto;
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
 .quiz-question-head {
   display: grid;
   gap: 6px;
-  justify-items: start;
+  justify-items: center;
+  text-align: center;
 }
 
 .quiz-question-head h1 {
@@ -1036,57 +1032,64 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: 1fr;
-  gap: 12px;
+  gap: 14px;
   align-items: stretch;
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
 }
 
 .quiz-choice-tile {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 11px;
+  justify-content: center;
+  gap: 10px;
   width: 100%;
-  min-height: 86px;
-  height: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--os-line);
-  border-radius: var(--os-radius);
-  background: var(--os-white);
-  text-align: left;
-  transition: background var(--os-fast), border-color var(--os-fast), transform var(--os-fast);
+  aspect-ratio: 1 / 0.86;
+  min-height: 138px;
+  padding: 16px 12px 14px;
+  border: 2px dotted var(--os-blue-400);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #f5faff 100%);
+  box-shadow: 3px 3px 0 rgba(47, 105, 228, 0.14);
+  text-align: center;
+  transition: background var(--os-fast), border-color var(--os-fast), transform var(--os-fast), box-shadow var(--os-fast);
 }
 
 .quiz-choice-tile:hover {
-  border-color: var(--os-blue-400);
-  background: var(--os-sky-25);
-  transform: translateY(-1px);
+  border-color: var(--os-blue-600);
+  background: linear-gradient(180deg, #ffffff 0%, #eaf4ff 100%);
+  box-shadow: 4px 4px 0 rgba(47, 105, 228, 0.24);
+  transform: translateY(-2px);
+}
+
+.quiz-choice-tile:hover :deep(.quiz-px-icon) {
+  transform: translateY(-2px) scale(1.08);
 }
 
 .quiz-choice-tile[aria-pressed='true'] {
-  border-color: var(--os-blue-500);
-  background: var(--os-sky-100);
-  box-shadow: inset 2px 0 0 var(--os-blue-500);
+  border: 2px dotted var(--os-blue-700);
+  background: linear-gradient(180deg, #fbffd6 0%, #e4f3ff 100%);
+  box-shadow: 4px 4px 0 var(--os-blue-500);
 }
 
 .quiz-choice-copy {
   display: grid;
-  gap: 3px;
+  place-items: center;
+  gap: 2px;
   min-width: 0;
-  flex: 1;
+  width: 100%;
 }
 
 .quiz-choice-copy strong {
-  font-size: var(--os-text-md);
-  line-height: 1.32;
+  font-size: 13.5px;
+  font-weight: 750;
+  line-height: 1.35;
   color: var(--os-ink);
   word-break: keep-all;
-}
-
-.quiz-choice-copy small {
-  font-size: var(--os-text-xs);
-  line-height: 1.35;
-  color: var(--os-ink-3);
-  word-break: keep-all;
+  text-align: center;
 }
 
 .quiz-choice-check {
@@ -1197,10 +1200,13 @@ onBeforeUnmount(() => {
     justify-content: flex-start;
   }
   .quiz-choices {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
   .quiz-choice-tile {
-    min-height: 70px;
+    aspect-ratio: 1 / 0.9;
+    min-height: 112px;
+    padding: 12px 10px;
   }
   .planner-toolbar {
     gap: 6px;

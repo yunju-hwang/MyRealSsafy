@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   dragging: { type: Boolean, default: false },
@@ -13,7 +13,6 @@ const props = defineProps({
 
 const emit = defineEmits(['drop-item', 'undo'])
 
-const svgUid = useId()
 const dockRef = ref(null)
 const isHovered = ref(false)
 const isOver = ref(false)
@@ -21,13 +20,6 @@ const isChomping = ref(false)
 const showTip = ref(false)
 const guideDismissed = ref(false)
 const isPeriodicPeek = ref(false)
-const peekMessageIdx = ref(0)
-
-const periodicMessages = [
-  '안 쓰는 일정은 여기로 쏙!',
-  '여기로 끌어다 놓으면 정리돼요',
-  '뚜껑 열고 기다리는 중이에요',
-]
 
 let dragDepth = 0
 let chompTimer = null
@@ -35,14 +27,17 @@ let initialPeekTimer = null
 let periodicInterval = null
 let peekCloseTimer = null
 
-const isHatchOpen = computed(() =>
+const isMouthWide = computed(() =>
+  !isChomping.value && (props.dragging || isOver.value),
+)
+
+const isMouthOpen = computed(() =>
   !isChomping.value && (
-    isHovered.value
+    isMouthWide.value
+    || isHovered.value
     || isPeriodicPeek.value
-    || props.alwaysOpen
-    || isOver.value
-    || props.dragging
     || showTip.value
+    || (props.alwaysOpen && !guideDismissed.value)
   ),
 )
 
@@ -50,22 +45,23 @@ const stateClass = computed(() => {
   if (isChomping.value) return 'is-chomping'
   if (isOver.value) return 'is-over'
   if (props.dragging) return 'is-dragging'
-  if (isHatchOpen.value) return 'is-open'
-  return 'is-idle'
+  if (isMouthOpen.value) return 'is-open'
+  return 'is-sleepy'
 })
 
 const bubbleText = computed(() => {
   if (props.deletedLabel) return props.deletedLabel
-  if (isOver.value) return '놓으면 휴지통에 쏙 버려요!'
-  if (props.dragging) return props.draggingLabel ? `‘${props.draggingLabel}’ 여기로!` : '여기로 끌어다 놓으세요'
-  if (isHovered.value || showTip.value) {
-    return props.guideText || `삭제할 ${props.contextLabel}을(를) 끌어다 놓으세요`
+  if (isOver.value) return '아~ 입 크게 벌렸냥! 놓으면 쏙!'
+  if (props.dragging) {
+    return props.draggingLabel
+      ? `‘${props.draggingLabel}’ 삭제할 일정을 끌어달라냥!`
+      : '삭제할 일정을 끌어달라냥!'
   }
-  if (isPeriodicPeek.value) {
-    return periodicMessages[peekMessageIdx.value % periodicMessages.length]
+  if (isHovered.value || showTip.value || isPeriodicPeek.value) {
+    return props.guideText || '삭제할 일정을 끌어달라냥!'
   }
   if (props.alwaysOpen && !guideDismissed.value) {
-    return props.guideText || `삭제할 ${props.contextLabel}을(를) 끌어다 놓으세요`
+    return props.guideText || '삭제할 일정을 끌어달라냥!'
   }
   return ''
 })
@@ -78,8 +74,7 @@ function triggerPeriodicPeek() {
   clearTimeout(peekCloseTimer)
   peekCloseTimer = setTimeout(() => {
     isPeriodicPeek.value = false
-    peekMessageIdx.value = (peekMessageIdx.value + 1) % periodicMessages.length
-  }, 3000)
+  }, 3200)
 }
 
 function handleDragEnter(event) {
@@ -112,7 +107,7 @@ function handleDrop(event) {
   clearTimeout(chompTimer)
   chompTimer = setTimeout(() => {
     isChomping.value = false
-  }, 680)
+  }, 640)
   emit('drop-item', payload)
 }
 
@@ -146,7 +141,7 @@ onMounted(() => {
   document.addEventListener('pointerdown', handleOutsidePointerDown, true)
   initialPeekTimer = setTimeout(() => {
     triggerPeriodicPeek()
-    periodicInterval = setInterval(triggerPeriodicPeek, 8000)
+    periodicInterval = setInterval(triggerPeriodicPeek, 8200)
   }, 2200)
 })
 
@@ -164,6 +159,8 @@ onBeforeUnmount(() => {
     ref="dockRef"
     class="cute-trash"
     :class="stateClass"
+    :data-mouth-open="String(isMouthOpen)"
+    :data-mouth-wide="String(isMouthWide)"
     aria-label="삭제 휴지통"
     @dragenter="handleDragEnter"
     @dragover="handleDragOver"
@@ -180,6 +177,32 @@ onBeforeUnmount(() => {
       >
         되돌리기
       </button>
+      <svg
+        class="cute-trash__bubble-tail"
+        viewBox="0 0 10 8"
+        width="20"
+        height="16"
+        fill="none"
+        shape-rendering="crispEdges"
+        aria-hidden="true"
+      >
+        <!-- White bridge opening a seamless gap through the bottom black border -->
+        <rect x="2" y="0" width="6" height="1" fill="#ffffff" />
+        <rect x="2" y="1" width="5" height="1" fill="#ffffff" />
+        <rect x="2" y="2" width="4" height="1" fill="#ffffff" />
+        <rect x="2" y="3" width="3" height="1" fill="#ffffff" />
+        <rect x="2" y="4" width="2" height="1" fill="#ffffff" />
+        <rect x="2" y="5" width="1" height="1" fill="#ffffff" />
+        <!-- Crisp black stepped pixel tail outline -->
+        <rect x="1" y="0" width="1" height="7" fill="#0d1324" />
+        <rect x="2" y="6" width="1" height="1" fill="#0d1324" />
+        <rect x="3" y="5" width="1" height="1" fill="#0d1324" />
+        <rect x="4" y="4" width="1" height="1" fill="#0d1324" />
+        <rect x="5" y="3" width="1" height="1" fill="#0d1324" />
+        <rect x="6" y="2" width="1" height="1" fill="#0d1324" />
+        <rect x="7" y="1" width="1" height="1" fill="#0d1324" />
+        <rect x="8" y="0" width="1" height="1" fill="#0d1324" />
+      </svg>
     </div>
 
     <button
@@ -190,85 +213,101 @@ onBeforeUnmount(() => {
       @mouseleave="isHovered = false"
       @click="toggleTip"
     >
-      <svg class="cute-trash__svg" viewBox="0 0 96 104" fill="none" aria-hidden="true">
-        <defs>
-          <linearGradient :id="`${svgUid}-body`" x1="20%" y1="0%" x2="80%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="55%" stop-color="#eef6ff" />
-            <stop offset="100%" stop-color="#d6e8ff" />
-          </linearGradient>
-          <linearGradient :id="`${svgUid}-lid`" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#7db7ff" />
-            <stop offset="100%" stop-color="#4d85ea" />
-          </linearGradient>
-          <filter :id="`${svgUid}-shadow`" x="-14%" y="-14%" width="128%" height="132%">
-            <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#2852a8" flood-opacity="0.16" />
-          </filter>
-        </defs>
+      <!-- Minimalist Lying-Down Black Pixel Loaf Cat (No Legs, Expressive Tail, Pure White Dot Eyes, Solid Red Oval Mouth) -->
+      <svg
+        class="cute-trash__svg"
+        viewBox="0 0 40 30"
+        fill="none"
+        shape-rendering="crispEdges"
+        aria-hidden="true"
+      >
+        <!-- Subtle ground shadow -->
+        <rect x="4" y="27" width="23" height="2" fill="#0d1324" fill-opacity="0.18" />
 
-        <!-- Soft ground shadow -->
-        <ellipse class="cute-trash__ground" cx="48" cy="95" rx="26" ry="4.5" fill="#4f7bd9" fill-opacity="0.16" />
+        <g class="cute-trash__unit">
+          <!-- Gentle floating z Z pair when sleepy -->
+          <g v-if="!isMouthOpen && !isChomping" class="cute-trash__zzz" fill="#1d4ed8">
+            <!-- Smaller lower z (spaced cleanly away from cat) -->
+            <g class="cute-trash__z-sm">
+              <rect x="25" y="5" width="3" height="1" />
+              <rect x="26" y="6" width="1" height="1" />
+              <rect x="25" y="7" width="3" height="1" />
+            </g>
+            <!-- Larger upper Z (wider diagonal spacing from small z) -->
+            <g class="cute-trash__z-lg">
+              <rect x="32" y="-2" width="4" height="1" />
+              <rect x="34" y="-1" width="1" height="1" />
+              <rect x="33" y="0" width="1" height="1" />
+              <rect x="32" y="1" width="4" height="1" />
+            </g>
+          </g>
 
-        <g class="cute-trash__unit" :filter="`url(#${svgUid}-shadow)`">
-          <!-- Inner cavity (visible when lid opens) -->
-          <ellipse class="cute-trash__cavity" cx="48" cy="36" rx="23" ry="5.5" fill="#334d82" />
+          <!-- Prominent, Expressive Curving Pixel Tail on Right -->
+          <g class="cute-trash__tail">
+            <rect x="26" y="22" width="6" height="3" fill="#0d1324" />
+            <rect x="31" y="20" width="5" height="3" fill="#0d1324" />
+            <rect x="34" y="17" width="4" height="4" fill="#0d1324" />
+            <rect x="36" y="15" width="3" height="3" fill="#0d1324" />
+          </g>
 
-          <!-- Minimalist rounded bin body -->
-          <path
-            d="M23 36h50l-4.2 47.2c-.5 5-4.7 8.8-9.8 8.8H37c-5.1 0-9.3-3.8-9.8-8.8L23 36Z"
-            :fill="`url(#${svgUid}-body)`"
-            stroke="#5a8ae6"
-            stroke-width="2.2"
-            stroke-linejoin="round"
-          />
+          <!-- Pointy Pixel Cat Ears (with Crisp White Inner Accents) -->
+          <rect x="5" y="4" width="2" height="6" fill="#0d1324" />
+          <rect x="7" y="5" width="2" height="5" fill="#0d1324" />
+          <rect x="9" y="7" width="2" height="3" fill="#0d1324" />
+          <rect x="6" y="6" width="2" height="3" fill="#ffffff" />
 
-          <!-- Top rim highlight -->
-          <path d="M25.5 39h45" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-opacity="0.9" />
+          <rect x="19" y="4" width="2" height="6" fill="#0d1324" />
+          <rect x="17" y="5" width="2" height="5" fill="#0d1324" />
+          <rect x="15" y="7" width="2" height="3" fill="#0d1324" />
+          <rect x="18" y="6" width="2" height="3" fill="#ffffff" />
 
-          <!-- Subtle lower vertical grooves -->
-          <line x1="36" y1="73" x2="36.8" y2="83" stroke="#9cc0f7" stroke-width="2" stroke-linecap="round" />
-          <line x1="48" y1="73" x2="48" y2="83" stroke="#9cc0f7" stroke-width="2" stroke-linecap="round" />
-          <line x1="60" y1="73" x2="59.2" y2="83" stroke="#9cc0f7" stroke-width="2" stroke-linecap="round" />
+          <!-- Cozy Flat-Bottomed Lying-Down Cat Body (No Visible Legs!) -->
+          <rect x="4" y="9" width="18" height="17" fill="#0d1324" />
+          <rect x="2" y="12" width="21" height="12" fill="#0d1324" />
+          <rect x="3" y="10" width="20" height="15" fill="#0d1324" />
+          <rect x="22" y="13" width="3" height="13" fill="#0d1324" />
+          <rect x="24" y="16" width="3" height="10" fill="#0d1324" />
+          <rect x="5" y="25" width="21" height="2" fill="#0d1324" />
 
-          <!-- Cute Minimal Kawaii Face -->
-          <!-- Eyes -->
+          <!-- Minimalist Pixel Eyes: Sleepy Flat White Bars -> Pure White Dot Eyes -->
           <template v-if="isChomping">
-            <path d="M35 55l3.5-2.6 3.5 2.6" stroke="#223763" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M54 55l3.5-2.6 3.5 2.6" stroke="#223763" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="6" y="14" width="1" height="1" fill="#ffffff" />
+            <rect x="7" y="13" width="2" height="1" fill="#ffffff" />
+            <rect x="9" y="14" width="1" height="1" fill="#ffffff" />
+            <rect x="14" y="14" width="1" height="1" fill="#ffffff" />
+            <rect x="15" y="13" width="2" height="1" fill="#ffffff" />
+            <rect x="17" y="14" width="1" height="1" fill="#ffffff" />
+          </template>
+          <template v-else-if="isMouthOpen">
+            <!-- Pure crisp solid white pixel dots (no creepy realistic pupil) -->
+            <rect x="7" y="12" width="3" height="3" fill="#ffffff" class="cute-trash__eye-dot" />
+            <rect x="15" y="12" width="3" height="3" fill="#ffffff" class="cute-trash__eye-dot" />
           </template>
           <template v-else>
-            <circle cx="38.5" cy="54.5" r="3" fill="#223763" />
-            <circle cx="37.6" cy="53.4" r="1.1" fill="#ffffff" />
-            <circle cx="57.5" cy="54.5" r="3" fill="#223763" />
-            <circle cx="56.6" cy="53.4" r="1.1" fill="#ffffff" />
+            <!-- Sleepy flat horizontal white pixel eyes (━  ━) -->
+            <rect x="6" y="13" width="4" height="2" fill="#ffffff" />
+            <rect x="15" y="13" width="4" height="2" fill="#ffffff" />
           </template>
 
-          <!-- Rosy cheeks -->
-          <ellipse cx="32.5" cy="59" rx="3.4" ry="2" fill="#ffa3b5" fill-opacity="0.68" />
-          <ellipse cx="63.5" cy="59" rx="3.4" ry="2" fill="#ffa3b5" fill-opacity="0.68" />
+          <!-- Subtle closed marker when sleepy -->
+          <g v-if="!isMouthOpen" class="cute-trash__mouth cute-trash__mouth--closed" />
 
-          <!-- Mouth: excited O when dragging over, sweet smile otherwise -->
-          <circle v-if="isOver" cx="48" cy="60.5" r="3.2" fill="#ff7d97" stroke="#223763" stroke-width="1.6" />
-          <path v-else d="M44.5 59.5c1.1 2.2 5.9 2.2 7 0" stroke="#223763" stroke-width="2" stroke-linecap="round" />
-
-          <!-- Clean Hinged Lid with TRIPBIT Lime Handle -->
-          <g class="cute-trash__lid">
-            <!-- Signature pastel-lime pill handle -->
-            <rect x="40" y="18" width="16" height="6.5" rx="3.25" fill="#e9ff6e" stroke="#3e6fd1" stroke-width="2" />
-            <!-- Smooth pastel-cobalt lid cap -->
-            <path
-              d="M19 32.5c0-4.4 3.6-8 8-8h42c4.4 0 8 3.6 8 8v1.5c0 1.4-1.1 2.5-2.5 2.5h-53c-1.4 0-2.5-1.1-2.5-2.5v-1.5Z"
-              :fill="`url(#${svgUid}-lid)`"
-              stroke="#3b6bd0"
-              stroke-width="2.1"
-              stroke-linejoin="round"
-            />
-            <!-- Gloss highlight -->
-            <path d="M27 29.2h20" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-opacity="0.55" />
+          <!-- Uniform Solid Red Kirby-Style Expanding Pixel Oval Mouth -->
+          <g
+            class="cute-trash__kirby-mouth"
+            :class="{
+              'is-talking': isMouthOpen && !isMouthWide,
+              'is-wide': isMouthWide,
+              'cute-trash__mouth--open': isMouthOpen && !isMouthWide,
+              'cute-trash__mouth--wide': isMouthWide,
+            }"
+          >
+            <rect x="9" y="16" width="7" height="9" fill="#e53946" />
+            <rect x="8" y="17" width="9" height="7" fill="#e53946" />
+            <rect x="7" y="19" width="11" height="3" fill="#e53946" />
           </g>
         </g>
       </svg>
-      <span class="cute-trash__label">휴지통</span>
     </button>
   </aside>
 </template>
@@ -286,129 +325,136 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
+/* Pure Monochrome Stepped 8-bit Pixel Speech Bubble (Full Black Stepped Outline + White Fill) */
 .cute-trash__bubble {
   position: absolute;
-  right: 4px;
-  bottom: calc(100% + 6px);
+  right: 8px;
+  bottom: calc(100% + 16px);
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px;
   width: max-content;
-  max-width: 210px;
-  padding: 6px 11px;
-  border: 1.5px solid var(--os-blue-400);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 8px 20px -8px rgba(47, 105, 228, 0.24);
-  color: var(--os-ink);
-  font-size: var(--os-text-xs);
-  font-weight: 700;
-  line-height: 1.38;
+  max-width: 240px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+  box-shadow:
+    /* Inner white fill extending 2px on each straight side (leaving 4 notched corners) */
+    0 -2px 0 0 #ffffff,
+    0 2px 0 0 #ffffff,
+    -2px 0 0 0 #ffffff,
+    2px 0 0 0 #ffffff,
+    /* 4 diagonal corner stair pixels */
+    -2px -2px 0 0 #0d1324,
+    2px -2px 0 0 #0d1324,
+    -2px 2px 0 0 #0d1324,
+    2px 2px 0 0 #0d1324,
+    /* Full 4-side black pixel border flush outside the white fill */
+    0 -4px 0 0 #0d1324,
+    0 4px 0 0 #0d1324,
+    -4px 0 0 0 #0d1324,
+    4px 0 0 0 #0d1324;
+  color: #0d1324;
+  font-family: var(--os-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
   text-align: center;
   word-break: keep-all;
-  animation: trash-bubble-in 180ms var(--os-ease);
+  animation: trash-pixel-pop 160ms steps(4, end);
 }
 
-.cute-trash__bubble::after {
-  content: '';
+.cute-trash__bubble-tail {
   position: absolute;
   right: 22px;
-  top: 100%;
-  width: 8px;
-  height: 8px;
-  border-right: 1.5px solid var(--os-blue-400);
-  border-bottom: 1.5px solid var(--os-blue-400);
-  background: rgba(255, 255, 255, 0.95);
-  transform: translateY(-4px) rotate(45deg);
+  top: calc(100% + 2px);
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 
+/* Steady button size — body NEVER grows or jumps! */
 .cute-trash__btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 74px;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 66px;
   padding: 2px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 10px;
   background: transparent;
   box-shadow: none;
   color: var(--os-ink);
   cursor: pointer;
-  transition: transform 200ms var(--os-ease), filter 200ms var(--os-ease);
 }
 
 .cute-trash__btn:hover {
   background: transparent;
-  transform: translateY(-3px) scale(1.04);
-}
-
-.cute-trash.is-dragging .cute-trash__btn {
-  transform: scale(1.06);
-  filter: drop-shadow(0 0 10px rgba(72, 144, 255, 0.4));
-}
-
-.cute-trash.is-over .cute-trash__btn {
-  transform: translateY(-4px) scale(1.12);
-  filter: drop-shadow(0 0 16px rgba(72, 144, 255, 0.62));
 }
 
 .cute-trash__svg {
-  width: 66px;
-  height: 72px;
+  width: 82px;
+  height: 62px;
+  image-rendering: pixelated;
   overflow: visible;
 }
 
-.cute-trash__label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--os-ink-2);
-  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.9);
-  line-height: 1;
-}
-
-.cute-trash__lid {
+/* Uniform solid red Kirby-style oval mouth smoothly expands while the cat body stays completely steady */
+.cute-trash__kirby-mouth {
   transform-box: view-box;
-  transform-origin: 73px 34px;
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.cute-trash__cavity {
+  transform-origin: 12.5px 20.5px;
+  transform: scale(0.05);
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
 }
 
-.cute-trash.is-open .cute-trash__lid,
-.cute-trash.is-dragging .cute-trash__lid {
-  transform: translate(1px, -5px) rotate(16deg);
-}
-
-.cute-trash.is-over .cute-trash__lid {
-  transform: translate(2px, -8px) rotate(28deg);
-}
-
-.cute-trash.is-open .cute-trash__cavity,
-.cute-trash.is-dragging .cute-trash__cavity,
-.cute-trash.is-over .cute-trash__cavity {
+.cute-trash__kirby-mouth.is-talking {
+  transform: scale(0.62);
   opacity: 1;
 }
 
-.cute-trash.is-chomping .cute-trash__unit {
-  animation: trash-chomp 540ms cubic-bezier(0.22, 1, 0.36, 1);
+.cute-trash__kirby-mouth.is-wide {
+  transform: scale(1);
+  opacity: 1;
 }
 
-@keyframes trash-bubble-in {
-  from { opacity: 0; transform: translateY(5px) scale(0.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+.cute-trash.is-over .cute-trash__kirby-mouth.is-wide {
+  transform: scale(1.16);
+  opacity: 1;
 }
 
-@keyframes trash-chomp {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.12, 0.88) translateY(3px); }
-  62% { transform: scale(0.95, 1.07) translateY(-4px); }
-  100% { transform: scale(1); }
+.cute-trash__z-sm {
+  animation: cat-zzz-float 2.8s steps(6, end) infinite;
+}
+
+.cute-trash__z-lg {
+  animation: cat-zzz-float 2.8s steps(6, end) 0.7s infinite;
+}
+
+.cute-trash__tail {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: cat-tail-sway 2.2s steps(3, end) infinite;
+}
+
+@keyframes trash-pixel-pop {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cat-zzz-float {
+  0% { opacity: 0.15; transform: translate(0, 1px); }
+  45% { opacity: 0.92; transform: translate(4px, -4px); }
+  100% { opacity: 0.1; transform: translate(8px, -9px); }
+}
+
+@keyframes cat-tail-sway {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-6deg) translateY(-1px); }
 }
 
 @media (max-width: 640px) {
@@ -417,11 +463,12 @@ onBeforeUnmount(() => {
     bottom: calc(var(--os-taskbar-h, 46px) + 8px);
   }
   .cute-trash__btn {
-    width: 62px;
+    width: 72px;
+    height: 56px;
   }
   .cute-trash__svg {
-    width: 54px;
-    height: 60px;
+    width: 68px;
+    height: 52px;
   }
 }
 </style>

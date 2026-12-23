@@ -1,7 +1,8 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import { useAudioStore } from './stores/audio'
 import { useNotifications } from './stores/notifications'
 import { appForRoute, authPaths } from './os/apps'
 import { useWindows } from './os/windows'
@@ -35,6 +36,7 @@ import PlannerView from './planner/PlannerView.vue'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const audio = useAudioStore()
 const notifications = useNotifications()
 const win = useWindows()
 const theme = useOsTheme()
@@ -102,9 +104,31 @@ async function restoreSession() {
   restoring.value = false
 }
 
+function handleGlobalUiClick(event) {
+  const el = event.target?.closest?.('button, a, summary')
+  if (!el || el.disabled) return
+  // Skip controls that already emit their own dedicated SFX
+  if (el.closest('[data-audio-toggle="true"], .aw-pill, .y2k-wave-step, .os-pet, .os-dock-btn--start')) return
+  if (el.closest('.os-win__btn--close, .y2k-bm-close')) {
+    audio.playSfx('close')
+  } else if (el.closest('.os-theme-btn, .y2k-star-bookmarks-btn')) {
+    audio.playSfx('glass')
+  } else if (el.closest('.os-dock-btn, .os-topbar__link, .os-start-row, .desktop-folder')) {
+    audio.playSfx('select')
+  } else {
+    audio.playSfx('click')
+  }
+}
+
 onMounted(() => {
   theme.initBoot()
+  audio.init()
   restoreSession()
+  document.addEventListener('click', handleGlobalUiClick, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleGlobalUiClick)
 })
 </script>
 

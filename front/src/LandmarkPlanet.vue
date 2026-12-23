@@ -12,6 +12,7 @@ const props = defineProps({
   focusedRegion: String,
   preview: Boolean,
   inSphere: Boolean,
+  revealKey: { type: Number, default: 0 },
 })
 const emit = defineEmits(['region'])
 
@@ -66,26 +67,26 @@ const anchors = {
   독도: [448, 134],
 }
 
-/* Airy pastel cyber-aqua / sky / mint / lime palette (north → south) */
+/* Saturated vivid cartographic pastel palette (north → south) */
 const wavePalette = {
-  강원: '#9be7ff',
-  경기: '#aed6ff',
-  서울: '#b5e8ff',
-  인천: '#a5f3fc',
-  독도: '#a7f3d0',
-  충북: '#b4f5e4',
-  충남: '#c8f7d8',
-  세종: '#eeff9e',
-  경북: '#bddcff',
-  대전: '#dcffa6',
-  대구: '#b8e8ff',
-  전북: '#b8f5dc',
-  울산: '#bae6fd',
-  경남: '#c4dcff',
-  광주: '#f1ffa8',
-  부산: '#a8ecff',
-  전남: '#b3f3e2',
-  제주: '#c5e8ff',
+  강원: '#56d2ff',
+  경기: '#73b4ff',
+  서울: '#60c8ff',
+  인천: '#4be5f5',
+  독도: '#4ade9c',
+  충북: '#5eead4',
+  충남: '#86efac',
+  세종: '#d9f94b',
+  경북: '#7cc0ff',
+  대전: '#bef264',
+  대구: '#67d4ff',
+  전북: '#6ee7b7',
+  울산: '#38bdf8',
+  경남: '#81b5ff',
+  광주: '#d9f961',
+  부산: '#38d3ff',
+  전남: '#5be6c5',
+  제주: '#74c7ff',
 }
 
 const pins = Object.entries(REGION_LANDMARK_MAP).map(([region, item]) => ({
@@ -125,17 +126,17 @@ function regionFill(areaId) {
   const mapped = mapRegion(areaId)
   if (props.selectedRegion === mapped) return `url(#${svgUid}-sel)`
   if (activeRegions.value.has(mapped)) return `url(#${svgUid}-placed)`
-  if (isHighlighted(areaId)) return '#d6eeff'
-  if (ownedRegions.value.has(mapped)) return '#d6f9e2'
+  if (isHighlighted(areaId)) return '#b8e2ff'
+  if (ownedRegions.value.has(mapped)) return '#a7f3c2'
   return `url(#${svgUid}-land)`
 }
 
 function regionStroke(areaId) {
   const mapped = mapRegion(areaId)
-  if (props.selectedRegion === mapped || isHighlighted(areaId)) return 'rgba(100, 140, 210, 0.62)'
-  if (activeRegions.value.has(mapped)) return 'rgba(118, 162, 224, 0.5)'
-  if (ownedRegions.value.has(mapped)) return 'rgba(116, 184, 148, 0.5)'
-  return 'rgba(148, 163, 184, 0.38)'
+  if (props.selectedRegion === mapped || isHighlighted(areaId)) return 'rgba(29, 78, 216, 0.78)'
+  if (activeRegions.value.has(mapped)) return 'rgba(37, 99, 235, 0.68)'
+  if (ownedRegions.value.has(mapped)) return 'rgba(22, 163, 74, 0.65)'
+  return 'rgba(84, 120, 174, 0.48)'
 }
 
 function regionWaveStyle(areaId) {
@@ -151,36 +152,44 @@ function regionWaveStyle(areaId) {
 
 <template>
   <div class="atlas-stage" :class="{ 'is-in-sphere': inSphere }" aria-label="대한민국 랜드마크 지도">
-    <div class="atlas-canvas-wrap">
+    <div :key="`map-wrap-${revealKey}`" class="atlas-canvas-wrap atlas-map-reveal">
       <svg class="atlas-svg" viewBox="146 0 332 356" aria-hidden="true">
         <defs>
-          <!-- Airy White-to-Pastel Sky Landmass Gradient -->
-          <linearGradient :id="`${svgUid}-land`" x1="15%" y1="0%" x2="85%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="48%" stop-color="#eef8ff" />
-            <stop offset="100%" stop-color="#dcf1ff" />
+          <!-- Warm Archival Paper-Tinted Saturated Sky Landmass Gradient -->
+          <linearGradient :id="`${svgUid}-land`" x1="12%" y1="0%" x2="88%" y2="100%">
+            <stop offset="0%" stop-color="#fffdf6" />
+            <stop offset="48%" stop-color="#e3f2ff" />
+            <stop offset="100%" stop-color="#c3e3ff" />
           </linearGradient>
 
-          <!-- Placed Region Gradient (Fresh Pastel Cobalt-Aqua) -->
+          <!-- Placed Region Gradient (Vibrant Saturated Azure-Cobalt) -->
           <linearGradient :id="`${svgUid}-placed`" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#b5e9ff" />
-            <stop offset="100%" stop-color="#7ab8ff" />
+            <stop offset="0%" stop-color="#60d1ff" />
+            <stop offset="100%" stop-color="#3b82f6" />
           </linearGradient>
 
-          <!-- Selected Region Gradient (Crisp Pastel Sky) -->
+          <!-- Selected Region Gradient (Crisp Luminous Royal Sky) -->
           <linearGradient :id="`${svgUid}-sel`" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#a8ecff" />
-            <stop offset="100%" stop-color="#6ca8ff" />
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#2563eb" />
           </linearGradient>
 
-          <!-- 4-Second Top-to-Bottom Pastel + Luminous White Gradient Coloring Curtain -->
+          <!-- Tactile Cotton Paper Grain Filter -->
+          <filter :id="`${svgUid}-paper-grain`" x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" seed="7" result="grain" />
+            <feDiffuseLighting in="grain" lighting-color="#fffaf0" surfaceScale="1.35" result="lit">
+              <feDistantLight azimuth="48" elevation="62" />
+            </feDiffuseLighting>
+          </filter>
+
+          <!-- 4-Second Top-to-Bottom Vibrant Pastel + Luminous White Gradient Coloring Curtain -->
           <linearGradient :id="`${svgUid}-sweep`" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
-            <stop offset="18%" stop-color="#9be7ff" stop-opacity="0.48" />
-            <stop offset="38%" stop-color="#ffffff" stop-opacity="0.78" />
-            <stop offset="56%" stop-color="#eeff9c" stop-opacity="0.54" />
-            <stop offset="74%" stop-color="#ffffff" stop-opacity="0.68" />
-            <stop offset="88%" stop-color="#a7f3d0" stop-opacity="0.38" />
+            <stop offset="18%" stop-color="#56d2ff" stop-opacity="0.54" />
+            <stop offset="38%" stop-color="#ffffff" stop-opacity="0.72" />
+            <stop offset="56%" stop-color="#d9f94b" stop-opacity="0.56" />
+            <stop offset="74%" stop-color="#ffffff" stop-opacity="0.62" />
+            <stop offset="88%" stop-color="#4ade9c" stop-opacity="0.46" />
             <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
           </linearGradient>
 
@@ -188,9 +197,9 @@ function regionWaveStyle(areaId) {
             <path v-for="area in collectionRegions" :key="'clip-' + area.id" :d="area.d" />
           </clipPath>
 
-          <!-- Soft Subtle Shadow -->
+          <!-- Crisp Paper-Cut Emboss Shadow -->
           <filter :id="`${svgUid}-shadow`" x="-8%" y="-8%" width="118%" height="118%">
-            <feDropShadow dx="0" dy="1.8" stdDeviation="1.3" flood-color="#94a3b8" flood-opacity="0.16" />
+            <feDropShadow dx="0" dy="2.4" stdDeviation="1.8" flood-color="#1e40af" flood-opacity="0.2" />
           </filter>
         </defs>
 
@@ -200,9 +209,9 @@ function regionWaveStyle(areaId) {
             v-for="area in collectionRegions"
             :key="'rim-' + area.id"
             :d="area.d"
-            fill="#eef6ff"
-            stroke="rgba(148, 163, 184, 0.36)"
-            stroke-width="1.35"
+            fill="#dbeeff"
+            stroke="rgba(59, 108, 196, 0.45)"
+            stroke-width="1.5"
             stroke-linejoin="round"
             stroke-linecap="round"
           />
@@ -220,10 +229,10 @@ function regionWaveStyle(areaId) {
             :stroke="regionStroke(area.id)"
             :stroke-width="
               isHighlighted(area.id) || selectedRegion === mapRegion(area.id)
-                ? 1.25
+                ? 1.4
                 : metroEnclaves.has(area.id)
-                  ? 0.78
-                  : 0.9
+                  ? 0.88
+                  : 1.0
             "
             stroke-linecap="round"
             stroke-linejoin="round"
@@ -233,8 +242,21 @@ function regionWaveStyle(areaId) {
           />
         </g>
 
-        <!-- 4-Second Top-to-Bottom Aurora Coloring Wave -->
-        <g v-if="!preview" pointer-events="none">
+        <!-- Tactile Archival Paper Texture Overlay on Landmass -->
+        <g :clip-path="`url(#${svgUid}-korea-clip)`" pointer-events="none">
+          <rect
+            x="146"
+            y="0"
+            width="332"
+            height="356"
+            :filter="`url(#${svgUid}-paper-grain)`"
+            opacity="0.24"
+            style="mix-blend-mode: multiply"
+          />
+        </g>
+
+        <!-- 4-Second Top-to-Bottom Aurora Coloring Wave (pauses cleanly when a specific region category is selected) -->
+        <g v-if="!preview && !selectedRegion" class="atlas-wave-layer" pointer-events="none">
           <path
             v-for="area in collectionRegions"
             :key="'wave-' + area.id"
@@ -315,8 +337,8 @@ function regionWaveStyle(areaId) {
       </button>
     </div>
 
-    <!-- Refined Bottom Legend + Quick Recommendation -->
-    <div v-if="!preview" class="atlas-footer">
+    <!-- Refined Bottom Legend + Quick Recommendation (staggered glide-down reveal after map) -->
+    <div v-if="!preview" :key="`atlas-foot-${revealKey}`" class="atlas-footer atlas-stagger-footer">
       <div class="atlas-legend" aria-label="지도 범례">
         <span class="legend-item"><i class="legend-swatch is-placed"></i>배치됨</span>
         <span class="legend-item"><i class="legend-swatch is-owned"></i>보유 중</span>
@@ -467,24 +489,55 @@ function regionWaveStyle(areaId) {
   transform: scale(1.16);
 }
 
-/* Placed 3D Figurine Badge */
+.atlas-map-reveal {
+  animation: atlas-map-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.atlas-stagger-footer {
+  animation: atlas-footer-glide-down 480ms cubic-bezier(0.22, 1, 0.36, 1) 400ms both;
+}
+
+@keyframes atlas-map-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes atlas-footer-glide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Placed 3D Figurine directly on map: transparent background, zero outline */
 .pin-figurine {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 2px;
-  border: 1.5px solid #2563eb;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #ffffff 0%, #eef7ff 100%);
-  box-shadow: 0 5px 12px -3px rgba(30, 64, 175, 0.36);
-  transition: transform var(--os-fast), border-color var(--os-fast);
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 4px rgba(17, 34, 71, 0.28));
+  transition: transform var(--os-fast), filter var(--os-fast);
 }
 
 .mapped-map-tag:hover .pin-figurine,
 .mapped-map-tag.is-selected .pin-figurine {
-  transform: scale(1.14);
-  border-color: #1d4ed8;
+  transform: scale(1.16) translateY(-2px);
+  filter: drop-shadow(0 5px 8px rgba(29, 78, 216, 0.36));
 }
 
 .pin-figurine.is-landing {

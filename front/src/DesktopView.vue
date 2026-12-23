@@ -234,22 +234,11 @@ async function handleTrashDrop(payload) {
           </ul>
         </div>
       </div>
-
-      <fieldset class="os-group my-space__guide">
-        <legend>공간 안내</legend>
-        <p v-if="activeFolder" class="my-space__hint">
-          <strong>{{ activeFolder.label }}</strong> — {{ activeFolder.hint }}
-        </p>
-        <p v-else class="my-space__hint">
-          폴더를 열어 저장된 여행 일정({{ tripCount }}개), 여행 일기, 수집한 랜드마크를 바로 관리할 수 있어요.
-        </p>
-      </fieldset>
     </div>
 
     <footer class="os-statusbar">
       <span>폴더 {{ folders.length }}개</span>
       <span>저장된 여행 일정 <strong class="os-mono">{{ tripCount }}</strong>개</span>
-      <span class="os-meta">더블클릭 없이 한 번 클릭으로 열립니다</span>
     </footer>
 
     <CuteTrashBin

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from './stores/auth'
+import { useAudioStore } from './stores/audio'
 import { useOsTheme } from './os/theme'
 import { readLocal, savedTrips } from './planner/storage'
 import { visitRewardsKey } from './visitDemo'
@@ -14,7 +15,30 @@ import AttractionDetailModal from './AttractionDetailModal.vue'
 
 const router = useRouter()
 const auth = useAuth()
+const audio = useAudioStore()
 const theme = useOsTheme()
+
+const wavePaletteLabel = computed(() => {
+  const p = audio.wavePosition
+  if (p < 20) return 'CRYSTAL AQUA'
+  if (p < 42) return 'AURORA MINT'
+  if (p < 66) return 'COSMIC PRISM'
+  if (p < 86) return 'SUNSET CORAL'
+  return 'STARLIGHT LIME'
+})
+
+const waveBarGradient = computed(() => {
+  const p = audio.wavePosition
+  if (p < 20) return 'linear-gradient(90deg, #2563eb 0%, #38bdf8 60%, #7df9ff 100%)'
+  if (p < 42) return 'linear-gradient(90deg, #6366f1 0%, #38c9f5 55%, #2ef2d5 100%)'
+  if (p < 66) return 'linear-gradient(90deg, #a855f7 0%, #f472b6 55%, #fef08a 100%)'
+  if (p < 86) return 'linear-gradient(90deg, #f97316 0%, #fb7185 55%, #fef9c3 100%)'
+  return 'linear-gradient(90deg, #10b981 0%, #bef264 58%, #a5f3fc 100%)'
+})
+
+function onWaveBarInput(event) {
+  audio.setWavePosition(Number(event.target.value), { seekAudio: true })
+}
 
 const searchQuery = ref('')
 const selectedSpot = ref('성산일출봉')
@@ -267,20 +291,71 @@ function startCardDrag(id, event) {
   window.addEventListener('pointerup', stopCardDrag)
 }
 
+const messengerCardRef = ref(null)
+const messengerWidth = ref(null)
+const messengerHeight = ref(null)
+let resizingMessenger = false
+let msgResizeStartX = 0
+let msgResizeStartY = 0
+let msgOriginW = 0
+let msgOriginH = 0
+
+function onMessengerResizeMove(event) {
+  if (!resizingMessenger) return
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  messengerWidth.value = Math.round(Math.max(260, Math.min(Math.min(680, vw - 40), msgOriginW + (event.clientX - msgResizeStartX))))
+  messengerHeight.value = Math.round(Math.max(220, Math.min(Math.min(680, vh - 120), msgOriginH + (event.clientY - msgResizeStartY))))
+}
+
+function stopMessengerResize() {
+  if (!resizingMessenger) return
+  resizingMessenger = false
+  window.removeEventListener('pointermove', onMessengerResizeMove)
+  window.removeEventListener('pointerup', stopMessengerResize)
+  window.removeEventListener('pointercancel', stopMessengerResize)
+}
+
+function startMessengerResize(event) {
+  event.preventDefault()
+  event.stopPropagation()
+  focusCard('messenger')
+  const rect = messengerCardRef.value?.getBoundingClientRect()
+  resizingMessenger = true
+  msgResizeStartX = event.clientX
+  msgResizeStartY = event.clientY
+  msgOriginW = messengerWidth.value ?? (rect?.width || 320)
+  msgOriginH = messengerHeight.value ?? (rect?.height || 260)
+  window.addEventListener('pointermove', onMessengerResizeMove)
+  window.addEventListener('pointerup', stopMessengerResize)
+  window.addEventListener('pointercancel', stopMessengerResize)
+}
+
 function resetCards() {
   Object.values(cards).forEach(c => { c.x = 0; c.y = 0 })
+  messengerWidth.value = null
+  messengerHeight.value = null
 }
 
 function cardStyle(id) {
   const c = cards[id]
-  return {
+  const style = {
     zIndex: c.z,
     transform: c.x || c.y ? `translate3d(${c.x}px, ${c.y}px, 0)` : undefined,
   }
+  if (id === 'messenger') {
+    if (messengerWidth.value != null) style.width = `${messengerWidth.value}px`
+    if (messengerHeight.value != null) {
+      style.height = `${messengerHeight.value}px`
+      style.flex = 'none'
+    }
+  }
+  return style
 }
 
 onBeforeUnmount(() => {
   stopCardDrag()
+  stopMessengerResize()
   clearInterval(clockTimer)
 })
 
@@ -293,6 +368,7 @@ const rewardCount = computed(() => {
 const rewardPct = computed(() => Math.min(100, Math.max(10, Math.round((rewardCount.value / totalLandmarkCount) * 100))))
 
 const base = import.meta.env.BASE_URL
+const clockWaterSurface = `${base}places/clock-water-surface.jpg`
 const exploreSpots = [
   { name: '성산일출봉', region: '제주', img: `${base}places/seongsan-croquis.jpg`, pos: 'center 50%', to: '/explore?keyword=제주' },
   { name: '경복궁', region: '서울', img: `${base}places/gyeongbokgung-croquis.jpg`, pos: 'center 48%', to: '/explore?keyword=서울' },
@@ -447,63 +523,16 @@ defineExpose({ focusChat })
             성향 8문항을 체크하면 AI가 동선과 날씨까지 고려한 일정을 바로 제안하고, 내 여행 문서에 저장해 드려요.
           </div>
 
-          <!-- Minimal Slim Transparent Smartphone Lock-Screen over Original Cosmic Water-Prism Stage -->
+          <!-- Minimal Slim Transparent Smartphone Lock-Screen over Translucent Water Surface Stage -->
           <div class="y2k-lockscreen" aria-label="현재 위치 및 실시간 날씨 잠금화면">
-            <svg class="y2k-lockscreen__bg" viewBox="0 0 360 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <defs>
-                <linearGradient id="stage-water" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#193d99"/>
-                  <stop offset="45%" stop-color="#2c75f0"/>
-                  <stop offset="82%" stop-color="#4bc8ff"/>
-                  <stop offset="100%" stop-color="#b8f4ff"/>
-                </linearGradient>
-                <radialGradient id="stage-prism" cx="72%" cy="32%" r="48%">
-                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".92"/>
-                  <stop offset="32%" stop-color="#e9ff6e" stop-opacity=".5"/>
-                  <stop offset="66%" stop-color="#ff7aa8" stop-opacity=".28"/>
-                  <stop offset="100%" stop-color="#9e8cff" stop-opacity="0"/>
-                </radialGradient>
-                <linearGradient id="stage-wave-1" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".18"/>
-                  <stop offset="28%" stop-color="#ffffff" stop-opacity=".95"/>
-                  <stop offset="64%" stop-color="#a6f4ff" stop-opacity=".92"/>
-                  <stop offset="100%" stop-color="#e9ff6e" stop-opacity=".25"/>
-                </linearGradient>
-                <linearGradient id="stage-wave-2" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#e9ff6e" stop-opacity=".2"/>
-                  <stop offset="35%" stop-color="#e9ff6e" stop-opacity=".92"/>
-                  <stop offset="70%" stop-color="#ffffff" stop-opacity=".88"/>
-                  <stop offset="100%" stop-color="#9ef2ff" stop-opacity=".2"/>
-                </linearGradient>
-                <linearGradient id="stage-wave-3" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#b8e8ff" stop-opacity=".12"/>
-                  <stop offset="38%" stop-color="#ffffff" stop-opacity=".75"/>
-                  <stop offset="74%" stop-color="#ffd2ea" stop-opacity=".72"/>
-                  <stop offset="100%" stop-color="#ffffff" stop-opacity=".15"/>
-                </linearGradient>
-                <linearGradient id="stage-wave-fill-1" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".24"/>
-                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-                </linearGradient>
-                <linearGradient id="stage-wave-fill-2" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#e9ff6e" stop-opacity=".2"/>
-                  <stop offset="100%" stop-color="#7ce8ff" stop-opacity="0"/>
-                </linearGradient>
-              </defs>
-              <rect width="360" height="132" fill="url(#stage-water)"/>
-              <rect width="360" height="132" fill="url(#stage-prism)"/>
-              <path d="M-10 88 Q 50 64, 118 86 T 248 80 T 370 88 L370 132 L-10 132 Z" fill="url(#stage-wave-fill-1)"/>
-              <path d="M-10 106 Q 70 86, 150 108 T 300 98 T 370 108 L370 132 L-10 132 Z" fill="url(#stage-wave-fill-2)"/>
-              <path d="M-10 88 Q 50 64, 118 86 T 248 80 T 370 88" fill="none" stroke="url(#stage-wave-1)" stroke-width="2.2" stroke-linecap="round"/>
-              <path d="M-10 106 Q 70 86, 150 108 T 300 98 T 370 108" fill="none" stroke="url(#stage-wave-2)" stroke-width="1.8" stroke-linecap="round"/>
-              <path d="M-10 120 Q 90 104, 180 120 T 370 116" fill="none" stroke="url(#stage-wave-3)" stroke-width="1.4" stroke-linecap="round"/>
-              <g fill="#ffffff" shape-rendering="crispEdges">
-                <path d="M56 26h2v6h6v2h-6v6h-2v-6h-6v-2h6z"/>
-                <path d="M294 22h2v5h5v2h-5v5h-2v-5h-5v-2h5z" fill="#e9ff6e"/>
-                <rect x="134" y="22" width="3" height="3"/>
-                <rect x="218" y="42" width="4" height="4" fill="#e9ff6e"/>
-              </g>
-            </svg>
+            <img
+              class="y2k-lockscreen__water"
+              :src="clockWaterSurface"
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+            >
+            <div class="y2k-lockscreen__top-veil" aria-hidden="true" />
 
             <div class="y2k-lockscreen__inner">
               <!-- Centered Minimal Transparent Lock-Screen Stack -->
@@ -604,21 +633,55 @@ defineExpose({ focusChat })
 
         <div class="y2k-wave-track">
           <div class="y2k-wave-track__copy">
-            <strong class="y2k-wave-track__title">물결처럼 흐르는 여행 기록</strong>
-            <small class="y2k-wave-track__sub">랜드마크를 모아 나만의 지도를 완성해 보세요</small>
+            <strong class="y2k-wave-track__title">{{ audio.currentTrack.title }}</strong>
+            <small class="y2k-wave-track__sub">{{ audio.currentTrack.subtitle }}</small>
           </div>
-          <span class="y2k-wave-eq os-mono" aria-hidden="true">FM 20.26</span>
+          <div class="y2k-wave-track__switch" role="group" aria-label="배경음악 트랙 변경">
+            <button
+              type="button"
+              class="y2k-wave-step"
+              title="이전 BGM 트랙"
+              aria-label="이전 BGM 트랙"
+              @click.stop="audio.prevTrack()"
+            >‹</button>
+            <span class="y2k-wave-eq os-mono">{{ audio.currentTrack.badge }}</span>
+            <button
+              type="button"
+              class="y2k-wave-step"
+              title="다음 BGM 트랙"
+              aria-label="다음 BGM 트랙"
+              @click.stop="audio.nextTrack()"
+            >›</button>
+          </div>
         </div>
 
         <div class="y2k-wave-card__meter">
-          <div class="y2k-wave-bar">
-            <span class="y2k-wave-bar__fill" :style="{ width: `${rewardPct}%` }">
-              <i class="y2k-wave-bar__knob" aria-hidden="true" />
-            </span>
+          <div class="y2k-wave-slider-wrap" title="바를 옮겨 파형 색상·모양과 재생 구간을 바꿔 보세요">
+            <div class="y2k-wave-bar" aria-hidden="true">
+              <span
+                class="y2k-wave-bar__fill"
+                :style="{ width: `${audio.wavePosition}%`, background: waveBarGradient }"
+              >
+                <i class="y2k-wave-bar__knob" />
+              </span>
+            </div>
+            <input
+              class="y2k-wave-range"
+              type="range"
+              min="0"
+              max="100"
+              step="0.5"
+              :value="audio.wavePosition"
+              aria-label="오디오 파형 및 재생 위치 조절 바"
+              @pointerdown.stop="audio.beginScrub()"
+              @pointerup.stop="audio.endScrub()"
+              @change="audio.endScrub()"
+              @input="onWaveBarInput"
+            >
           </div>
           <div class="y2k-wave-times os-mono">
-            <span>COLLECTED · {{ rewardCount }}/{{ totalLandmarkCount }}</span>
-            <span>{{ rewardPct }}%</span>
+            <span>{{ audio.formattedCurrentTime }} / {{ audio.formattedDuration }}</span>
+            <span>{{ wavePaletteLabel }} · {{ Math.round(audio.wavePosition) }}%</span>
           </div>
         </div>
 
@@ -629,8 +692,9 @@ defineExpose({ focusChat })
         </div>
       </section>
 
-      <!-- Draggable Y2K Lime-Bubble Messenger Window: TRIPBOT.chat (Inline AI Chatbot) -->
+      <!-- Draggable & Resizable Y2K Lime-Bubble Messenger Window: TRIPBOT.chat (Inline AI Chatbot) -->
       <section
+        ref="messengerCardRef"
         class="y2k-win y2k-messenger"
         :class="{ 'is-focused': activeCard === 'messenger' }"
         :style="cardStyle('messenger')"
@@ -646,6 +710,13 @@ defineExpose({ focusChat })
         </header>
 
         <TripiChat ref="inlineChatRef" inline />
+
+        <div
+          class="y2k-messenger__resize"
+          title="드래그해 채팅창 크기 조절"
+          aria-label="채팅창 크기 조절"
+          @pointerdown="startMessengerResize"
+        />
       </section>
     </div>
 
@@ -1010,7 +1081,7 @@ defineExpose({ focusChat })
   background: var(--os-lime-soft); color: var(--os-ink); font-size: 12px; line-height: 1.45; font-weight: 600;
 }
 
-/* ─── Minimal Slim Transparent Smartphone Lock-Screen over Original Cosmic Stage ─── */
+/* ─── Minimal Slim Transparent Smartphone Lock-Screen over Translucent Water Surface ─── */
 .y2k-lockscreen {
   position: relative;
   flex: 1;
@@ -1018,14 +1089,48 @@ defineExpose({ focusChat })
   border: 1.5px solid var(--os-line-strong);
   border-radius: 10px;
   overflow: hidden;
+  background: linear-gradient(155deg, #14378c 0%, #256de4 38%, #48bdf8 72%, #a8f1ff 100%);
 }
 
-.y2k-lockscreen__bg {
+.y2k-lockscreen__water {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  object-position: center 62%;
+  transform-origin: center center;
+  opacity: 0.86;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.56) 36%, rgba(0, 0, 0, 0.92) 68%, #000000 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.56) 36%, rgba(0, 0, 0, 0.92) 68%, #000000 100%);
+  animation: ls-water-breathe 13s ease-in-out infinite;
+}
+
+.y2k-lockscreen__top-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 84% 46% at 50% -4%, rgba(255, 255, 255, 0.72) 0%, rgba(240, 250, 255, 0.44) 36%, rgba(196, 236, 255, 0.14) 68%, transparent 100%),
+    radial-gradient(circle at 84% 12%, rgba(255, 255, 255, 0.62) 0%, rgba(226, 247, 255, 0.24) 38%, transparent 68%),
+    radial-gradient(circle at 18% 14%, rgba(255, 255, 255, 0.34) 0%, rgba(210, 240, 255, 0.12) 34%, transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(37, 109, 228, 0.16) 40%, rgba(72, 189, 248, 0.03) 66%, rgba(255, 255, 255, 0) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+@keyframes ls-water-breathe {
+  0%, 100% { transform: scale(1.04) translate3d(0, 0, 0); opacity: 0.85; }
+  50% { transform: scale(1.08) translate3d(-0.8%, -0.5%, 0); opacity: 0.93; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .y2k-lockscreen__water {
+    animation: none;
+    transform: scale(1.02);
+  }
 }
 
 .y2k-lockscreen__inner {
@@ -1251,33 +1356,84 @@ defineExpose({ focusChat })
   font-size: 10.5px; color: #64748b;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.y2k-wave-track__switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.y2k-wave-step {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #e8edf4 100%);
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--os-fast), border-color var(--os-fast);
+}
+.y2k-wave-step:hover {
+  border-color: #64748b;
+  background: #ffffff;
+}
 .y2k-wave-eq {
-  flex: none; padding: 2px 8px; border-radius: 999px;
+  flex: none; padding: 2px 7px; border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: linear-gradient(180deg, #ffffff 0%, #e8edf4 100%);
-  color: #475569; font-size: 9.5px; font-weight: 700;
+  color: #475569; font-size: 9px; font-weight: 700;
   box-shadow: inset 0 1px 0 #ffffff;
 }
 
 .y2k-wave-card__meter { display: grid; gap: 4px; }
+.y2k-wave-slider-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 16px;
+}
 .y2k-wave-bar {
-  position: relative; height: 6px; border-radius: 999px;
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
   background: linear-gradient(180deg, #cbd5e1 0%, #e2e8f0 100%);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .16);
+  pointer-events: none;
 }
 .y2k-wave-bar__fill {
   position: relative; display: block; height: 100%; border-radius: 999px;
   background: linear-gradient(90deg, #64748b 0%, #94a3b8 52%, #38bdf8 100%);
   box-shadow: 0 0 8px rgba(56, 189, 248, .35);
+  transition: background 180ms ease;
 }
 .y2k-wave-bar__knob {
-  position: absolute; right: -5px; top: 50%; transform: translateY(-50%);
-  width: 11px; height: 11px; border-radius: 50%;
+  position: absolute; right: -6px; top: 50%; transform: translateY(-50%);
+  width: 13px; height: 13px; border-radius: 50%;
   background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
-  border: 1.5px solid #64748b;
-  box-shadow: 0 2px 5px rgba(15, 23, 42, .25);
+  border: 1.5px solid #475569;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .28);
+  transition: transform 120ms ease, box-shadow 120ms ease;
 }
-.y2k-wave-times { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: 600; }
+.y2k-wave-slider-wrap:hover .y2k-wave-bar__knob {
+  transform: translateY(-50%) scale(1.14);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .22), 0 2px 6px rgba(15, 23, 42, .3);
+}
+.y2k-wave-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.y2k-wave-times { display: flex; justify-content: space-between; font-size: 9.5px; color: #64748b; font-weight: 600; }
 
 .y2k-wave-card__controls { display: flex; justify-content: space-between; gap: 6px; }
 .y2k-wave-btn {
@@ -1305,9 +1461,30 @@ defineExpose({ focusChat })
 }
 
 /* Messenger Window */
-.y2k-messenger { flex: 1; min-height: 220px; }
+.y2k-messenger { position: relative; flex: 1; min-height: 220px; }
 .y2k-messenger__bar { justify-content: space-between; }
 .y2k-messenger__title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.y2k-messenger__resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 6;
+}
+.y2k-messenger__resize::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid rgba(33, 81, 196, 0.52);
+  border-bottom: 2px solid rgba(33, 81, 196, 0.52);
+  border-radius: 0 0 2px 0;
+}
 
 @media (max-width: 1080px) {
   .y2k-desk {

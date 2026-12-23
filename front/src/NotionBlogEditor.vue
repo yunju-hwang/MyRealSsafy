@@ -33,7 +33,13 @@ const formatTools = [
 ]
 
 let segUid = 1
-const makeTextSeg = (value = '') => ({ id: 'seg-' + (segUid++), kind: 'text', value })
+const normalizeAlign = align => (['left', 'center', 'right'].includes(align) ? align : 'left')
+const makeTextSeg = (value = '', align = 'left') => ({
+  id: 'seg-' + (segUid++),
+  kind: 'text',
+  value,
+  align: normalizeAlign(align),
+})
 const makeImageSeg = ({ url, caption = '', widthPct = DEFAULT_IMAGE_WIDTH, customWidth = false, align = 'left' }) => ({
   id: 'seg-' + (segUid++),
   kind: 'image',
@@ -41,7 +47,7 @@ const makeImageSeg = ({ url, caption = '', widthPct = DEFAULT_IMAGE_WIDTH, custo
   caption,
   widthPct: clampWidth(widthPct),
   customWidth,
-  align: ['left', 'center', 'right'].includes(align) ? align : 'left',
+  align: normalizeAlign(align),
 })
 
 function clampWidth(val) {
@@ -97,20 +103,34 @@ function parseContentToSegments(content, imagesText) {
   const lines = String(content || '').split('\n')
   const result = []
   let textBuffer = []
+  let currentAlign = 'left'
   const inlineUrls = new Set()
 
-  const flushText = () => {
+  const flushText = (forceEmpty = false) => {
     const joined = textBuffer.join('\n').replace(/^\n+|\n+$/g, '')
     textBuffer = []
-    if (result.length === 0 || result[result.length - 1].kind !== 'text') {
-      result.push(makeTextSeg(joined))
-    } else if (joined) {
-      const prev = result[result.length - 1]
-      prev.value = prev.value ? `${prev.value}\n\n${joined}` : joined
+    if (!joined && !forceEmpty) return
+    const prev = result[result.length - 1]
+    if (prev && prev.kind === 'text' && normalizeAlign(prev.align) === currentAlign) {
+      if (joined) prev.value = prev.value ? `${prev.value}\n\n${joined}` : joined
+    } else {
+      result.push(makeTextSeg(joined, currentAlign))
     }
   }
 
   for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    const alignOpen = trimmed.match(/^:::align-(left|center|right)$/)
+    if (alignOpen) {
+      flushText()
+      currentAlign = alignOpen[1]
+      continue
+    }
+    if (trimmed === ':::' && currentAlign !== 'left') {
+      flushText()
+      currentAlign = 'left'
+      continue
+    }
     const match = rawLine.trimEnd().match(/^!\[([^\]]*)\]\(([^\s)]+)\)\s*$/)
     if (match && isSafeImageUrl(match[2])) {
       flushText()
@@ -158,7 +178,10 @@ function serializeSegments(list) {
       }
     } else {
       const text = String(seg.value || '').replace(/^\n+|\n+$/g, '')
-      if (text.trim()) parts.push(text)
+      if (text.trim()) {
+        const align = normalizeAlign(seg.align)
+        parts.push(align === 'left' ? text : `:::align-${align}\n${text}\n:::`)
+      }
     }
   }
 
@@ -198,21 +221,54 @@ let imgResizeContainerPx = 640
 let internalSync = false
 
 const hasAnyImage = computed(() => segments.value.some(s => s.kind === 'image'))
+const hasMultipleBlocks = computed(() => segments.value.length > 1)
+
+const currentAlign = computed(() => {
+  if (selectedImageId.value) {
+    const img = segments.value.find(s => s.kind === 'image' && s.id === selectedImageId.value)
+    if (img) return normalizeAlign(img.align)
+  }
+  const seg = segments.value.find(s => s.kind === 'text' && s.id === activeTextId.value)
+    || segments.value.find(s => s.kind === 'text')
+  return normalizeAlign(seg?.align)
+})
+
+const ALIGN_LABELS = { left: '왼쪽 정렬', center: '가운데 정렬', right: '오른쪽 정렬' }
+const ALIGN_ORDER = ['left', 'center', 'right']
+
+const alignButtonTitle = computed(() => {
+  const cur = currentAlign.value
+  const next = ALIGN_ORDER[(ALIGN_ORDER.indexOf(cur) + 1) % ALIGN_ORDER.length]
+  return `정렬: ${ALIGN_LABELS[cur]} (클릭 시 ${ALIGN_LABELS[next]})`
+})
 
 const previewBlocks = computed(() => {
   const serialized = serializeSegments(segments.value).content
   const lines = serialized.split('\n')
   const blocks = []
   let bullets = []
+  let blockAlign = 'left'
   const flushBullets = () => {
     if (bullets.length) {
-      blocks.push({ type: 'bullets', items: bullets })
+      blocks.push({ type: 'bullets', items: bullets, align: blockAlign })
       bullets = []
     }
   }
   for (const raw of lines) {
     const line = raw.trimEnd()
-    if (!line.trim()) {
+    const trimmed = line.trim()
+    const alignOpen = trimmed.match(/^:::align-(left|center|right)$/)
+    if (alignOpen) {
+      flushBullets()
+      blockAlign = alignOpen[1]
+      continue
+    }
+    if (trimmed === ':::' && blockAlign !== 'left') {
+      flushBullets()
+      blockAlign = 'left'
+      continue
+    }
+    if (!trimmed) {
       flushBullets()
       continue
     }
@@ -223,24 +279,24 @@ const previewBlocks = computed(() => {
       blocks.push({ type: 'image', caption: meta.caption, widthPct: meta.widthPct, customWidth: meta.customWidth, align: meta.align, url: imgMatch[2] })
       continue
     }
-    if (/^---+$/.test(line.trim())) {
+    if (/^---+$/.test(trimmed)) {
       flushBullets()
       blocks.push({ type: 'divider' })
       continue
     }
     if (line.startsWith('## ')) {
       flushBullets()
-      blocks.push({ type: 'heading', text: line.slice(3) })
+      blocks.push({ type: 'heading', text: line.slice(3), align: blockAlign })
       continue
     }
     if (line.startsWith('> 💡 ')) {
       flushBullets()
-      blocks.push({ type: 'callout', text: line.slice(4) })
+      blocks.push({ type: 'callout', text: line.slice(4), align: blockAlign })
       continue
     }
     if (line.startsWith('> ')) {
       flushBullets()
-      blocks.push({ type: 'quote', text: line.slice(2) })
+      blocks.push({ type: 'quote', text: line.slice(2), align: blockAlign })
       continue
     }
     if (line.startsWith('- ')) {
@@ -248,7 +304,7 @@ const previewBlocks = computed(() => {
       continue
     }
     flushBullets()
-    blocks.push({ type: 'paragraph', text: line })
+    blocks.push({ type: 'paragraph', text: line, align: blockAlign })
   }
   flushBullets()
   return blocks
@@ -266,7 +322,7 @@ function setTextareaRef(id, el) {
 function resizeTextareaEl(el) {
   if (!el || el.tagName !== 'TEXTAREA') return
   el.style.height = 'auto'
-  const minH = hasAnyImage.value ? 34 : Math.max(180, bodyHeight.value - 12)
+  const minH = hasMultipleBlocks.value ? 34 : Math.max(180, bodyHeight.value - 12)
   el.style.height = Math.max(minH, el.scrollHeight) + 'px'
 }
 
@@ -436,6 +492,56 @@ function insertInlineImage(url, caption = '') {
   focusTextSegment(nextTextSeg, 0)
 }
 
+function cycleAlignment() {
+  if (props.disabled || uploading.value) return
+  uploadError.value = ''
+  showPreview.value = false
+  const nextAlign = ALIGN_ORDER[(ALIGN_ORDER.indexOf(currentAlign.value) + 1) % ALIGN_ORDER.length]
+
+  if (selectedImageId.value) {
+    const img = segments.value.find(s => s.kind === 'image' && s.id === selectedImageId.value)
+    if (img) {
+      img.align = nextAlign
+      return
+    }
+  }
+
+  const seg = getActiveTextSegment()
+  const segIdx = segments.value.findIndex(s => s.id === seg.id)
+  const el = textareaRefs.get(seg.id)
+  const current = String(seg.value || '')
+  const start = el ? el.selectionStart : Math.min(lastSelection.value.start, current.length)
+  const end = el ? el.selectionEnd : Math.min(lastSelection.value.end, current.length)
+
+  // If the textarea contains multiple blank-line paragraphs and user is inside a specific paragraph,
+  // isolate that paragraph so it can be aligned independently.
+  if (current.includes('\n\n') && !(start === 0 && end === current.length)) {
+    const paraStartIdx = current.lastIndexOf('\n\n', Math.max(0, start - 1))
+    const blockStart = paraStartIdx === -1 ? 0 : paraStartIdx + 2
+    const paraEndIdx = current.indexOf('\n\n', end)
+    const blockEnd = paraEndIdx === -1 ? current.length : paraEndIdx
+    const before = current.slice(0, blockStart).replace(/\n+$/, '')
+    const middle = current.slice(blockStart, blockEnd)
+    const after = current.slice(blockEnd).replace(/^\n+/, '')
+
+    if (before || after) {
+      const replacement = []
+      if (before) replacement.push(makeTextSeg(before, seg.align))
+      const targetSeg = makeTextSeg(middle, nextAlign)
+      replacement.push(targetSeg)
+      if (after) replacement.push(makeTextSeg(after, seg.align))
+      segments.value.splice(segIdx, 1, ...replacement)
+      activeTextId.value = targetSeg.id
+      resizeAllTextareas()
+      focusTextSegment(targetSeg, Math.max(0, end - blockStart))
+      return
+    }
+  }
+
+  seg.align = nextAlign
+  focusTextSegment(seg, end)
+}
+
 function removeImageSegment(index) {
   if (props.disabled) return
   const seg = segments.value[index]
@@ -443,10 +549,10 @@ function removeImageSegment(index) {
   if (selectedImageId.value === seg.id) selectedImageId.value = ''
   segments.value.splice(index, 1)
 
-  // Merge adjacent text segments seamlessly
+  // Merge adjacent text segments seamlessly if they share alignment
   const prev = segments.value[index - 1]
   const next = segments.value[index]
-  if (prev?.kind === 'text' && next?.kind === 'text') {
+  if (prev?.kind === 'text' && next?.kind === 'text' && normalizeAlign(prev.align) === normalizeAlign(next.align)) {
     const caret = prev.value.length
     if (prev.value && next.value) prev.value = `${prev.value}\n\n${next.value}`
     else prev.value = prev.value || next.value
@@ -468,7 +574,12 @@ function removeImageSegment(index) {
 function normalizeSegments() {
   const cleaned = []
   for (const seg of segments.value) {
-    if (seg.kind === 'text' && cleaned.length && cleaned[cleaned.length - 1].kind === 'text') {
+    if (
+      seg.kind === 'text'
+      && cleaned.length
+      && cleaned[cleaned.length - 1].kind === 'text'
+      && normalizeAlign(cleaned[cleaned.length - 1].align) === normalizeAlign(seg.align)
+    ) {
       const prev = cleaned[cleaned.length - 1]
       if (prev.value && seg.value) prev.value = `${prev.value}\n\n${seg.value}`
       else prev.value = prev.value || seg.value
@@ -952,6 +1063,28 @@ onBeforeUnmount(() => {
           </svg>
         </button>
 
+        <!-- Text / Block Alignment Cycle Button (Left -> Center -> Right) -->
+        <button
+          type="button"
+          class="os-btn os-btn--sm nb-icon-btn nb-align-btn"
+          :class="{ 'is-active': currentAlign !== 'left' }"
+          :data-align="currentAlign"
+          :disabled="disabled || uploading"
+          :title="alignButtonTitle"
+          aria-label="텍스트 정렬"
+          @click="cycleAlignment"
+        >
+          <svg v-if="currentAlign === 'center'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.5 4.5h13M5 9h8M3.5 13.5h11" />
+          </svg>
+          <svg v-else-if="currentAlign === 'right'" class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.5 4.5h13M6.5 9h9M4.5 13.5h11" />
+          </svg>
+          <svg v-else class="nb-svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.5 4.5h13M2.5 9h9M2.5 13.5h11" />
+          </svg>
+        </button>
+
         <span class="nb-toolbar__sep" aria-hidden="true" />
 
         <!-- Live Rendered Preview Toggle -->
@@ -1048,13 +1181,13 @@ onBeforeUnmount(() => {
       <div v-if="showPreview" class="nb-live-preview" :style="{ minHeight: bodyHeight + 'px' }">
         <p v-if="!previewBlocks.length" class="os-meta">작성된 내용이 아직 없어요.</p>
         <template v-for="(blk, idx) in previewBlocks" :key="'p-' + idx">
-          <h3 v-if="blk.type === 'heading'" class="nb-prev-h3">{{ blk.text }}</h3>
-          <div v-else-if="blk.type === 'callout'" class="nb-prev-callout">
+          <h3 v-if="blk.type === 'heading'" class="nb-prev-h3" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</h3>
+          <div v-else-if="blk.type === 'callout'" class="nb-prev-callout" :class="`is-text-${blk.align || 'left'}`">
             <span aria-hidden="true">💡</span>
             <p>{{ blk.text }}</p>
           </div>
-          <blockquote v-else-if="blk.type === 'quote'" class="nb-prev-quote">{{ blk.text }}</blockquote>
-          <ul v-else-if="blk.type === 'bullets'" class="nb-prev-list">
+          <blockquote v-else-if="blk.type === 'quote'" class="nb-prev-quote" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</blockquote>
+          <ul v-else-if="blk.type === 'bullets'" class="nb-prev-list" :class="`is-text-${blk.align || 'left'}`">
             <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
           </ul>
           <hr v-else-if="blk.type === 'divider'" class="nb-prev-divider">
@@ -1067,7 +1200,7 @@ onBeforeUnmount(() => {
             <img :src="resolveMediaUrl(blk.url)" :alt="blk.caption || '사진 설명'" loading="lazy">
             <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
           </figure>
-          <p v-else class="nb-prev-p">{{ blk.text }}</p>
+          <p v-else class="nb-prev-p" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</p>
         </template>
       </div>
 
@@ -1096,10 +1229,12 @@ onBeforeUnmount(() => {
             v-model="seg.value"
             rows="1"
             class="nb-body-textarea"
-            :class="{ 'is-compact': hasAnyImage }"
+            :class="[{ 'is-compact': hasMultipleBlocks }, `is-text-${seg.align || 'left'}`]"
+            :style="{ textAlign: seg.align || 'left' }"
+            :data-align="seg.align || 'left'"
             :readonly="disabled"
             aria-label="게시글 본문"
-            :placeholder="idx === 0 && !hasAnyImage ? bodyPlaceholder : idx === segments.length - 1 ? '계속해서 내용을 입력하세요...' : ''"
+            :placeholder="idx === 0 && !hasMultipleBlocks ? bodyPlaceholder : idx === segments.length - 1 ? '계속해서 내용을 입력하세요...' : ''"
             @focus="rememberCursor(seg, $event)"
             @click="rememberCursor(seg, $event)"
             @keyup="rememberCursor(seg, $event)"
@@ -1732,6 +1867,38 @@ onBeforeUnmount(() => {
 .nb-prev-figure figcaption {
   font-size: 12px;
   color: var(--os-ink-3);
+}
+
+.is-text-left {
+  text-align: left;
+}
+
+.is-text-center {
+  text-align: center;
+}
+
+.is-text-right {
+  text-align: right;
+}
+
+.nb-prev-callout.is-text-center {
+  justify-content: center;
+}
+
+.nb-prev-callout.is-text-right {
+  justify-content: flex-end;
+}
+
+.nb-prev-list.is-text-center,
+.nb-prev-list.is-text-right {
+  list-style-position: inside;
+  padding-left: 0;
+}
+
+.nb-prev-quote.is-text-right {
+  border-left: 0;
+  border-right: 3.5px solid var(--os-blue-500);
+  border-radius: 6px 0 0 6px;
 }
 
 .nb-resize-handle {

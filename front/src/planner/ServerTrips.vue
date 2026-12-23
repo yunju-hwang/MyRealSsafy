@@ -111,6 +111,7 @@ const addSelection = ref(null)
 
 const shareBusy = ref(false)
 const shareError = ref('')
+const visibilityBusy = ref(false)
 const detailModalOpen = ref(false)
 const detailAttractionId = ref('')
 const detailFallbackPlace = ref(null)
@@ -555,6 +556,29 @@ function openMapStopDetail(stop) {
   detailModalOpen.value = true
 }
 
+async function togglePlanVisibility() {
+  if (!plan.value || !plan.value.isOwner || visibilityBusy.value) return
+  visibilityBusy.value = true
+  mutateError.value = ''
+  mutateNotice.value = ''
+  const nextPublic = !plan.value.isPublic
+  try {
+    const res = await auth.request(`/plans/${plan.value.planId}/visibility`, {
+      method: 'PATCH',
+      body: { isPublic: nextPublic, expectedVersion: plan.value.version },
+    })
+    if (plan.value) {
+      plan.value.isPublic = res?.isPublic ?? nextPublic
+      plan.value.version = res?.version ?? (plan.value.version + 1)
+    }
+    mutateNotice.value = nextPublic ? '일정을 공개로 전환했어요.' : '일정을 비공개로 전환했어요.'
+  } catch (failure) {
+    mutateError.value = failure.message || '공개 설정을 변경하지 못했어요.'
+  } finally {
+    visibilityBusy.value = false
+  }
+}
+
 async function shareToCommunity() {
   if (!plan.value || shareBusy.value) return
   shareBusy.value = true
@@ -731,6 +755,19 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
           </div>
           <div class="server-trips__doc-actions">
             <span class="os-badge os-badge--green">{{ plan.days?.length ?? 0 }}일 일정</span>
+            <button
+              v-if="plan.isOwner"
+              type="button"
+              class="os-btn os-btn--sm server-trips__vis-btn"
+              :class="plan.isPublic ? 'os-btn--primary' : ''"
+              :aria-pressed="Boolean(plan.isPublic)"
+              :disabled="visibilityBusy"
+              :title="plan.isPublic ? '현재 공개 상태 (클릭 시 비공개 전환)' : '현재 비공개 상태 (클릭 시 공개 전환)'"
+              @click="togglePlanVisibility"
+            >
+              <OsIcon :name="plan.isPublic ? 'check' : 'lock'" :size="12" />
+              <span>{{ visibilityBusy ? '변경 중...' : plan.isPublic ? '일정 공개 중' : '일정 비공개' }}</span>
+            </button>
             <button
               v-if="plan.isOwner || plan.isPublic"
               type="button"
@@ -929,7 +966,12 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                 </div>
               </div>
 
-              <ol v-if="activeDay?.items?.length" class="server-trips__stops">
+              <TransitionGroup
+                v-if="activeDay?.items?.length"
+                name="stop-glide"
+                tag="ol"
+                class="server-trips__stops"
+              >
                 <li
                   v-for="(item, itemIdx) in activeDay.items"
                   :key="item.itemId"
@@ -996,7 +1038,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                     >×</button>
                   </div>
                 </li>
-              </ol>
+              </TransitionGroup>
               <div v-else class="server-trips__empty-drop os-meta">
                 등록된 장소가 없어요. 다른 날짜의 블록을 여기로 드래그하거나 장소를 추가해 보세요.
               </div>
@@ -1035,7 +1077,12 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                   <span class="os-badge os-badge--blue os-mono">{{ day.items?.length || 0 }}곳</span>
                 </header>
 
-                <ol v-if="day.items?.length" class="server-trips__stops server-trips__stops--board">
+                <TransitionGroup
+                  v-if="day.items?.length"
+                  name="stop-glide"
+                  tag="ol"
+                  class="server-trips__stops server-trips__stops--board"
+                >
                   <li
                     v-for="(item, itemIdx) in day.items"
                     :key="item.itemId"
@@ -1085,7 +1132,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
                       상세
                     </button>
                   </li>
-                </ol>
+                </TransitionGroup>
                 <div v-else class="server-trips__empty-drop os-meta">
                   여기로 블록을 드래그하세요
                 </div>
@@ -1176,7 +1223,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
               <tr>
                 <th>일정 문서 (클릭 시 길찾기·카카오지도 경로 열기)</th>
                 <th>여행 기간</th>
-                <th class="server-trips__col-action">길찾기</th>
+                <th class="server-trips__col-action" aria-label="길찾기" />
               </tr>
             </thead>
             <tbody>
@@ -1222,12 +1269,6 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
         </div>
       </div>
     </div>
-
-    <footer class="os-statusbar">
-      <span>서버 여행 저장소</span>
-      <span v-if="plans">목록 {{ plans.content.length }}개 · 일정을 휴지통으로 끌어다 놓아 삭제</span>
-      <span v-else-if="plan">일차 {{ plan.days?.length ?? 0 }}일 · 카카오지도 연결 경로</span>
-    </footer>
 
     <CuteTrashBin
       context-label="일정"
@@ -1434,7 +1475,23 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   background: linear-gradient(180deg, #ffffff 0%, #f5faff 100%);
   box-shadow: 0 2px 4px rgba(24, 58, 138, 0.06);
   font-size: var(--os-text-sm);
-  transition: border-color var(--os-fast), background var(--os-fast), transform var(--os-fast), opacity var(--os-fast), box-shadow var(--os-fast);
+  will-change: transform;
+  transition: border-color var(--os-fast), background var(--os-fast), opacity var(--os-fast), box-shadow var(--os-fast);
+}
+
+.stop-glide-move {
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.stop-glide-enter-active,
+.stop-glide-leave-active {
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stop-glide-enter-from,
+.stop-glide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
 .server-trips__stop.is-draggable {
@@ -1493,7 +1550,6 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 
 @keyframes pastel-drop-card {
   0% {
-    transform: scale(1.02);
     box-shadow:
       0 0 6px 2px rgba(255, 255, 255, 0.96),
       0 0 18px 4px rgba(186, 230, 253, 0.72),
@@ -1501,14 +1557,12 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
       0 0 52px 12px rgba(221, 214, 254, 0.2);
   }
   48% {
-    transform: scale(1.004);
     box-shadow:
       0 0 10px 4px rgba(255, 255, 255, 0.7),
       0 0 26px 10px rgba(186, 230, 253, 0.36),
       0 0 46px 16px rgba(216, 180, 254, 0.16);
   }
   100% {
-    transform: scale(1);
     box-shadow:
       0 0 0 0 rgba(255, 255, 255, 0),
       0 2px 4px rgba(24, 58, 138, 0.06);
@@ -1823,18 +1877,18 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   border-radius: var(--os-radius-sm);
   background: transparent;
   box-shadow: none;
-  color: #18181b;
+  color: var(--os-blue-700, #1d4ed8);
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  transition: background var(--os-fast), transform var(--os-fast);
+  transition: background var(--os-fast), transform var(--os-fast), color var(--os-fast);
 }
 
 .server-trips__nav-link:hover,
 .server-trips__stop-nav:hover {
   border: 0;
-  background: rgba(24, 24, 27, 0.08);
-  color: #18181b;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1e40af;
   text-decoration: none;
   transform: scale(1.06);
 }
@@ -1846,7 +1900,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
 }
 
 .server-trips__col-action {
-  width: 64px;
+  width: 48px;
   text-align: right;
   white-space: nowrap;
 }
@@ -1858,7 +1912,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
   height: 28px;
   border-radius: var(--os-radius-sm);
   background: transparent;
-  color: #18181b;
+  color: var(--os-blue-700, #1d4ed8);
   line-height: 1;
 }
 

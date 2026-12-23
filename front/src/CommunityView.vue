@@ -637,17 +637,30 @@ function parseBlogBlocks(rawContent) {
   const lines = String(rawContent || '').split('\n')
   const blocks = []
   let bullets = []
+  let currentAlign = 'left'
 
   const flushBullets = () => {
     if (bullets.length) {
-      blocks.push({ type: 'bullets', items: bullets })
+      blocks.push({ type: 'bullets', items: bullets, align: currentAlign })
       bullets = []
     }
   }
 
   for (const raw of lines) {
     const line = raw.trimEnd()
-    if (!line.trim()) {
+    const trimmed = line.trim()
+    const alignOpen = trimmed.match(/^:::align-(left|center|right)$/)
+    if (alignOpen) {
+      flushBullets()
+      currentAlign = alignOpen[1]
+      continue
+    }
+    if (trimmed === ':::' && currentAlign !== 'left') {
+      flushBullets()
+      currentAlign = 'left'
+      continue
+    }
+    if (!trimmed) {
       flushBullets()
       continue
     }
@@ -677,24 +690,24 @@ function parseBlogBlocks(rawContent) {
       }
       continue
     }
-    if (/^---+$/.test(line.trim())) {
+    if (/^---+$/.test(trimmed)) {
       flushBullets()
       blocks.push({ type: 'divider' })
       continue
     }
     if (line.startsWith('## ')) {
       flushBullets()
-      blocks.push({ type: 'heading', text: line.slice(3) })
+      blocks.push({ type: 'heading', text: line.slice(3), align: currentAlign })
       continue
     }
     if (line.startsWith('> 💡 ')) {
       flushBullets()
-      blocks.push({ type: 'callout', text: line.slice(4) })
+      blocks.push({ type: 'callout', text: line.slice(4), align: currentAlign })
       continue
     }
     if (line.startsWith('> ')) {
       flushBullets()
-      blocks.push({ type: 'quote', text: line.slice(2) })
+      blocks.push({ type: 'quote', text: line.slice(2), align: currentAlign })
       continue
     }
     if (line.startsWith('- ')) {
@@ -702,7 +715,7 @@ function parseBlogBlocks(rawContent) {
       continue
     }
     flushBullets()
-    blocks.push({ type: 'paragraph', text: line })
+    blocks.push({ type: 'paragraph', text: line, align: currentAlign })
   }
   flushBullets()
   return blocks
@@ -901,13 +914,13 @@ function formatDate(value) {
           </header>
           <div class="cm-article__body cm-blog-body">
             <template v-for="(blk, idx) in renderedNoticeBlocks" :key="'nb-' + idx">
-              <h3 v-if="blk.type === 'heading'" class="cm-blog-h3">{{ blk.text }}</h3>
-              <div v-else-if="blk.type === 'callout'" class="cm-blog-callout">
+              <h3 v-if="blk.type === 'heading'" class="cm-blog-h3" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</h3>
+              <div v-else-if="blk.type === 'callout'" class="cm-blog-callout" :class="`is-text-${blk.align || 'left'}`">
                 <span aria-hidden="true">💡</span>
                 <p>{{ blk.text }}</p>
               </div>
-              <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote">{{ blk.text }}</blockquote>
-              <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list">
+              <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</blockquote>
+              <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list" :class="`is-text-${blk.align || 'left'}`">
                 <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
               </ul>
               <hr v-else-if="blk.type === 'divider'" class="cm-blog-divider">
@@ -920,7 +933,7 @@ function formatDate(value) {
                 <img class="community-attachment" :src="resolveMediaUrl(blk.url)" :alt="blk.caption || ''" loading="lazy">
                 <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
               </figure>
-              <p v-else class="community-content">{{ blk.text }}</p>
+              <p v-else class="community-content" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</p>
             </template>
           </div>
           <footer v-if="admin" class="cm-article__foot">
@@ -964,13 +977,13 @@ function formatDate(value) {
 
             <div class="cm-article__body cm-blog-body">
               <template v-for="(blk, idx) in renderedPostBlocks" :key="'b-' + idx">
-                <h3 v-if="blk.type === 'heading'" class="cm-blog-h3">{{ blk.text }}</h3>
-                <div v-else-if="blk.type === 'callout'" class="cm-blog-callout">
+                <h3 v-if="blk.type === 'heading'" class="cm-blog-h3" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</h3>
+                <div v-else-if="blk.type === 'callout'" class="cm-blog-callout" :class="`is-text-${blk.align || 'left'}`">
                   <span aria-hidden="true">💡</span>
                   <p>{{ blk.text }}</p>
                 </div>
-                <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote">{{ blk.text }}</blockquote>
-                <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list">
+                <blockquote v-else-if="blk.type === 'quote'" class="cm-blog-quote" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</blockquote>
+                <ul v-else-if="blk.type === 'bullets'" class="cm-blog-list" :class="`is-text-${blk.align || 'left'}`">
                   <li v-for="(li, liIdx) in blk.items" :key="liIdx">{{ li }}</li>
                 </ul>
                 <hr v-else-if="blk.type === 'divider'" class="cm-blog-divider">
@@ -983,7 +996,7 @@ function formatDate(value) {
                   <img class="community-attachment" :src="resolveMediaUrl(blk.url)" :alt="blk.caption || ''" loading="lazy">
                   <figcaption v-if="blk.caption && blk.caption !== '사진 설명'">{{ blk.caption }}</figcaption>
                 </figure>
-                <p v-else class="community-content">{{ blk.text }}</p>
+                <p v-else class="community-content" :class="`is-text-${blk.align || 'left'}`">{{ blk.text }}</p>
               </template>
               <div v-if="extraGalleryImages.length" class="cm-gallery">
                 <figure v-for="(url, index) in extraGalleryImages" :key="index" class="os-well cm-gallery__item">
@@ -1112,65 +1125,79 @@ function formatDate(value) {
                   class="os-well cm-comment"
                   :class="{ 'community-reply': item.parentCommentId, 'is-accepted': item.accepted }"
                 >
-                  <div class="cm-comment__meta">
-                    <span
-                      v-if="parseCommentDotEmoji(item.content).emojiId"
-                      class="cm-comment__dot-pill"
-                      :style="{
-                        background: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.bg,
-                        borderColor: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.border,
-                        color: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.ink,
-                      }"
-                      :title="getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label"
-                    >
-                      <CommentDotEmoji :kind="parseCommentDotEmoji(item.content).emojiId" :size="20" />
-                      <span>{{ getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label }}</span>
-                    </span>
-                    <span v-if="item.parentCommentId" class="os-badge">답글</span>
-                    <strong class="cm-comment__author">{{ item.nickname }}</strong>
-                    <span class="os-meta os-mono">{{ formatDate(item.createdAt) }}</span>
-                    <strong v-if="item.accepted" class="os-badge os-badge--lime">채택된 답변</strong>
+                  <div class="cm-comment__head">
+                    <div class="cm-comment__meta">
+                      <span
+                        v-if="parseCommentDotEmoji(item.content).emojiId"
+                        class="cm-comment__dot-pill"
+                        :style="{
+                          background: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.bg,
+                          borderColor: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.border,
+                          color: getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.ink,
+                        }"
+                        :title="getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label"
+                        :aria-label="getCommentDotEmoji(parseCommentDotEmoji(item.content).emojiId)?.label"
+                      >
+                        <CommentDotEmoji :kind="parseCommentDotEmoji(item.content).emojiId" :size="20" />
+                      </span>
+                      <span v-if="item.parentCommentId" class="os-badge">답글</span>
+                      <strong class="cm-comment__author">{{ item.nickname }}</strong>
+                      <span class="os-meta os-mono">{{ formatDate(item.createdAt) }}</span>
+                      <strong v-if="item.accepted" class="os-badge os-badge--lime">채택된 답변</strong>
+                    </div>
+
+                    <div v-if="auth.member" class="cm-comment__actions" role="group" aria-label="댓글 작업">
+                      <button
+                        v-if="!item.parentCommentId"
+                        type="button"
+                        class="os-btn os-btn--sm cm-comment__icon-btn"
+                        title="답글"
+                        aria-label="답글"
+                        :disabled="busy"
+                        @click="resetComment(); replyTo = item"
+                      >
+                        <svg class="cm-comment__svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6.2 4.2 2.5 7.5l3.7 3.3" />
+                          <path d="M3 7.5h6.5a4 4 0 0 1 4 4v.8" />
+                        </svg>
+                      </button>
+                      <button
+                        v-if="auth.member.memberId === item.memberId"
+                        type="button"
+                        class="os-btn os-btn--sm cm-comment__icon-btn"
+                        title="수정"
+                        aria-label="수정"
+                        :disabled="busy"
+                        @click="startEditComment(item)"
+                      >
+                        <OsIcon name="edit" :size="13"/>
+                      </button>
+                      <button
+                        v-if="admin || auth.member.memberId === item.memberId"
+                        type="button"
+                        class="os-btn os-btn--sm os-btn--danger cm-comment__icon-btn"
+                        title="삭제"
+                        aria-label="삭제"
+                        :disabled="busy"
+                        @click="commentAction(item)"
+                      >
+                        <OsIcon name="trash" :size="13"/>
+                      </button>
+                      <button
+                        v-if="isAuthor && detail.post.boardType === 'QNA' && !item.parentCommentId && !item.accepted"
+                        type="button"
+                        class="os-btn os-btn--sm os-btn--lime cm-comment__accept-btn"
+                        title="답변 채택"
+                        aria-label="답변 채택"
+                        :disabled="busy"
+                        @click="commentAction(item, true)"
+                      >
+                        <OsIcon name="check" :size="12"/>
+                        <span>채택</span>
+                      </button>
+                    </div>
                   </div>
                   <p class="community-content">{{ parseCommentDotEmoji(item.content).text }}</p>
-                  <div v-if="auth.member" class="cm-actions">
-                    <button
-                      v-if="!item.parentCommentId"
-                      type="button"
-                      class="os-btn os-btn--sm"
-                      :disabled="busy"
-                      @click="resetComment(); replyTo = item"
-                    >
-                      답글
-                    </button>
-                    <button
-                      v-if="auth.member.memberId === item.memberId"
-                      type="button"
-                      class="os-btn os-btn--sm"
-                      :disabled="busy"
-                      @click="startEditComment(item)"
-                    >
-                      수정
-                    </button>
-                    <button
-                      v-if="admin || auth.member.memberId === item.memberId"
-                      type="button"
-                      class="os-btn os-btn--sm os-btn--danger"
-                      :disabled="busy"
-                      @click="commentAction(item)"
-                    >
-                      삭제
-                    </button>
-                    <button
-                      v-if="isAuthor && detail.post.boardType === 'QNA' && !item.parentCommentId && !item.accepted"
-                      type="button"
-                      class="os-btn os-btn--sm os-btn--lime"
-                      :disabled="busy"
-                      @click="commentAction(item, true)"
-                    >
-                      <OsIcon name="check" :size="12"/>
-                      <span>답변 채택</span>
-                    </button>
-                  </div>
                 </div>
               </div>
 
@@ -1193,11 +1220,11 @@ function formatDate(value) {
                       :style="commentEmoji === mood.id ? { background: mood.bg, borderColor: mood.border, color: mood.ink } : undefined"
                       :aria-pressed="commentEmoji === mood.id"
                       :aria-label="`도트 표정 ${mood.label}`"
+                      :title="mood.label"
                       :disabled="busy"
                       @click="toggleCommentEmoji(mood.id)"
                     >
                       <CommentDotEmoji :kind="mood.id" :size="24" />
-                      <span>{{ mood.label }}</span>
                     </button>
                   </div>
                 </div>
@@ -1507,14 +1534,14 @@ function formatDate(value) {
 .cm-dot-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px 4px 6px;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 4px;
   border: 1.5px solid var(--os-line);
   border-radius: 6px;
   background: var(--os-white);
   color: var(--os-ink-2);
-  font-size: 11.5px;
-  font-weight: 700;
   box-shadow: 0 2px 0 rgba(24, 58, 138, 0.08);
   transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
 }
@@ -1533,12 +1560,10 @@ function formatDate(value) {
 .cm-comment__dot-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px 2px 4px;
+  justify-content: center;
+  padding: 2px;
   border: 1.5px solid var(--os-line);
   border-radius: 6px;
-  font-size: 11px;
-  font-weight: 800;
   line-height: 1;
 }
 
@@ -1890,6 +1915,38 @@ function formatDate(value) {
   line-height: 1.65;
 }
 
+.is-text-left {
+  text-align: left;
+}
+
+.is-text-center {
+  text-align: center;
+}
+
+.is-text-right {
+  text-align: right;
+}
+
+.cm-blog-callout.is-text-center {
+  justify-content: center;
+}
+
+.cm-blog-callout.is-text-right {
+  justify-content: flex-end;
+}
+
+.cm-blog-list.is-text-center,
+.cm-blog-list.is-text-right {
+  list-style-position: inside;
+  padding-left: 0;
+}
+
+.cm-blog-quote.is-text-right {
+  border-left: 0;
+  border-right: 3.5px solid var(--os-blue-500);
+  border-radius: 6px 0 0 6px;
+}
+
 .cm-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -1959,8 +2016,45 @@ function formatDate(value) {
 
 .cm-comment {
   display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.cm-comment__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 11px 13px;
+}
+
+.cm-comment__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+}
+
+.cm-comment__icon-btn {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+}
+
+.cm-comment__svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.cm-comment__accept-btn {
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 11px;
 }
 
 .cm-comment.is-accepted {
@@ -1978,6 +2072,7 @@ function formatDate(value) {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .cm-comment__author {
