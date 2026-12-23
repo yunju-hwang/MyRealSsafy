@@ -1,26 +1,11 @@
-# MyRealSSAFY 오류 코드
+# TRIPBIT 오류 코드 명세
 
-## 공통 오류 응답
+[메인 README](../../README.md) · [API 명세](API_SPEC.md)
 
-```json
-{
-  "success": false,
-  "code": "PLAN_VERSION_CONFLICT",
-  "message": "여행 계획이 다른 요청에 의해 변경되었습니다.",
-  "data": null,
-  "timestamp": "2026-12-07T12:00:00+09:00",
-  "path": "/api/v1/plans/1"
-}
-```
-
-- HTTP 상태는 전송 계층 의미를, `code`는 클라이언트 분기용 안정적인 식별자를 나타낸다.
-- 사용자 표시 문구는 변경될 수 있으므로 프론트엔드는 `message`가 아닌 `code`로 분기한다.
-- 검증 오류의 필드 상세는 구현 시 `data.errors[]` 확장을 허용한다.
-
-## 코드 목록
+현재 구현에서 반환하는 코드를 우선하며, 아래는 기존 계약의 오류 식별자 목록이다. 설계 당시 코드가 모두 현재 구현에 사용되는 것은 아니다.
 
 | 코드 | HTTP | 의미 |
-|---|---:|---|
+|---|---|---|
 | `COMMON_INVALID_REQUEST` | 400 | 요청 값 또는 형식이 올바르지 않음 |
 | `VALIDATION_FAILED` | 400 | 입력값 검증 실패 |
 | `UNAUTHORIZED` | 401 | 인증 정보 없음 또는 Access Token 오류 |
@@ -92,47 +77,3 @@
 | `COMMENT_NOT_FOUND` | 404 | 댓글 없음 |
 | `NOTICE_NOT_FOUND` | 404 | 공지 없음 |
 | `NOTIFICATION_NOT_FOUND` | 404 | 알림 없음 |
-
-## 핵심 처리 규칙
-
-### 멱등성과 동시성
-
-- `POST /visits`는 `requestKey`를 회원 범위에서 멱등 키로 사용한다. 동일 요청 재전송은 최초 결과를 반환하고, 같은 키로 내용이 다르면 `REQUEST_KEY_CONFLICT`다.
-- AI 제안 승인은 `baseVersion`을 검사한다. 일정이 이미 변경되었다면 `PLAN_VERSION_CONFLICT`다.
-- 여행섬 전체 저장은 현재 `version`을 검사하고 성공 시 1 증가시킨다. 불일치하면 `VERSION_CONFLICT`이며 부분 저장하지 않는다.
-- 최초 방문 보상은 방문 기록, 보상 이력, 회원 오브젝트 생성을 하나의 트랜잭션으로 처리한다. 재방문은 정상 방문으로 기록하되 보상은 지급하지 않는다.
-
-### 인증 쿠키
-
-- Access Token 오류·만료는 각각 `UNAUTHORIZED`, `ACCESS_TOKEN_EXPIRED`로 구분한다.
-- Refresh Token은 HttpOnly Cookie에서 읽고 Redis 상태와 대조한다. 없음·불일치·만료는 `REFRESH_TOKEN_INVALID`다.
-- 로그아웃 시 Redis 세션을 폐기하고 동일 쿠키를 즉시 만료시킨다.
-
-### GPS
-
-- 좌표 범위 오류는 `INVALID_LOCATION`, 거리 초과는 `VISIT_OUT_OF_RANGE`, 측정 정확도 미달은 `GPS_ACCURACY_LOW`다.
-- 실제 허용 반경·정확도 수치는 아직 확정되지 않았으므로 환경 설정으로 관리한다.
-
-### AI
-
-- AI 일정 생성과 메시지 응답은 동기 호출이다. 제한 시간 초과는 `AI_TIMEOUT`, 구조화 응답 검증 실패는 `AI_RESPONSE_INVALID`다.
-- 제안은 `PENDING`일 때만 승인/거절할 수 있다. 승인 전에는 실제 일정 테이블을 변경하지 않는다.
-
-### 여행섬 배치
-
-- 요청의 `placements` 배열은 차분이 아니라 최종 전체 상태다. 서버는 검증 후 기존 상태를 원자적으로 교체한다.
-- 소유권, 중복 배치, 격자 경계, 회전 가능 여부, 충돌을 모두 검증한 뒤 저장한다. 하나라도 실패하면 전체 롤백한다.
-
-## 미확정 사항
-
-오류 코드 자체는 계약 초안으로 사용할 수 있지만 GPS 수치, AI 제한 시간, 파일 업로드 제한, 외부 API 재시도 정책은 팀 합의 후 확정해야 한다.
-
-
-관리자 오브젝트·보상 규칙 충돌은 409로 반환한다.
-
-| 오류 코드 | 조건 |
-|---|---|
-| `OBJECT_CODE_CONFLICT` | 동일 오브젝트 코드가 이미 존재 |
-| `OBJECT_GEOMETRY_IN_USE` | 획득된 오브젝트의 격자 크기 또는 회전 설정 변경 |
-| `REWARD_RULE_CONFLICT` | 해당 관광지 또는 유형의 최초 방문 보상 규칙 중복 |
-| `REWARD_RULE_IN_USE` | 지급 이력이 있는 규칙의 대상 또는 지급 오브젝트 변경 |
