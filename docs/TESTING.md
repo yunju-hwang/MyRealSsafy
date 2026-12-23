@@ -1,6 +1,6 @@
 # TRIPBIT 테스트 명세 및 시연
 
-[메인 README](../README.md) · [요구사항](requirements.md) · [기능 명세](functional-spec.md)
+[메인 README](../README.md) · [요구사항](submission/01_REQUIREMENTS.md) · [기능 명세](functional-spec.md)
 
 ## 자동 검증 명령
 

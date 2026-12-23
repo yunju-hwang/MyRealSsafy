@@ -1,6 +1,6 @@
 # TRIPBIT 기능 명세서
 
-[메인 README](../README.md) · [요구사항](requirements.md) · [유스케이스](USE_CASES.md) · [API](api/API_SPEC.md)
+[메인 README](../README.md) · [요구사항](submission/01_REQUIREMENTS.md) · [유스케이스](submission/02_USE_CASE_DIAGRAM.md) · [API](api/API_SPEC.md)
 
 ## 문서 범위
 

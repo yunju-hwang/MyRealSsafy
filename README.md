@@ -8,6 +8,16 @@
 
 ---
 
+## 제출 산출물 바로가기
+
+**[제출 문서 전체 목록](docs/submission/README.md)**
+
+| 요구사항 정의서 | Use-Case Diagram | ER Diagram | WBS | 간트 차트 | 화면설계서 |
+|---|---|---|---|---|---|
+| [01 요구사항 Excel](docs/submission/01_REQUIREMENTS.xlsx) | [02 유스케이스](docs/submission/02_USE_CASE_DIAGRAM.md) | [03 ERD](docs/submission/03_ER_DIAGRAM.md) | [04 WBS](docs/submission/04_WBS.md) | [05 간트](docs/submission/05_GANTT_CHART.md) | [06 화면설계](docs/submission/06_SCREEN_DESIGN.md) |
+
+요구사항 Google Sheets와 화면설계 Figma 링크는 각 문서에 빈칸으로 두었습니다. 화면설계서는 현재 코드 기준 초안이며 최종 캡처·디자인 자료를 추가할 수 있습니다.
+
 ## 목차
 
 - [1. 프로젝트 소개](#introduction)
@@ -273,7 +283,9 @@ AI 제안과 저장 계획의 분리, 관광지 정렬, GPS 방문·지역 도�
 
 MySQL 8.4에 회원·관광지·일정·기록·커뮤니티·수집품 데이터를 저장합니다. 관광지 순위와 지역 대표 명소는 별도 테이블로 관리하며, Redis에는 로그인 세션과 만료 상태를 보관합니다.
 
-상세 내용: [DB 설계서](docs/DATABASE.md)
+ERD 다이어그램: **[TRIPBIT ERDCloud](https://www.erdcloud.com/d/E7kjWHZt7FMqMMwXk)**
+
+테이블·컬럼·제약조건 원본은 [초기 스키마](docs/database/schema.sql), ERDCloud 가져오기용 DDL은 [tripbit-erdcloud.sql](docs/database/tripbit-erdcloud.sql)을 참고하세요. 가져오기용 DDL에는 42개 테이블·327개 컬럼·67개 외래키가 포함되며 데이터 INSERT는 없습니다. 실제 DB 초기화에는 원본 스키마를 사용합니다.
 
 ---
 
@@ -318,15 +330,12 @@ MyRealSsafy/
 │   ├── public/                  # 정적 이미지·음원
 │   └── package.json
 ├── docs/
-│   ├── requirements.md           # 요구사항 명세
+│   ├── submission/              # 번호순 제출 문서 6종·제출 목록
 │   ├── functional-spec.md         # 기능 명세
 │   ├── ARCHITECTURE.md            # 기술·보안 설계
-│   ├── DATABASE.md                # DB 설계
 │   ├── DEVELOPMENT.md             # 개발·수집
 │   ├── DEPLOYMENT.md              # 배포·운영
 │   ├── TESTING.md                 # 테스트·시연
-│   ├── SCHEDULE.md                # WBS·간트
-│   ├── USE_CASES.md               # 유스케이스
 │   ├── CREDITS.md                 # 데이터·음원 출처
 │   ├── api/                      # API 명세·오류 코드·OpenAPI
 │   │   └── openapi.yaml         # API 계약·Swagger 빌드 입력
@@ -484,7 +493,7 @@ HTTPS·HttpOnly/Secure 쿠키, 서버의 역할·소유권 검사, OAuth state�
 | 12.18 ~ 12.22 | 통합 검증·수정·배포·발표 준비 |
 | 12.23 | 최종 제출 및 발표 |
 
-상세 내용: [WBS 및 간트 차트](docs/SCHEDULE.md)
+상세 내용: [WBS](docs/submission/04_WBS.md) · [간트 차트](docs/submission/05_GANTT_CHART.md)
 
 ---
 
@@ -504,7 +513,7 @@ HTTPS·HttpOnly/Secure 쿠키, 서버의 역할·소유권 검사, OAuth state�
 | 관리자 계정 | 실제 회원을 확인한 후 ADMIN 권한으로 별도 확인 필요 |
 | 뉴스 자동 적재 등 확장 항목 | 구현·데이터 상태를 추가 확인하고 미검증은 완료로 표시하지 않음 |
 
-전체 범위: [요구사항 명세서](docs/requirements.md) · 검증 절차: [테스트 문서](docs/TESTING.md)
+전체 범위: [요구사항 명세서](docs/submission/01_REQUIREMENTS.md) · 검증 절차: [테스트 문서](docs/TESTING.md)
 
 ---
 
@@ -526,24 +535,33 @@ HTTPS·HttpOnly/Secure 쿠키, 서버의 역할·소유권 검사, OAuth state�
 
 ## 20. 프로젝트 관련 문서
 
-상세 명세는 주제별 문서에서 확인할 수 있습니다. 같은 주제의 초안·버전별 중복 문서는 유지하지 않습니다.
+### 필수 제출 산출물
+
+평가 항목별 원본과 외부 링크는 **[제출 문서 목록](docs/submission/README.md)**에 모았습니다.
 
 | 문서 | 내용 |
 |---|---|
-| [요구사항 명세서](docs/requirements.md) | 기능·비기능·비즈니스 정책 ID, 우선순위, 과제별 인수 기준 |
-| [기능 명세서](docs/functional-spec.md) | 기능별 입력·처리·출력·예외와 최종 정책 |
-| [아키텍처·기술 설계](docs/ARCHITECTURE.md) | 구조도, AI·GPS·인증·공유·보안 설계 |
-| [DB 설계서](docs/DATABASE.md) | 테이블·컬럼·관계·제약 원본 안내 |
-| [API 명세 및 연동 상세](docs/api/API_SPEC.md) | 현재 API 경로, 주요 요청·응답·계정 연결 |
-| [오류 코드](docs/api/ERROR_CODES.md) | 오류 식별자와 처리 참고 |
-| [개발 환경](docs/DEVELOPMENT.md) | 로컬 실행·환경변수·관광 데이터 수집 |
-| [배포·운영](docs/DEPLOYMENT.md) | EC2·Nginx·HTTPS·환경변수·재배포·백업 |
-| [테스트·시연](docs/TESTING.md) | 자동 검증 명령·시나리오·한계 |
-| [개발 일정](docs/SCHEDULE.md) | WBS·간트 차트 |
-| [유스케이스](docs/USE_CASES.md) | 행위자·다이어그램·정상·예외 흐름 |
-| [외부 데이터·음원 출처](docs/CREDITS.md) | 제공자·에셋 출처·기존 라이선스 기록 |
+| [01 요구사항 정의서 Excel](docs/submission/01_REQUIREMENTS.xlsx) · [명세 원본](docs/submission/01_REQUIREMENTS.md) | 프로젝트 개요·요구사항 443개·현황 집계 |
+| [02 Use-Case Diagram](docs/submission/02_USE_CASE_DIAGRAM.md) | 행위자·전체 요약·영역별 다이어그램·예외 흐름 |
+| [03 ER Diagram](docs/submission/03_ER_DIAGRAM.md) | ERDCloud·DB 원본 SQL 연결 |
+| [04 WBS](docs/submission/04_WBS.md) | 작업·담당 역할·기간·선행·완료 기준 |
+| [05 간트 차트](docs/submission/05_GANTT_CHART.md) | WBS 일정 시각화 |
+| [06 화면설계서](docs/submission/06_SCREEN_DESIGN.md) | 화면 ID·경로·구성·상태·전환 흐름, 최종 자료 링크 빈칸 |
 
-실행에 사용하는 원본 자료는 [OpenAPI](docs/api/openapi.yaml), [DB 초기 스키마](docs/database/schema.sql), [기본 마이그레이션](docs/database/migrations/), [추가 마이그레이션](back/database/migrations/), [Compose](infra/compose.dev.yml)에 보존합니다. [AI 참고문서 예시](docs/ai-reference/)는 서비스에 등록하는 여행 자료입니다.
+### 개발 참고 문서
+
+| 문서 | 내용 |
+|---|---|
+| [기능 명세서](docs/functional-spec.md) | 기능별 입력·처리·출력·최종 정책 |
+| [아키텍처·기술 설계](docs/ARCHITECTURE.md) | 구조도·AI·GPS·인증·공유·보안 |
+| [API 명세](docs/api/API_SPEC.md) | API 경로·요청·응답·연동 |
+| [오류 코드](docs/api/ERROR_CODES.md) | 오류 식별자와 처리 참고 |
+| [개발 환경](docs/DEVELOPMENT.md) | 로컬 실행·환경변수·데이터 수집 |
+| [배포·운영](docs/DEPLOYMENT.md) | EC2·Nginx·HTTPS·재배포 |
+| [테스트·시연](docs/TESTING.md) | 검증 명령·시나리오·한계 |
+| [출처](docs/CREDITS.md) | 외부 데이터·음원 라이선스 기록 |
+
+실행에 사용하는 원본 자료는 [OpenAPI](docs/api/openapi.yaml), [DB 초기 스키마](docs/database/schema.sql), [기본 마이그레이션](docs/database/migrations), [추가 마이그레이션](back/database/migrations), [Compose](infra/compose.dev.yml)에 보존합니다. [AI 참고문서 예시](docs/ai-reference)는 서비스에 등록하는 여행 자료입니다.
 
 ---
 

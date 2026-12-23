@@ -1,6 +1,6 @@
 # TRIPBIT 개발 환경 및 데이터 수집
 
-[메인 README](../README.md) · [DB 설계](DATABASE.md) · [배포](DEPLOYMENT.md)
+[메인 README](../README.md) · [ERDCloud](https://www.erdcloud.com/d/E7kjWHZt7FMqMMwXk) · [DB 스키마](database/schema.sql) · [배포](DEPLOYMENT.md)
 
 ## 프로젝트 다운로드
 
