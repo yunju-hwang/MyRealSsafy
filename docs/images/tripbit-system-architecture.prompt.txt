@@ -7,7 +7,7 @@ Architecture must faithfully show the actual system, not a hypothetical scalable
 LEFT: Card "사용자 브라우저" with simple laptop/mobile line icons. Inside list "Vue 3 · Pinia · Vue Router", "Fetch API · Geolocation", "로그인 · 관광지 · 여행 일정 · 기록". This is where Vue executes. Browser connects to Nginx in EC2 with a two-way arrow labeled "HTTPS :443". Above it a tiny address label "tripbit.duckdns.org".
 
 CENTER EC2: Top narrow card "Nginx" subtitle "TLS 종료 · 정적 파일 · Reverse Proxy". Immediately beneath it two distinct paths:
-(1) "정적 파일" to small card "Vue / Vite 빌드" subtitle "/var/www/tripbit". Show Nginx serves these assets to browser; do not imply a running Node server. 
+(1) "정적 파일" to small card "Vue / Vite 빌드" subtitle "/var/www/tripbit". Show Nginx serves these assets to browser; do not imply a running Node server.
 (2) label "/api/v1/* → 127.0.0.1:8081" to large blue card "Spring Boot · Java 17", subtitle "systemd: tripbit-backend". Within the backend card put a simple horizontal layer chain "Controller → Service → MyBatis" and six compact module tiles "인증·소셜 연결", "관광지·추천", "AI 플래너·챗봇", "일정·공유·경비", "GPS·수집품", "일기·커뮤니티·관리". Small technical caption "Spring Security · JWT · Spring AI". DO NOT draw each module as an independent server or microservice.
 Bottom of EC2 has a dashed container boundary labeled "Docker Compose" containing two cylinder cards:
 "MySQL 8.4" subtitle "회원 · 관광지 · 일정 · 순위 · 기록" plus small line "영구 볼륨"
@@ -28,4 +28,3 @@ Separate small right-top card "Kakao Maps JavaScript API" connected directly to 
 BOTTOM FOOTNOTE, concise exact Korean: "실제 배포 구조 기준 · DB/Redis는 외부 미공개 · 외부 연동은 설정에 따라 활성화". No Kubernetes, no load balancer, no RDS, no S3, no CI/CD automatic deployment, no invented services, no private IP, no credentials, no region assumptions. All exact English technology names must be spelled correctly; Korean text legible, not tiny. Make the main request flow left to right immediately clear and make the single EC2 boundary unmistakable.
 
 Final edit: Keep the composition unchanged. Correct only the HTTPS :443 connector to touch the browser right edge and Nginx left edge with a bidirectional orthogonal route in the clear left margin of EC2. Preserve every other component and connection.
-
