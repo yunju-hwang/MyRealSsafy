@@ -402,4 +402,118 @@ describe('KTX 시간표 조회 및 도착 시간 맞춤 AI 일정', () => {
       planner.unmount()
     }
   })
+
+  it('shows large calendar without start/end header pills, removes KTX summary count and transit preference tab, and renders personality-based AI transport recommendations', async () => {
+    localStorage.setItem('enjoytrip.planner.profile.v1', JSON.stringify({
+      2: ['지갑을 지키는 짠돌이'],
+      7: ['비용 절약'],
+    }))
+    const pinia = createPinia()
+    const auth = useAuth(pinia)
+    auth.member = { memberId: 8, nickname: '절약여행가', role: 'USER' }
+
+    let capturedRecBody = null
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url.includes('/transport/ktx?')) {
+        return ok([
+          { grade: 'KTX', trainNumber: '023', departureAt: '2026-06-10T08:00:00', arrivalAt: '2026-06-10T10:42:00', adultFare: 59800 },
+        ])
+      }
+      if (url.includes('/transport/buses?')) {
+        return ok([
+          {
+            type: 'EXPRESS',
+            originName: '서울경부',
+            destinationName: '부산(노포)',
+            grade: '우등',
+            departureAt: '2026-06-10T14:30:00',
+            arrivalAt: '2026-06-10T18:50:00',
+            adultFare: 32000,
+          },
+        ])
+      }
+      if (url.includes('/transport/recommendations')) {
+        capturedRecBody = JSON.parse(options.body)
+        return ok({
+          summary: '지갑 지킴이 탐험대 성향에 맞춰 최저가 고속버스와 KTX를 비교했어요.',
+          options: [
+            {
+              mode: '고속버스',
+              tags: ['RECOMMENDED', 'CHEAPEST'],
+              leaveAt: '2026-06-10T08:00:00',
+              reachAt: '2026-06-10T12:15:00',
+              totalMinutes: 255,
+              farePerPerson: 25400,
+              reference: false,
+              planSelection: {
+                regionCode: '26',
+                startDate: '2026-06-10',
+                bus: { type: 'EXPRESS', originId: 'NAEK010', destinationId: 'NAEK700', departureAt: '2026-06-10T08:00:00' },
+              },
+            },
+          ],
+        })
+      }
+      throw new Error('Unexpected request: ' + url)
+    }))
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/planner', '/trips', '/login', '/collection', '/travel-test'].map(path => ({ path, component: { render: () => null } })),
+    })
+    await router.push('/planner?start=conditions')
+
+    const view = mount(PlannerView, { global: { plugins: [pinia, router] } })
+    try {
+      await flushPromises()
+      await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === '부산').trigger('click')
+
+      // Step 2: Calendar only (large), no 출발일/종료일 pills, keep 다시 선택 & 날짜 미정으로 두기
+      await view.findAll('.wiz-step-btn')[1].trigger('click')
+      await flushPromises()
+      const datePane = view.get('[id$="-date"]')
+      expect(datePane.find('.wiz-date-pills').exists()).toBe(false)
+      expect(datePane.find('.tp-calendar--large').exists()).toBe(true)
+      expect(datePane.findAll('button').some(b => b.text() === '날짜 미정으로 두기')).toBe(true)
+      const dayBtn = datePane.findAll('.tp-calendar-grid button').find(b => !b.element.disabled)
+      await dayBtn.trigger('click')
+      await flushPromises()
+      expect(datePane.findAll('button').some(b => b.text() === '다시 선택')).toBe(true)
+
+      // Step 4: 대중교통 has no '취향별 교통 추천' tab and no '편 조회됨 · 성인 편도 운임 기준' text
+      await view.findAll('.wiz-step-btn')[3].trigger('click')
+      await flushPromises()
+      expect(view.text()).not.toContain('취향별 교통 추천')
+      await view.findAll('button').find(b => b.text().includes('KTX 시간표 조회')).trigger('click')
+      await flushPromises()
+      expect(view.text()).not.toContain('편 조회됨 · 성인 편도 운임 기준')
+
+      // Bus tab provides dropdowns directly for origin & destination terminals without typing, and lets user select a bus row
+      await view.findAll('button[role="tab"]').find(b => b.text() === '고속·시외버스').trigger('click')
+      await flushPromises()
+      const busOriginSelect = view.get('select[aria-label="출발 터미널 선택"]')
+      const busDestSelect = view.get('select[aria-label="도착 터미널 선택"]')
+      expect(busOriginSelect.findAll('option').length).toBeGreaterThan(20)
+      expect(busDestSelect.element.value).toBe('NAEK700')
+      await view.findAll('button').find(b => b.text().includes('버스 시간표 조회')).trigger('click')
+      await flushPromises()
+      const busSelectBtn = view.get('[aria-label="버스 시간표 목록"]').findAll('button').find(b => b.text() === '선택')
+      await busSelectBtn.trigger('click')
+      await flushPromises()
+      expect(view.get('[aria-label="버스 시간표 목록"]').text()).toContain('선택됨')
+      expect(view.text()).toContain('서울경부 → 부산(노포) 14:30 선택됨')
+
+      // Clicking 'AI 추천' shows personality-test-based AI recommendation panel & fetches CHEAPEST style
+      await view.findAll('button').find(b => b.find('strong').exists() && b.find('strong').text() === 'AI 추천').trigger('click')
+      await flushPromises()
+      const aiPick = view.get('.wiz-ai-pick-group')
+      expect(aiPick.text()).toContain('지갑 지킴이 탐험대')
+      expect(aiPick.text()).toContain('가성비 · 최저가 우선')
+      expect(aiPick.text()).toContain('고속·시외버스 (가성비)')
+      expect(capturedRecBody).toMatchObject({ style: 'CHEAPEST' })
+      expect(aiPick.text()).toContain('25,400원')
+    } finally {
+      view.unmount()
+    }
+  })
 })

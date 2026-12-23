@@ -1103,7 +1103,7 @@ watch([() => route.query.planId, () => route.query.suggestionId, page], async ([
           </div>
         </section>
 
-        <TripExpenses v-if="plan.isOwner" :key="plan.planId" :plan="plan" />
+        <TripExpenses v-if="plan.isOwner" :key="plan.planId" :plan="plan" auto-load />
 
         <AttractionDetailModal
           :open="detailModalOpen"

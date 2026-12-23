@@ -136,6 +136,59 @@ it('sends the saved plan ID and refreshes server expense totals after adding an 
   }
 })
 
+it('auto-loads AI-calculated itemized expenses when autoLoad is enabled and surfaces HTTP status errors', async () => {
+  const { pinia, auth } = session()
+  const request = vi.spyOn(auth, 'request').mockResolvedValueOnce({
+    planId: 77,
+    budget: 300000,
+    estimatedTotal: 158000,
+    actualTotal: 0,
+    remainingBudget: 300000,
+    expenses: [
+      {
+        expenseId: 101,
+        itemId: null,
+        category: '교통',
+        title: 'KTX 서울→부산 (가는 편)',
+        estimatedAmount: 119600,
+        actualAmount: null,
+        expenseDate: '2026-12-23',
+        memo: 'AI 일정 · 시간표 기준 요금',
+      },
+      {
+        expenseId: 102,
+        itemId: 501,
+        category: '식비',
+        title: '해운대 국밥',
+        estimatedAmount: 38400,
+        actualAmount: null,
+        expenseDate: '2026-12-23',
+        memo: 'AI 일정 · 전국 평균 외식비 기준',
+      },
+    ],
+  })
+  const view = mount(TripExpenses, {
+    props: { plan: { planId: 77, days: [] }, autoLoad: true },
+    global: { plugins: [pinia] },
+  })
+  try {
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/plans/77/expenses')
+    expect(view.text()).toContain('2건')
+    expect(view.text()).toContain('KTX 서울→부산 (가는 편)')
+    expect(view.text()).toContain('119,600원')
+    expect(view.text()).toContain('해운대 국밥')
+
+    request.mockRejectedValueOnce(Object.assign(new Error('여행 계획을 볼 권한이 없습니다.'), { status: 403 }))
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('[403]')
+  } finally {
+    view.unmount()
+    request.mockRestore()
+  }
+})
+
 it('shows only active admin resources and updates post status via the admin endpoint', async () => {
   const { pinia, auth } = session('ADMIN')
   let status = 'ACTIVE'

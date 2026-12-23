@@ -157,6 +157,17 @@ const timelineKtxOrigin = computed(() => {
   return null
 })
 const budgetEstimate = computed(() => props.proposal?.proposedPlan?.budgetEstimate || null)
+const budgetDetail = computed(() => props.proposal?.proposedPlan?.budgetDetail || null)
+const budgetDetailLines = computed(() =>
+  Array.isArray(budgetDetail.value?.lines) ? budgetDetail.value.lines : [],
+)
+const budgetLineSourceLabel = source => ({
+  TAGO: '시간표 요금',
+  TOUR_API: '객실 요금',
+  GOOD_PRICE: '등록 메뉴',
+  AVERAGE: '전국 평균',
+  ESTIMATED: '추정',
+}[source] || '')
 
 const days = computed(() => props.proposal
   ? props.proposal.proposedPlan.days.map((day, dIdx) => ({
@@ -722,7 +733,29 @@ function reasonFor(stop) {
               <dt>전체 추정 비용</dt>
               <dd class="os-mono">{{ money(budgetEstimate.total) }}</dd>
             </div>
+            <div v-if="budgetDetail?.perPerson != null">
+              <dt>1인당 추정 비용</dt>
+              <dd class="os-mono">{{ money(budgetDetail.perPerson) }}</dd>
+            </div>
           </dl>
+          <div v-if="budgetDetailLines.length" class="res-budget-lines" aria-label="AI 항목별 예상 경비">
+            <div class="res-budget-lines__head">
+              <span class="os-kicker">AI 항목별 예상 경비</span>
+              <span class="os-badge os-badge--blue os-mono">{{ budgetDetailLines.length }}건</span>
+            </div>
+            <ul class="res-budget-lines__list">
+              <li v-for="(line, idx) in budgetDetailLines" :key="idx" class="res-budget-line">
+                <div class="res-budget-line__main">
+                  <span class="os-badge os-badge--blue">{{ line.category }}</span>
+                  <span class="res-budget-line__title">{{ line.title }}</span>
+                  <span v-if="line.date" class="os-meta os-mono">{{ String(line.date).slice(5) }}</span>
+                  <span v-if="budgetLineSourceLabel(line.source)" class="os-meta">{{ budgetLineSourceLabel(line.source) }}</span>
+                </div>
+                <strong class="os-mono res-budget-line__amount">{{ money(line.amount) }}</strong>
+              </li>
+            </ul>
+            <p class="os-meta">“내 여행에 담기”를 누르면 위 항목들이 내 여행 경비의 예상 금액으로 자동 등록돼요.</p>
+          </div>
           <ul v-if="Array.isArray(budgetEstimate.assumptions) && budgetEstimate.assumptions.length" class="res-budget-assumptions">
             <li v-for="(line, idx) in budgetEstimate.assumptions" :key="idx" class="os-meta">{{ line }}</li>
           </ul>
@@ -1355,6 +1388,61 @@ function reasonFor(stop) {
   gap: 10px;
   flex-wrap: wrap;
   padding: 12px;
+}
+
+.res-budget-lines {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--os-line-soft);
+}
+
+.res-budget-lines__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.res-budget-lines__list {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.res-budget-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--os-radius-xs);
+  background: rgba(255, 255, 255, .78);
+  border: 1px solid var(--os-line-soft);
+  font-size: var(--os-text-xs);
+}
+
+.res-budget-line__main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.res-budget-line__title {
+  color: var(--os-ink);
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+.res-budget-line__amount {
+  flex: none;
+  color: var(--os-blue-700);
+  white-space: nowrap;
 }
 
 .res-saved-msg {

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { dateKey, plusDays } from './data'
 import OsIcon from '../os/OsIcon.vue'
 
-const props = defineProps({ start: String, end: String, range: Boolean })
+const props = defineProps({ start: String, end: String, range: Boolean, large: Boolean })
 const emit = defineEmits(['select'])
 const today = dateKey(new Date())
 const first = props.start || today
@@ -20,7 +20,7 @@ function changeMonth(offset) {
 </script>
 
 <template>
-  <section class="tp-calendar os-well" aria-label="여행 날짜 달력">
+  <section class="tp-calendar os-well" :class="{ 'tp-calendar--large': large }" aria-label="여행 날짜 달력">
     <div class="cal-head">
       <button type="button" class="os-btn os-btn--sm os-btn--icon" aria-label="이전 달" @click="changeMonth(-1)">
         <OsIcon name="back" :size="14" />
@@ -81,6 +81,54 @@ function changeMonth(offset) {
   max-width: 420px;
   padding: 12px 14px;
   background: var(--os-white);
+}
+
+.tp-calendar--large {
+  max-width: 100%;
+  padding: 20px 24px;
+}
+
+.tp-calendar--large .cal-head {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.tp-calendar--large .cal-title {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.tp-calendar--large .tp-calendar-grid {
+  gap: 6px;
+}
+
+.tp-calendar--large .cal-weekday {
+  font-size: 13px;
+  padding: 6px 0;
+}
+
+.tp-calendar--large .cal-day,
+.tp-calendar--large .cal-empty {
+  height: 52px;
+  font-size: 15px;
+  border-radius: 10px;
+}
+
+.tp-calendar--large .cal-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 600px) {
+  .tp-calendar--large {
+    padding: 14px 12px;
+  }
+  .tp-calendar--large .cal-day,
+  .tp-calendar--large .cal-empty {
+    height: 44px;
+    font-size: 14px;
+  }
 }
 
 .cal-head {
