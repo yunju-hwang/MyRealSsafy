@@ -1,6 +1,6 @@
-# TRIPBIT 유스케이스 명세
+# 02. TRIPBIT Use-Case Diagram
 
-[메인 README](../README.md) · [기능 명세](functional-spec.md) · [API](api/API_SPEC.md)
+[제출 문서 목록](README.md) · [메인 README](../../README.md) · [기능 명세](../functional-spec.md) · [API](../api/API_SPEC.md)
 
 | 행위자 | 참여 범위 |
 |---|---|
@@ -8,6 +8,43 @@
 | 회원 | 내 여행 계획·기록·섬 관리, AI 대화, GPS 인증, 커뮤니티 참여 |
 | 관리자 | 회원·콘텐츠 운영, 관광 데이터·보상 규칙·RAG 문서 관리 |
 | 외부 서비스 및 시스템 | TourAPI, 소셜 인증 제공자, 재설정 이메일 서비스, 기기 위치, 외부 지도, 날씨 예보, AI 모델, 날씨 스케줄러 |
+
+## 전체 유스케이스 요약
+
+행위자와 서비스 기능의 연결을 먼저 확인하고, 아래 영역별 다이어그램과 기능 ID 표에서 상세 조건을 확인합니다. 이 요약은 Mermaid로 표현한 기능 관계도입니다.
+
+```mermaid
+flowchart LR
+    Guest[비회원]
+    Member[회원]
+    Admin[관리자]
+    External[외부 인증·관광·교통·AI·메일 서비스]
+    subgraph TRIPBIT[TRIPBIT 서비스]
+        Auth([가입·로그인])
+        Explore([관광지 탐색])
+        Public([공개 콘텐츠·일정 조회])
+        Plan([여행 계획·경비·공동 편집])
+        AI([AI 일정·챗봇])
+        Collect([GPS 인증·수집품])
+        Records([일기·사진·커뮤니티])
+        Account([계정·소셜 연결])
+        Manage([회원·콘텐츠·데이터 운영])
+    end
+    Guest --- Auth
+    Guest --- Explore
+    Guest --- Public
+    Member --- Plan
+    Member --- AI
+    Member --- Collect
+    Member --- Records
+    Member --- Account
+    Admin --- Manage
+    External --- Auth
+    External --- Explore
+    External --- AI
+```
+
+회원도 공개 탐색을 사용할 수 있습니다. 관리자 운영 요청은 서버의 ADMIN 검증을 거칩니다. 영역별 상세 그림에서 시스템 경계와 참여 행위자를 구분합니다.
 
 ## 회원 및 인증
 

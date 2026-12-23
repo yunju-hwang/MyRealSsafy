@@ -1,8 +1,12 @@
 # TRIPBIT 시스템 아키텍처 및 기술 설계
 
-[메인 README](../README.md) · [DB 설계](DATABASE.md) · [배포](DEPLOYMENT.md)
+[메인 README](../README.md) · [ERDCloud](https://www.erdcloud.com/d/E7kjWHZt7FMqMMwXk) · [DB 스키마](database/schema.sql) · [배포](DEPLOYMENT.md)
 
 ## 전체 시스템 구조
+
+![TRIPBIT 시스템 아키텍처](images/tripbit-system-architecture.png)
+
+### 편집 가능한 구조도
 
 ```mermaid
 flowchart LR
