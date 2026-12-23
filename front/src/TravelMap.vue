@@ -10,6 +10,8 @@ const props = defineProps({
   mapLabel: { type: String, default: '' },
   selectable: { type: Boolean, default: false },
   center: { type: Object, default: null }, // optional { latitude, longitude }
+  focusLevel: { type: Number, default: 0 }, // optional Kakao map level (1~14, lower = closer) when focusing selected stop
+  focusTick: { type: Number, default: 0 }, // increments to re-focus selected stop even when ID is unchanged
 })
 
 const emit = defineEmits(['pick', 'detail'])
@@ -173,12 +175,37 @@ function togglePinSelection(stopId) {
   selection.value = selection.value === stopId ? '' : stopId
 }
 
-function fitBounds() {
+function focusedGeoStop() {
+  if (!props.focusLevel || !selection.value) return null
+  return geoStops.value.find(s => s.id === selection.value) || null
+}
+
+function focusOnStop(target, level = props.focusLevel) {
+  if (!mapInstance || !kakaoMaps || !target) return
+  const targetLatLng = new kakaoMaps.LatLng(Number(target.latitude), Number(target.longitude))
+  if (level > 0) {
+    mapInstance.setLevel(Math.max(1, Math.min(14, level)))
+    mapInstance.setCenter(targetLatLng)
+  } else {
+    mapInstance.panTo(targetLatLng)
+  }
+  updateOverlayLines()
+  scheduleOverlayLines()
+}
+
+function fitBounds(preferFocus = false) {
   if (!mapInstance || !kakaoMaps) return
+  if (preferFocus) {
+    const focused = focusedGeoStop()
+    if (focused) {
+      focusOnStop(focused, props.focusLevel)
+      return
+    }
+  }
   if (geoStops.value.length === 1) {
     const s = geoStops.value[0]
     mapInstance.setCenter(new kakaoMaps.LatLng(Number(s.latitude), Number(s.longitude)))
-    mapInstance.setLevel(5)
+    mapInstance.setLevel(props.focusLevel > 0 ? Math.max(1, Math.min(14, props.focusLevel)) : 4)
     updateOverlayLines()
     return
   }
@@ -202,12 +229,12 @@ function renderKakaoGraphics(autoFit = false) {
   if (!mapInstance || !kakaoMaps) return
 
   if (autoFit) {
-    fitBounds()
+    fitBounds(true)
     clearTimeout(fitTimer)
     fitTimer = setTimeout(() => {
       if (mapInstance) {
         mapInstance.relayout()
-        fitBounds()
+        fitBounds(true)
       }
     }, 120)
   } else {
@@ -241,7 +268,8 @@ async function initKakaoMap() {
     await nextTick()
     if (!kakaoContainer.value) return
 
-    const first = geoStops.value[0]
+    const focused = focusedGeoStop()
+    const first = focused || geoStops.value[0]
     const initLat = Number.isFinite(Number(first?.latitude))
       ? Number(first.latitude)
       : Number.isFinite(Number(props.center?.latitude))
@@ -252,11 +280,14 @@ async function initKakaoMap() {
       : Number.isFinite(Number(props.center?.longitude))
         ? Number(props.center.longitude)
         : 126.978
+    const initLevel = focused && props.focusLevel > 0
+      ? Math.max(1, Math.min(14, props.focusLevel))
+      : geoStops.value.length > 1 ? 8 : 4
 
     if (!mapInstance) {
       mapInstance = new kakaoMaps.Map(kakaoContainer.value, {
         center: new kakaoMaps.LatLng(initLat, initLng),
-        level: geoStops.value.length > 1 ? 8 : 5,
+        level: initLevel,
       })
 
       addMapListener('drag', updateOverlayLines)
@@ -351,13 +382,12 @@ watch(() => [stopsSignature.value, props.route], () => {
   }
 })
 
-watch(selection, () => {
+watch([selection, () => props.focusTick, () => props.focusLevel], () => {
   if (!kakaoReady.value || !mapInstance || !kakaoMaps) return
   renderKakaoGraphics(false)
   const target = geoStops.value.find(s => s.id === selection.value)
   if (target) {
-    mapInstance.panTo(new kakaoMaps.LatLng(Number(target.latitude), Number(target.longitude)))
-    scheduleOverlayLines()
+    focusOnStop(target, props.focusLevel)
   }
 })
 </script>
@@ -519,7 +549,7 @@ watch(selection, () => {
         <div v-if="kakaoReady" class="tmap__float-controls" role="group" aria-label="지도 확대 축소">
           <button type="button" class="tmap__float-btn" title="확대" aria-label="지도 확대" @click="zoomIn">+</button>
           <button type="button" class="tmap__float-btn" title="축소" aria-label="지도 축소" @click="zoomOut">−</button>
-          <button type="button" class="tmap__float-btn tmap__float-btn--fit" title="전체 보기" aria-label="전체 보기" @click="fitBounds">맞춤</button>
+          <button type="button" class="tmap__float-btn tmap__float-btn--fit" title="전체 보기" aria-label="전체 보기" @click="fitBounds(false)">맞춤</button>
         </div>
       </template>
 

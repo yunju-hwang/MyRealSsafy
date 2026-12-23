@@ -79,9 +79,32 @@ describe('AI Travel Planner UI and revision accept/reject', () => {
 
     const view = mount(PlannerView, { global: { plugins: [router, pinia] } })
     try {
-      // Step 1: pick region -> advances to Step 2 calendar
+      // Step 1: departure selector has dropdown only (no quick buttons, no '출발' suffix)
+      expect(view.find('.wiz-dep-quick').exists()).toBe(false)
+      const depSelect = view.get('select[aria-label="출발 지역 선택"]')
+      const depOptionTexts = depSelect.findAll('option').slice(1).map(o => o.text())
+      expect(depOptionTexts).toContain('서울')
+      expect(depOptionTexts.every(text => !text.includes('출발'))).toBe(true)
+
+      // Trying to advance without selecting both departure and destination opens popup & stays on step 1
+      await view.findAll('button').find(b => b.text().includes('다음 >')).trigger('click')
+      expect(view.find('.wiz-popup-modal').exists()).toBe(true)
+      expect(view.get('.wiz-popup-msg').text()).toContain('출발 지역과 목적지를 모두 선택')
+      await view.get('.wiz-popup-actions button').trigger('click')
+      expect(view.find('.wiz-popup-modal').exists()).toBe(false)
+
+      // Pick destination only -> stays on step 1 and shows popup when clicking next
       const seoulBtn = view.findAll('.wiz-region-tile').find(b => b.text().includes('서울'))
       await seoulBtn.trigger('click')
+      await vi.advanceTimersByTimeAsync(900)
+      await flushPromises()
+      expect(view.get('.route-step-pane[aria-hidden="false"] h2').text()).toBe('어디로 갈까요?')
+      await view.findAll('button').find(b => b.text().includes('다음 >')).trigger('click')
+      expect(view.get('.wiz-popup-msg').text()).toContain('출발 지역을 선택')
+      await view.get('.wiz-popup-actions button').trigger('click')
+
+      // Pick departure region -> advances to Step 2 calendar
+      await depSelect.setValue('부산')
       await vi.advanceTimersByTimeAsync(900)
       await flushPromises()
 

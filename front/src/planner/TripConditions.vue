@@ -10,8 +10,13 @@ import { collectionRegions, REGION_LANDMARK_MAP } from '../collectionGeography'
 import TravelCalendar from './TravelCalendar.vue'
 import OsIcon from '../os/OsIcon.vue'
 import {
+  airportByCode,
+  airportLabel,
+  airportRegion,
   busTerminalsForType,
+  defaultAirportCode,
   defaultBusTerminalId,
+  DOMESTIC_AIRPORTS,
   KTX_STATIONS,
   ktxStationLabel,
   ktxStationRegion,
@@ -30,6 +35,7 @@ const showAll = ref(false)
 const hoveredMapRegion = ref('')
 const mapSvgId = useId()
 const error = ref('')
+const validationPopup = ref('')
 const activeStep = ref(0)
 const isSpinningRoulette = ref(false)
 const gachaOpen = ref(false)
@@ -143,7 +149,8 @@ const dateText = computed(() => trip.value.dateMode === '미정' ? '날짜 미�
 const wizardProgress = computed(() => Math.round(((activeStep.value + 1) / stepMeta.length) * 100))
 
 const ktxStations = KTX_STATIONS
-const transitToolTab = ref('ktx') // 'ktx' | 'bus'
+const domesticAirports = DOMESTIC_AIRPORTS
+const transitToolTab = ref('ktx') // 'ktx' | 'bus' | 'flight'
 
 const ktxResults = ref([])
 const ktxSearched = ref(false)
@@ -226,13 +233,39 @@ const profileTransitOptions = computed(() => {
   const needsCarForGroup = ['반려동물', '아이와 함께'].includes(trip.value.companion) || (trip.value.people || 1) >= 4
 
   if (hasJeju) {
+    const isAirRoute = Boolean(origin && dest && origin !== dest)
+    if (isAirRoute) {
+      const primaryAir = !needsCarForGroup
+      return [
+        {
+          id: 'ai-jeju-flight',
+          icon: '✈️',
+          label: '비행기 추천 (항공편 시간표 연동)',
+          eta: '비행 약 1시간 5분',
+          reason: '내륙과 제주 구간은 국내선 비행기로 이동한 뒤 일정에 바로 연결하는 동선이 가장 빨라요.',
+          transport: '대중교통',
+          mode: 'AIR',
+          recommended: primaryAir,
+        },
+        {
+          id: 'ai-jeju-car',
+          icon: '🚗',
+          label: '비행기 + 도착 후 렌터카',
+          eta: '자유 동선',
+          reason: '공항 도착 후 주요 스팟 간 이동 피로를 줄이고 일정 자유도를 높여줘요.',
+          transport: '렌터카',
+          mode: 'LOCAL',
+          recommended: !primaryAir,
+        },
+      ]
+    }
     const primaryCar = style.preferCar || needsCarForGroup || style.apiStyle !== 'CHEAPEST'
     return [
       {
         id: 'ai-jeju-car',
-        icon: '✈️',
-        label: origin && origin !== '제주' ? '항공편 + 제주 렌터카' : '제주 렌터카',
-        eta: origin && origin !== '제주' ? '비행 약 1시간 + 자유 이동' : '도내 자유 동선',
+        icon: '🚗',
+        label: '제주 렌터카',
+        eta: '도내 자유 동선',
         reason: '제주 주요 스팟 간 이동 피로를 줄이고 일정 자유도를 높여줘요.',
         transport: '렌터카',
         mode: 'LOCAL',
@@ -241,7 +274,7 @@ const profileTransitOptions = computed(() => {
       {
         id: 'ai-jeju-bus',
         icon: '🚌',
-        label: origin && origin !== '제주' ? '항공편 + 공항·급행버스' : '제주 급행·시외버스',
+        label: '제주 급행·시외버스',
         eta: '가성비 이동',
         reason: '렌터카 비용 없이 주요 해안·도심 구간을 실속 있게 이동할 수 있어요.',
         transport: '대중교통',
@@ -355,6 +388,8 @@ function applyProfileTransitOption(option) {
   if (!option) return
   clearTimeout(autoAdvanceTimer)
   trip.value.busSelection = null
+  trip.value.flightSelection = null
+  selectedFlightMeta.value = null
   trip.value.transitMode = option.mode || ''
   trip.value.transport = option.transport
   const ktx = ensureKtxState()
@@ -371,6 +406,10 @@ function applyProfileTransitOption(option) {
   ktx.enabled = false
   if (option.mode === 'BUS' && option.transport === '대중교통') {
     transitToolTab.value = 'bus'
+    return
+  }
+  if (option.mode === 'AIR' && option.transport === '대중교통') {
+    transitToolTab.value = 'flight'
     return
   }
   advanceAfterSelection('transport')
@@ -421,6 +460,8 @@ function selectBusSchedule(bus) {
   }
   const ktx = ensureKtxState()
   ktx.enabled = false
+  trip.value.flightSelection = null
+  selectedFlightMeta.value = null
   trip.value.transport = '대중교통'
   trip.value.transitMode = 'BUS'
   trip.value.busSelection = {
@@ -518,6 +559,226 @@ function swapBusTerminals() {
   clearBusSelection()
 }
 
+// 국내선 비행기 시간표 (POST /transport/recommendations 기반 실시간 항공편 조회)
+const flightOrigin = ref(defaultAirportCode(trip.value.departureRegion || '서울'))
+const flightDest = ref(defaultAirportCode(trip.value.region || '제주', flightOrigin.value))
+const flightDate = ref(trip.value.start || dateKey(new Date()))
+const flightTime = ref('08:00')
+const flightMode = ref('DEPART_AFTER')
+const flightLoading = ref(false)
+const flightError = ref('')
+const flightResults = ref([])
+const flightSearched = ref(false)
+const selectedFlightMeta = ref(null)
+
+const flightDestRegion = computed(() => airportRegion(flightDest.value))
+
+const flightRegionMismatch = computed(() => {
+  const sel = trip.value.flightSelection
+  if (!sel || !trip.value.region) return false
+  const targetRegion = airportRegion(sel.destination)
+  return Boolean(targetRegion && targetRegion !== trip.value.region)
+})
+
+function syncRegionToFlightDestination() {
+  const targetRegion = airportRegion(trip.value.flightSelection?.destination || flightDest.value)
+  if (targetRegion) trip.value.region = targetRegion
+}
+
+function setFlightOrigin(code) {
+  flightOrigin.value = code
+  if (flightDest.value === code) {
+    flightDest.value = defaultAirportCode(trip.value.region || '제주', code)
+  }
+  flightResults.value = []
+  flightSearched.value = false
+  flightError.value = ''
+  clearFlightSelection()
+}
+
+function setFlightDestination(code) {
+  flightDest.value = code
+  if (flightOrigin.value === code) {
+    flightOrigin.value = defaultAirportCode(trip.value.departureRegion || '서울', code)
+  }
+  flightResults.value = []
+  flightSearched.value = false
+  flightError.value = ''
+  clearFlightSelection()
+}
+
+function swapFlightAirports() {
+  const prev = flightOrigin.value
+  flightOrigin.value = flightDest.value
+  flightDest.value = prev
+  flightResults.value = []
+  flightSearched.value = false
+  flightError.value = ''
+  clearFlightSelection()
+}
+
+function flightSelectionPayload(flight) {
+  if (!flight || flight.reference) return null
+  if (flight.planSelection?.flight?.origin && flight.planSelection?.flight?.destination && flight.planSelection?.flight?.flightNumber && flight.planSelection?.flight?.departureAt) {
+    return {
+      origin: flight.planSelection.flight.origin,
+      destination: flight.planSelection.flight.destination,
+      flightNumber: String(flight.planSelection.flight.flightNumber),
+      departureAt: flight.planSelection.flight.departureAt,
+    }
+  }
+  if (flight.flightNumber && flight.departureAt) {
+    return {
+      origin: flight.origin || flightOrigin.value,
+      destination: flight.destination || flightDest.value,
+      flightNumber: String(flight.flightNumber),
+      departureAt: flight.departureAt,
+    }
+  }
+  return null
+}
+
+function isFlightSelected(flight) {
+  const sel = trip.value.flightSelection
+  const candidate = flightSelectionPayload(flight)
+  if (!sel || !candidate) return false
+  return sel.origin === candidate.origin
+    && sel.destination === candidate.destination
+    && sel.flightNumber === candidate.flightNumber
+    && sel.departureAt === candidate.departureAt
+}
+
+function selectFlightSchedule(flight) {
+  const candidate = flightSelectionPayload(flight)
+  if (!candidate) return
+  clearTimeout(autoAdvanceTimer)
+  if (isFlightSelected(flight)) {
+    clearFlightSelection()
+    return
+  }
+  const ktx = ensureKtxState()
+  ktx.enabled = false
+  trip.value.busSelection = null
+  selectedBusMeta.value = null
+  trip.value.transport = '대중교통'
+  trip.value.transitMode = 'AIR'
+  trip.value.flightSelection = candidate
+  const arrivalDate = flight.planSelection?.startDate || extractDatePart(flight.arrivalAt) || extractDatePart(candidate.departureAt)
+  if (arrivalDate) {
+    trip.value.planSelectionStartDate = arrivalDate
+  }
+  if (flight.planSelection?.regionCode) {
+    trip.value.selectedRegionCode = flight.planSelection.regionCode
+  }
+  selectedFlightMeta.value = {
+    airline: flight.airline || flight.title || '국내선 항공',
+    flightNumber: candidate.flightNumber,
+    origin: candidate.origin,
+    destination: candidate.destination,
+    originName: flight.originName || airportLabel(candidate.origin),
+    destinationName: flight.destinationName || airportLabel(candidate.destination),
+    departureAt: flight.departureAt || candidate.departureAt,
+    arrivalAt: flight.arrivalAt || '',
+    adultFare: flight.ticketFare ?? flight.farePerPerson ?? null,
+    totalMinutes: flight.totalMinutes ?? null,
+  }
+}
+
+function clearFlightSelection() {
+  trip.value.flightSelection = null
+  trip.value.planSelectionStartDate = ''
+  selectedFlightMeta.value = null
+}
+
+function formatFlightSourceReason(source) {
+  if (!source) return ''
+  if (source.status === 'OUT_OF_RANGE') {
+    return '출발·도착 공항 간 거리가 가까워 국내선 직항 항공편 조회 대상이 아니에요. KTX나 고속버스를 이용해 주세요.'
+  }
+  if (source.status === 'NOT_CONFIGURED') return '서버에 항공편 API 키가 설정되지 않았습니다.'
+  if (source.status === 'UNAVAILABLE') return '항공편 시간표 서버가 일시적으로 응답하지 않아요. 잠시 후 다시 조회해 주세요.'
+  if (source.status === 'NO_SERVICE') return source.message || '선택한 날짜와 공항 구간에 운항하는 국내선 항공편이 없어요.'
+  return source.message || ''
+}
+
+async function searchFlightSchedules() {
+  clearTimeout(autoAdvanceTimer)
+  if (flightLoading.value) return
+  if (!auth.member) {
+    flightError.value = '로그인 후 비행기 시간표를 조회할 수 있어요.'
+    return
+  }
+  if (flightOrigin.value === flightDest.value) {
+    flightError.value = '출발 공항과 도착 공항은 서로 다르게 선택해 주세요.'
+    return
+  }
+  const originAirport = airportByCode(flightOrigin.value)
+  const destAirport = airportByCode(flightDest.value)
+  if (!originAirport || !destAirport) {
+    flightError.value = '출발 공항과 도착 공항을 선택해 주세요.'
+    return
+  }
+  const date = flightDate.value || trip.value.start || dateKey(new Date())
+  flightDate.value = date
+  flightLoading.value = true
+  flightError.value = ''
+  flightSearched.value = false
+  try {
+    const body = {
+      origin: { latitude: originAirport.latitude, longitude: originAirport.longitude },
+      destination: { latitude: destAirport.latitude, longitude: destAirport.longitude },
+      date,
+      time: flightTime.value || '08:00',
+      mode: flightMode.value || 'DEPART_AFTER',
+      travelerCount: trip.value.people || 1,
+      style: 'FASTEST',
+    }
+    const res = await auth.request('/transport/recommendations', { method: 'POST', body })
+    const rawOptions = Array.isArray(res?.options) ? res.options : []
+    const flights = rawOptions
+      .filter(opt => opt?.mode === 'FLIGHT' || Boolean(opt?.planSelection?.flight))
+      .map(opt => {
+        const sel = opt.planSelection?.flight || null
+        const titleStr = String(opt.title || opt.label || '').trim()
+        const flightNumMatch = titleStr.match(/\b([A-Z0-9]{2}\d{2,4})\b/)
+        const flightNumber = sel?.flightNumber || opt.flightNumber || flightNumMatch?.[1] || ''
+        const airline = opt.airline || (flightNumber ? titleStr.replace(flightNumber, '').trim() : titleStr) || '국내선 항공'
+        return {
+          ...opt,
+          airline,
+          flightNumber,
+          origin: sel?.origin || flightOrigin.value,
+          destination: sel?.destination || flightDest.value,
+          originName: opt.originName || airportLabel(sel?.origin || flightOrigin.value),
+          destinationName: opt.destinationName || airportLabel(sel?.destination || flightDest.value),
+          departureAt: sel?.departureAt || opt.departureAt || opt.leaveAt || '',
+          arrivalAt: opt.arrivalAt || opt.reachAt || '',
+          adultFare: opt.ticketFare ?? opt.farePerPerson ?? null,
+        }
+      })
+    flightResults.value = flights
+    flightSearched.value = true
+    if (!flights.length) {
+      const flightSource = Array.isArray(res?.sources)
+        ? res.sources.find(src => src.mode === 'FLIGHT')
+        : null
+      const sourceMsg = formatFlightSourceReason(flightSource)
+      if (sourceMsg) flightError.value = sourceMsg
+    } else if (!trip.value.flightSelection) {
+      const firstSelectable = flights.find(item => Boolean(flightSelectionPayload(item)))
+      if (firstSelectable) selectFlightSchedule(firstSelectable)
+    }
+  } catch (cause) {
+    flightResults.value = []
+    flightSearched.value = true
+    flightError.value = cause?.status === 401
+      ? '로그인 후 비행기 시간표를 조회할 수 있어요.'
+      : (cause?.message || '항공편 시간표를 불러오지 못했어요.')
+  } finally {
+    flightLoading.value = false
+  }
+}
+
 function ensureKtxState() {
   if (!trip.value.ktx) {
     trip.value.ktx = {
@@ -539,6 +800,7 @@ ensureKtxState()
 watch(() => trip.value.start, nextStart => {
   const ktx = ensureKtxState()
   if (nextStart && !ktx.date) ktx.date = nextStart
+  if (nextStart) flightDate.value = nextStart
 })
 
 watch(() => trip.value.region, nextRegion => {
@@ -554,12 +816,20 @@ watch(() => trip.value.region, nextRegion => {
     const matched = busTerminalsForType(busType.value).find(t => t.region === nextRegion && t.id !== busOriginId.value)
     if (matched) busDestId.value = matched.id
   }
+  if (nextRegion && !trip.value.flightSelection) {
+    const nextDestAirport = defaultAirportCode(nextRegion, flightOrigin.value)
+    if (nextDestAirport) flightDest.value = nextDestAirport
+  }
 })
 
 watch(() => trip.value.departureRegion, nextOrigin => {
   if (nextOrigin && !busOriginTerminals.value.length) {
     const matched = busTerminalsForType(busType.value).find(t => t.region === nextOrigin && t.id !== busDestId.value)
     if (matched) busOriginId.value = matched.id
+  }
+  if (nextOrigin && !trip.value.flightSelection) {
+    const nextOriginAirport = defaultAirportCode(nextOrigin, flightDest.value)
+    if (nextOriginAirport) flightOrigin.value = nextOriginAirport
   }
 })
 
@@ -607,6 +877,8 @@ function toggleKtxEnabled(checked) {
   ktx.enabled = checked
   if (checked) {
     trip.value.busSelection = null
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
     if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
     if (!trip.value.region) {
       trip.value.region = ktxStationRegion(ktx.destination)
@@ -618,6 +890,8 @@ function selectKtxTrain(train) {
   if (!train) return
   const ktx = ensureKtxState()
   trip.value.busSelection = null
+  trip.value.flightSelection = null
+  selectedFlightMeta.value = null
   ktx.enabled = true
   ktx.trainNumber = String(train.trainNumber || '')
   ktx.departureAt = train.departureAt || ''
@@ -684,6 +958,8 @@ function applyRecommendationOption(option, idx) {
   }
   if (sel.ktx) {
     trip.value.busSelection = null
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
     trip.value.transitMode = 'KTX'
     ktx.enabled = true
     ktx.origin = sel.ktx.origin || ktx.origin
@@ -696,8 +972,29 @@ function applyRecommendationOption(option, idx) {
     ktx.recommendedArrivalDate = sel.startDate || extractDatePart(option.arrivalAt) || ktx.date
   } else if (sel.bus) {
     ktx.enabled = false
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
     trip.value.transitMode = 'BUS'
     trip.value.busSelection = { ...sel.bus }
+  } else if (sel.flight) {
+    ktx.enabled = false
+    trip.value.busSelection = null
+    selectedBusMeta.value = null
+    trip.value.transitMode = 'AIR'
+    trip.value.flightSelection = { ...sel.flight }
+    flightOrigin.value = sel.flight.origin || flightOrigin.value
+    flightDest.value = sel.flight.destination || flightDest.value
+    selectedFlightMeta.value = {
+      airline: option.airline || option.title || '국내선 항공',
+      flightNumber: sel.flight.flightNumber || '',
+      origin: sel.flight.origin,
+      destination: sel.flight.destination,
+      originName: option.originName || airportLabel(sel.flight.origin),
+      destinationName: option.destinationName || airportLabel(sel.flight.destination),
+      departureAt: sel.flight.departureAt || option.departureAt || '',
+      arrivalAt: option.arrivalAt || '',
+      adultFare: option.ticketFare ?? option.farePerPerson ?? null,
+    }
   }
 }
 
@@ -855,13 +1152,30 @@ const transitRecommendation = computed(() =>
 const transitModeLabel = computed(() => {
   if (trip.value.transitMode === 'KTX') return 'KTX'
   if (trip.value.transitMode === 'BUS') return '고속·시외버스'
-  if (trip.value.transitMode === 'AIR') return '항공 연계'
+  if (trip.value.transitMode === 'AIR') return '비행기'
   return ''
 })
+
+watch(transitRecommendation, rec => {
+  if (!rec) return
+  if (rec.primaryMode === 'AIR') {
+    if (!trip.value.ktx?.enabled && !trip.value.busSelection) {
+      transitToolTab.value = 'flight'
+    }
+  } else if (rec.primaryMode === 'KTX') {
+    if (!trip.value.flightSelection && !trip.value.busSelection) {
+      transitToolTab.value = 'ktx'
+    }
+  }
+}, { immediate: true })
 
 function selectDepartureRegion(origin) {
   clearTimeout(autoAdvanceTimer)
   trip.value.departureRegion = origin
+  if (origin && trip.value.region && stepMeta[activeStep.value]?.id === 'region') {
+    validationPopup.value = ''
+    advanceAfterSelection('region')
+  }
   const rec = recommendTransit(origin, trip.value.region || '', trip.value.companion, trip.value.people)
   if (!rec) return
   if (rec.ktxRoute) {
@@ -877,18 +1191,37 @@ function applyRecommendedTransit(option) {
   trip.value.transitMode = option.mode
   const ktx = ensureKtxState()
   if (option.mode === 'KTX' && transitRecommendation.value?.ktxRoute) {
+    trip.value.busSelection = null
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
     ktx.origin = transitRecommendation.value.ktxRoute.origin
     ktx.destination = transitRecommendation.value.ktxRoute.destination
     if (!ktx.date) ktx.date = trip.value.start || dateKey(new Date())
     ktx.enabled = true
+    transitToolTab.value = 'ktx'
     return
   }
   ktx.enabled = false
+  if (option.mode === 'BUS' && option.transport === '대중교통') {
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
+    transitToolTab.value = 'bus'
+    return
+  }
+  if (option.mode === 'AIR' && option.transport === '대중교통') {
+    trip.value.busSelection = null
+    selectedBusMeta.value = null
+    transitToolTab.value = 'flight'
+    return
+  }
   advanceAfterSelection('transport')
 }
 
 function stepValueSummary(id) {
-  if (id === 'region') return trip.value.region || '미선택'
+  if (id === 'region') {
+    if (trip.value.departureRegion && trip.value.region) return `${trip.value.departureRegion} → ${trip.value.region}`
+    return trip.value.region || trip.value.departureRegion || '미선택'
+  }
   if (id === 'date') return trip.value.start && trip.value.end ? `${durationLabel(trip.value.days)}` : trip.value.start ? '종료일 선택 중' : '날짜 미정'
   if (id === 'companion') return `${trip.value.companion} · ${trip.value.people}명`
   if (id === 'transport') {
@@ -896,6 +1229,9 @@ function stepValueSummary(id) {
     const prefix = trip.value.departureRegion ? `${trip.value.departureRegion} 출발 · ` : ''
     if (ktx?.enabled) {
       return `${prefix}KTX(${ktxStationLabel(ktx.origin)}→${ktxStationLabel(ktx.destination)})`
+    }
+    if (trip.value.flightSelection) {
+      return `${prefix}비행기(${airportLabel(trip.value.flightSelection.origin)}→${airportLabel(trip.value.flightSelection.destination)})`
     }
     if (transitModeLabel.value) {
       return `${prefix}${trip.value.transport} (${transitModeLabel.value})`
@@ -909,9 +1245,26 @@ function stepValueSummary(id) {
 
 function isStepDone(index) {
   const id = stepMeta[index].id
-  if (id === 'region') return Boolean(trip.value.region)
+  if (id === 'region') return Boolean(trip.value.departureRegion && trip.value.region)
   if (id === 'date') return Boolean(trip.value.start && trip.value.end)
   return index < activeStep.value
+}
+
+function validateRegionStep() {
+  if (!trip.value.departureRegion && !trip.value.region) {
+    validationPopup.value = '출발 지역과 목적지를 모두 선택해 주세요.'
+    return false
+  }
+  if (!trip.value.departureRegion) {
+    validationPopup.value = '출발 지역을 선택해 주세요.'
+    return false
+  }
+  if (!trip.value.region) {
+    validationPopup.value = '목적지를 선택해 주세요.'
+    return false
+  }
+  validationPopup.value = ''
+  return true
 }
 
 function clearGachaTimers() {
@@ -922,12 +1275,16 @@ function clearGachaTimers() {
 }
 
 function goStep(index) {
+  const target = Math.max(0, Math.min(stepMeta.length - 1, index))
+  if (activeStep.value === 0 && target > 0 && !validateRegionStep()) {
+    return
+  }
   clearTimeout(autoAdvanceTimer)
   clearGachaTimers()
   gachaOpen.value = false
   gachaPhase.value = 'idle'
   isSpinningRoulette.value = false
-  activeStep.value = Math.max(0, Math.min(stepMeta.length - 1, index))
+  activeStep.value = target
 }
 
 function stepBy(delta) {
@@ -949,7 +1306,10 @@ function selectRegion(region) {
   if (!region || isSpinningRoulette.value) return
   error.value = ''
   trip.value.region = region
-  advanceAfterSelection('region')
+  if (trip.value.departureRegion) {
+    validationPopup.value = ''
+    advanceAfterSelection('region')
+  }
 }
 
 function finishGachaAndAdvance() {
@@ -959,6 +1319,7 @@ function finishGachaAndAdvance() {
   gachaPhase.value = 'idle'
   isSpinningRoulette.value = false
   if (stepMeta[activeStep.value].id === 'region') {
+    if (!validateRegionStep()) return
     stepBy(1)
     nextTick().then(() => {
       deck.value?.querySelector('.route-step-pane[aria-hidden="false"] h2')?.focus({ preventScroll: true })
@@ -1079,13 +1440,15 @@ function selectTransport(name) {
   if (name !== '대중교통') {
     trip.value.transitMode = ''
     trip.value.busSelection = null
+    trip.value.flightSelection = null
+    selectedFlightMeta.value = null
     const ktx = ensureKtxState()
     ktx.enabled = false
     advanceAfterSelection('transport')
     return
   }
   if (trip.value.transitMode === 'BUS') trip.value.transitMode = ''
-  if (!trip.value.ktx?.enabled) {
+  if (!trip.value.ktx?.enabled && !trip.value.flightSelection) {
     advanceAfterSelection('transport')
   }
 }
@@ -1103,8 +1466,7 @@ function toggleTag(tag) {
 
 function generate() {
   error.value = ''
-  if (!trip.value.region) {
-    error.value = '여행 지역을 선택하거나 AI에게 추천받기를 눌러 주세요.'
+  if (!validateRegionStep()) {
     jumpTo('region')
     return
   }
@@ -1210,7 +1572,7 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="wiz-pane-body">
-            <!-- Step 1 Departure Region Selector -->
+            <!-- Step 1 Departure Region Selector (Dropdown Only) -->
             <div class="os-well wiz-dep-bar">
               <div class="wiz-dep-bar__left">
                 <span class="os-badge os-badge--blue">출발 지역</span>
@@ -1220,21 +1582,9 @@ onBeforeUnmount(() => {
                   :value="trip.departureRegion || ''"
                   @change="selectDepartureRegion($event.target.value)"
                 >
-                  <option value="">출발 지역 선택 (선택)</option>
-                  <option v-for="reg in regions" :key="'s1-dep-' + reg" :value="reg">{{ reg }} 출발</option>
+                  <option value="">지역 선택</option>
+                  <option v-for="reg in regions" :key="'s1-dep-' + reg" :value="reg">{{ reg }}</option>
                 </select>
-              </div>
-              <div class="wiz-dep-quick" role="group" aria-label="주요 출발 지역 빠른 선택">
-                <button
-                  v-for="reg in ['서울', '부산', '대구', '인천', '광주', '대전', '제주']"
-                  :key="'qdep-' + reg"
-                  type="button"
-                  class="os-chip wiz-dep-chip"
-                  :aria-pressed="trip.departureRegion === reg"
-                  @click="selectDepartureRegion(reg)"
-                >
-                  {{ reg }} 출발
-                </button>
               </div>
             </div>
 
@@ -1564,6 +1914,15 @@ onBeforeUnmount(() => {
               </div>
               <div class="wiz-ai-booking-bar">
                 <a
+                  v-if="transitRecommendation.primaryMode === 'AIR' || transitRecommendation.options.some(o => o.mode === 'AIR')"
+                  class="os-btn os-btn--lime os-btn--sm wiz-book-link"
+                  href="https://flight.naver.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  ✈️ 항공권 예매 바로가기 ↗
+                </a>
+                <a
                   v-if="transitRecommendation.primaryMode === 'KTX' || transitRecommendation.options.some(o => o.mode === 'KTX')"
                   class="os-btn os-btn--lime os-btn--sm wiz-book-link"
                   href="https://www.letskorail.com/"
@@ -1662,6 +2021,7 @@ onBeforeUnmount(() => {
                     <span>{{ recLoading ? '성향 맞춤 교통편 분석 중…' : '실시간 AI 추천 교통편 조회' }}</span>
                   </button>
                   <span v-if="trip.busSelection" class="os-badge os-badge--lime">버스 편 일정 적용됨</span>
+                  <span v-else-if="trip.flightSelection" class="os-badge os-badge--lime">비행기 편 일정 적용됨</span>
                   <span v-else-if="trip.ktx?.enabled" class="os-badge os-badge--lime">KTX 편 일정 적용됨</span>
                   <span v-else class="os-meta">그대로 진행해도 성향·출발지에 맞춰 AI가 최적 교통편을 자동 반영해요.</span>
                 </div>
@@ -1728,9 +2088,9 @@ onBeforeUnmount(() => {
               </div>
             </fieldset>
 
-            <!-- Live KTX & Bus Timetable (Only for 대중교통) -->
+            <!-- Live KTX, Bus & Flight Timetable (Only for 대중교통) -->
             <fieldset v-if="activeStep === 3 && trip.transport === '대중교통'" class="os-group wiz-ktx-group">
-              <legend>실시간 KTX · 고속/시외버스 시간표</legend>
+              <legend>실시간 KTX · 고속/시외버스 · 비행기 시간표</legend>
 
               <div class="os-tabs wiz-transit-tabs" role="tablist" aria-label="실시간 교통 조회 도구">
                 <button
@@ -1752,6 +2112,16 @@ onBeforeUnmount(() => {
                   @click="transitToolTab = 'bus'"
                 >
                   고속·시외버스
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="os-tab"
+                  :class="{ 'is-active': transitToolTab === 'flight' }"
+                  :aria-selected="transitToolTab === 'flight'"
+                  @click="transitToolTab = 'flight'"
+                >
+                  비행기
                 </button>
               </div>
 
@@ -1930,7 +2300,7 @@ onBeforeUnmount(() => {
               </template>
 
               <!-- TAB 2: 고속·시외버스 시간표 (GET /transport/buses/terminals, GET /transport/buses) -->
-              <div v-else class="wiz-ktx-form">
+              <div v-else-if="transitToolTab === 'bus'" class="wiz-ktx-form">
                 <div class="wiz-ktx-mode" role="group" aria-label="버스 유형 선택">
                   <button
                     type="button"
@@ -2092,6 +2462,163 @@ onBeforeUnmount(() => {
                       <a
                         class="os-btn os-btn--sm wiz-book-mini"
                         :href="busType === 'INTERCITY' ? 'https://txbus.t-money.co.kr/' : 'https://www.kobus.co.kr/'"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        예매 ↗
+                      </a>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- TAB 3: 국내선 비행기 시간표 (POST /transport/recommendations) -->
+              <div v-else class="wiz-ktx-form">
+                <div class="wiz-ktx-stations">
+                  <label class="os-field">
+                    <span>출발 공항</span>
+                    <select
+                      class="os-select"
+                      aria-label="출발 공항 선택"
+                      :value="flightOrigin"
+                      @change="setFlightOrigin($event.target.value)"
+                    >
+                      <option v-for="ap in domesticAirports" :key="'fo-' + ap.code" :value="ap.code">
+                        {{ ap.label }} ({{ ap.region }})
+                      </option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    class="os-btn os-btn--sm wiz-ktx-swap"
+                    title="출발·도착 공항 바꾸기"
+                    aria-label="출발 공항과 도착 공항 바꾸기"
+                    @click="swapFlightAirports"
+                  >⇄</button>
+
+                  <label class="os-field">
+                    <span>도착 공항</span>
+                    <select
+                      class="os-select"
+                      aria-label="도착 공항 선택"
+                      :value="flightDest"
+                      @change="setFlightDestination($event.target.value)"
+                    >
+                      <option v-for="ap in domesticAirports" :key="'fd-' + ap.code" :value="ap.code">
+                        {{ ap.label }} ({{ ap.region }})
+                      </option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="wiz-ktx-time-grid">
+                  <label class="os-field">
+                    <span>항공편 출발일</span>
+                    <input
+                      v-model="flightDate"
+                      class="os-input os-mono"
+                      type="date"
+                      aria-label="항공편 출발일"
+                    >
+                  </label>
+                  <label class="os-field">
+                    <span>기준 시각</span>
+                    <input
+                      v-model="flightTime"
+                      class="os-input os-mono"
+                      type="time"
+                      aria-label="항공편 기준 시각"
+                    >
+                  </label>
+                  <div class="os-field">
+                    <span>시각 기준</span>
+                    <div class="wiz-ktx-mode" role="group" aria-label="항공편 시각 기준">
+                      <button type="button" class="os-chip" :aria-pressed="flightMode === 'DEPART_AFTER'" @click="flightMode = 'DEPART_AFTER'">이후 출발</button>
+                      <button type="button" class="os-chip" :aria-pressed="flightMode === 'ARRIVE_BY'" @click="flightMode = 'ARRIVE_BY'">까지 도착</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wiz-ktx-search-bar">
+                  <button
+                    type="button"
+                    class="os-btn os-btn--primary os-btn--sm"
+                    :disabled="flightLoading"
+                    @click="searchFlightSchedules"
+                  >
+                    <OsIcon name="search" :size="13" />
+                    <span>{{ flightLoading ? '항공편 시간표 조회 중…' : '항공편 시간표 조회' }}</span>
+                  </button>
+                  <a
+                    class="os-btn os-btn--lime os-btn--sm wiz-book-link"
+                    href="https://flight.naver.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    ✈️ 항공권 예매 ↗
+                  </a>
+                  <span v-if="trip.flightSelection" class="os-badge os-badge--lime">
+                    {{ selectedFlightMeta?.originName || airportLabel(trip.flightSelection.origin) }} → {{ selectedFlightMeta?.destinationName || airportLabel(trip.flightSelection.destination) }}
+                    {{ trip.flightSelection.flightNumber }} ({{ formatKtxClock(trip.flightSelection.departureAt) }}) 선택됨
+                  </span>
+                  <button v-if="trip.flightSelection" type="button" class="os-btn os-btn--ghost os-btn--sm" @click="clearFlightSelection">
+                    선택 해제
+                  </button>
+                  <span v-else class="os-meta">원하는 국내선 항공편을 선택해 일정에 적용할 수 있어요.</span>
+                </div>
+
+                <div v-if="flightRegionMismatch" class="os-alert wiz-ktx-warn" role="status">
+                  <span>
+                    선택한 여행 지역(<strong>{{ trip.region }}</strong>)과 도착 공항 지역(<strong>{{ airportRegion(trip.flightSelection.destination) }}</strong>)이 달라요.
+                  </span>
+                  <button type="button" class="os-btn os-btn--sm" @click="syncRegionToFlightDestination">
+                    여행 지역을 {{ airportRegion(trip.flightSelection.destination) }}(으)로 맞추기
+                  </button>
+                </div>
+
+                <p v-if="flightError" class="os-alert" role="alert">{{ flightError }}</p>
+                <p v-else-if="flightSearched && !flightLoading && !flightResults.length" class="os-meta" role="status">
+                  조건에 맞는 국내선 항공편이 없어요. 출발일·시각이나 공항 구간을 바꿔 다시 조회해 주세요.
+                </p>
+                <ul v-else-if="flightResults.length" class="wiz-ktx-list" aria-label="항공편 시간표 목록">
+                  <li
+                    v-for="(flight, idx) in flightResults"
+                    :key="`${flight.flightNumber}-${flight.departureAt}-${idx}`"
+                    class="wiz-ktx-row wiz-ktx-row--selectable"
+                    :class="{ 'is-recommended': isFlightSelected(flight) }"
+                    @click="selectFlightSchedule(flight)"
+                  >
+                    <div class="wiz-ktx-train">
+                      <span v-if="idx === 0" class="os-badge os-badge--lime">추천편</span>
+                      <span v-if="flight.reference" class="os-badge os-badge--sun">참고편</span>
+                      <span class="os-badge os-badge--blue">{{ flight.airline }}</span>
+                      <strong class="os-mono">{{ flight.flightNumber || '국내선' }}</strong>
+                      <span class="os-meta">{{ flight.originName }} → {{ flight.destinationName }}</span>
+                    </div>
+                    <div class="wiz-ktx-times os-mono">
+                      <span>{{ formatKtxClock(flight.departureAt) }}</span>
+                      <span class="wiz-ktx-arrow" aria-hidden="true">→</span>
+                      <span>{{ flight.arrivalAt ? formatKtxClock(flight.arrivalAt) : '미제공' }}</span>
+                    </div>
+                    <div class="wiz-ktx-fare os-mono">
+                      <strong>{{ flight.adultFare != null ? money(flight.adultFare) : '미제공' }}</strong>
+                      <small class="os-meta">성인 편도</small>
+                    </div>
+                    <div class="wiz-ktx-row-actions" @click.stop>
+                      <button
+                        type="button"
+                        class="os-btn os-btn--sm"
+                        :class="{ 'os-btn--primary': isFlightSelected(flight) }"
+                        :aria-pressed="isFlightSelected(flight)"
+                        :disabled="!flightSelectionPayload(flight)"
+                        @click="selectFlightSchedule(flight)"
+                      >
+                        {{ flight.reference ? '참고용' : isFlightSelected(flight) ? '선택됨' : '선택' }}
+                      </button>
+                      <a
+                        class="os-btn os-btn--sm wiz-book-mini"
+                        href="https://flight.naver.com/"
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -2290,6 +2817,11 @@ onBeforeUnmount(() => {
                     {{ selectedBusMeta?.originName || trip.busSelection.originId }} → {{ selectedBusMeta?.destinationName || trip.busSelection.destinationId }}
                     ({{ formatKtxClock(trip.busSelection.departureAt) }} 출발)
                   </template>
+                  <template v-else-if="trip.flightSelection">
+                    · 비행기
+                    {{ selectedFlightMeta?.originName || airportLabel(trip.flightSelection.origin) }} → {{ selectedFlightMeta?.destinationName || airportLabel(trip.flightSelection.destination) }}
+                    {{ trip.flightSelection.flightNumber }} ({{ formatKtxClock(trip.flightSelection.departureAt) }} 출발)
+                  </template>
                 </strong>
                 <span class="os-meta">수정</span>
               </a>
@@ -2431,6 +2963,40 @@ onBeforeUnmount(() => {
           <p v-else class="os-meta wiz-gacha-wait">지역을 무작위로 뽑고 있어요...</p>
         </div>
       </div>
+    </div>
+
+    <!-- Step 1 Required Departure & Destination Popup -->
+    <div
+      v-if="validationPopup"
+      class="wiz-popup-backdrop"
+      role="presentation"
+      @click.self="validationPopup = ''"
+      @keydown.esc="validationPopup = ''"
+    >
+      <section class="os-subwindow wiz-popup-modal" role="dialog" aria-modal="true" aria-label="지역 선택 안내">
+        <header class="os-subwindow__bar wiz-popup-bar">
+          <div class="wiz-popup-bar__title">
+            <OsIcon name="info" :size="14" />
+            <span>지역 선택 안내</span>
+          </div>
+          <button
+            type="button"
+            class="os-btn os-btn--ghost os-btn--sm wiz-popup-close"
+            aria-label="팝업 닫기"
+            @click="validationPopup = ''"
+          >
+            <OsIcon name="close" :size="13" />
+          </button>
+        </header>
+        <div class="os-subwindow__body wiz-popup-body">
+          <p class="wiz-popup-msg">{{ validationPopup }}</p>
+          <div class="wiz-popup-actions">
+            <button type="button" class="os-btn os-btn--primary os-btn--sm" @click="validationPopup = ''">
+              확인
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -3321,6 +3887,62 @@ onBeforeUnmount(() => {
 
 .wiz-gacha-landmark {
   font-size: 12.5px;
+}
+
+.wiz-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 750;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 34, 71, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.wiz-popup-modal {
+  width: min(360px, 100%);
+  overflow: hidden;
+  box-shadow: var(--os-shadow-pop);
+}
+
+.wiz-popup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiz-popup-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wiz-popup-close {
+  color: var(--os-white);
+  min-height: 22px;
+  padding: 0 5px;
+}
+
+.wiz-popup-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--os-paper);
+}
+
+.wiz-popup-msg {
+  font-size: var(--os-text-sm);
+  font-weight: 700;
+  color: var(--os-ink);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.wiz-popup-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .wiz-gacha-wait {

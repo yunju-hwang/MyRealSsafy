@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExploreView from '../ExploreView.vue'
+import TravelMap from '../TravelMap.vue'
 import router from '../router'
 import { useAuth } from '../stores/auth'
 
@@ -113,7 +114,7 @@ describe('ExploreView refinements', () => {
     }
   })
 
-  it('keeps "지도에서 보기" available for subsequent recommendations and provides map close X button', async () => {
+  it('shows all 4 top-level right inspector tabs and opens map directly on bookmark/recommendation/nearby clicks', async () => {
     const fetchMock = vi.fn(async url => {
       if (url.endsWith('/regions')) return jsonResponse([])
       if (url.endsWith('/attraction-types')) return jsonResponse([{ typeId: 12, typeName: '명소' }])
@@ -152,7 +153,25 @@ describe('ExploreView refinements', () => {
           bookmarked: false,
         })
       }
-      if (url.includes('/bookmarks')) return jsonResponse({ content: [], hasNext: false })
+      if (url.endsWith('/attractions/601')) {
+        return jsonResponse({
+          attractionId: 601,
+          name: '북마크 명소 C',
+          typeId: 12,
+          typeName: '명소',
+          address: '제주 서귀포시',
+          latitude: 33.25,
+          longitude: 126.56,
+          imageUrls: [],
+          bookmarked: true,
+        })
+      }
+      if (url.includes('/bookmarks')) {
+        return jsonResponse({
+          content: [{ attractionId: 601, name: '북마크 명소 C', address: '제주 서귀포시' }],
+          hasNext: false,
+        })
+      }
       return jsonResponse({})
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -169,47 +188,50 @@ describe('ExploreView refinements', () => {
     await flushPromises()
 
     try {
-      // Top discovery strip is removed; 취향 추천 and 내 주변 live inside the 북마크 tab
+      // Top discovery strip is removed; all 4 tabs appear directly in the right inspector
       expect(wrapper.find('.explore__discovery').exists()).toBe(false)
-      const bookmarkTab = wrapper.findAll('.explore__inspector-tab').find(btn => btn.text().includes('북마크'))
-      await bookmarkTab.trigger('click')
-      await flushPromises()
+      expect(wrapper.find('.explore__bm-subtabs').exists()).toBe(false)
 
-      const subTabLabels = wrapper.findAll('.explore__bm-subtab').map(btn => btn.text().trim())
-      expect(subTabLabels).toEqual(['북마크', '취향 추천', '내 주변'])
+      const topTabLabels = wrapper.findAll('.explore__inspector-tab').map(btn => btn.text().trim())
+      expect(topTabLabels).toEqual(['속성', '북마크', '취향 추천', '내 주변'])
+      expect(wrapper.find('.explore__tab-count').exists()).toBe(false)
 
-      // Load 취향 추천 inside 북마크 tab
-      const recTab = wrapper.findAll('.explore__bm-subtab').find(btn => btn.text().includes('취향 추천'))
+      // Click 취향 추천 tab directly -> clicking an item opens the map immediately
+      const recTab = wrapper.findAll('.explore__inspector-tab').find(btn => btn.text().includes('취향 추천'))
       await recTab.trigger('click')
       await flushPromises()
 
-      // Click first recommendation -> modal shows both 찜하기 and 지도에서 보기
       const tiles = wrapper.findAll('.explore__rec-item')
       expect(tiles).toHaveLength(2)
       await tiles[0].trigger('click')
       await flushPromises()
 
-      const showMapBtn1 = wrapper.findAll('.adm-actions button').find(btn => btn.text().includes('지도에서 보기'))
-      expect(showMapBtn1).toBeTruthy()
-      await showMapBtn1.trigger('click')
-      await flushPromises()
-
-      // Map is open below with close X button
+      // Map opens immediately with close X button and close-up zoom level (level 3)
       expect(wrapper.find('.explore__map-pane').exists()).toBe(true)
       expect(wrapper.get('.explore__map-bar').text()).toContain('추천 명소 A')
       expect(wrapper.find('button[aria-label="지도 닫기"]').exists()).toBe(true)
+      const mapComp = wrapper.findComponent(TravelMap)
+      expect(mapComp.props('focusLevel')).toBe(3)
+      const firstTick = mapComp.props('focusTick')
+      expect(firstTick).toBeGreaterThan(0)
 
-      // Click second recommendation while map is ALREADY open -> 지도에서 보기 STILL appears!
+      // Clicking second recommendation immediately switches the map focus and bumps focusTick
       await tiles[1].trigger('click')
       await flushPromises()
+      expect(wrapper.get('.explore__map-bar').text()).toContain('추천 명소 B')
+      expect(mapComp.props('focusTick')).toBeGreaterThan(firstTick)
 
-      const showMapBtn2 = wrapper.findAll('.adm-actions button').find(btn => btn.text().includes('지도에서 보기'))
-      expect(showMapBtn2).toBeTruthy()
-      await showMapBtn2.trigger('click')
+      // Click 북마크 tab -> clicking a bookmarked item enriches coordinates and opens map
+      const bookmarkTab = wrapper.findAll('.explore__inspector-tab').find(btn => btn.text().includes('북마크'))
+      await bookmarkTab.trigger('click')
       await flushPromises()
 
-      // Map updates to second recommendation and can be closed via X button
-      expect(wrapper.get('.explore__map-bar').text()).toContain('추천 명소 B')
+      await wrapper.get('.explore__bm-main').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.explore__map-pane').exists()).toBe(true)
+      expect(wrapper.get('.explore__map-bar').text()).toContain('북마크 명소 C')
+
+      // Close map via X button
       await wrapper.get('button[aria-label="지도 닫기"]').trigger('click')
       await flushPromises()
       expect(wrapper.find('.explore__map-pane').exists()).toBe(false)

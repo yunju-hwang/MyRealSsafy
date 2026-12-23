@@ -177,6 +177,63 @@ export function defaultBusTerminalId(type, region, excludeId = '') {
   return fallback?.id || ''
 }
 
+export const DOMESTIC_AIRPORTS = [
+  { code: 'GIMPO', label: '김포공항', region: '서울', regionCode: '11', latitude: 37.5587, longitude: 126.7945 },
+  { code: 'INCHEON', label: '인천공항', region: '인천', regionCode: '28', latitude: 37.4602, longitude: 126.4407 },
+  { code: 'GIMHAE', label: '김해공항', region: '부산', regionCode: '26', latitude: 35.1795, longitude: 128.9382 },
+  { code: 'JEJU', label: '제주공항', region: '제주', regionCode: '50', latitude: 33.5070, longitude: 126.4929 },
+  { code: 'GWANGJU', label: '광주공항', region: '광주', regionCode: '12', latitude: 35.1264, longitude: 126.8089 },
+  { code: 'DAEGU', label: '대구공항', region: '대구', regionCode: '27', latitude: 35.8941, longitude: 128.6589 },
+  { code: 'CHEONGJU', label: '청주공항', region: '충북', regionCode: '43', latitude: 36.7166, longitude: 127.4990 },
+  { code: 'ULSAN', label: '울산공항', region: '울산', regionCode: '31', latitude: 35.5935, longitude: 129.3517 },
+  { code: 'YEOSU', label: '여수공항', region: '전남', regionCode: '12', latitude: 34.8423, longitude: 127.6169 },
+  { code: 'SACHEON', label: '사천공항', region: '경남', regionCode: '48', latitude: 35.0885, longitude: 128.0703 },
+  { code: 'POHANG', label: '포항경주공항', region: '경북', regionCode: '47', latitude: 35.9879, longitude: 129.4205 },
+  { code: 'GUNSAN', label: '군산공항', region: '전북', regionCode: '52', latitude: 35.9038, longitude: 126.6159 },
+  { code: 'WONJU', label: '원주공항', region: '강원', regionCode: '51', latitude: 37.4381, longitude: 127.9604 },
+  { code: 'YANGYANG', label: '양양공항', region: '강원', regionCode: '51', latitude: 38.0613, longitude: 128.6692 },
+  { code: 'MUAN', label: '무안공항', region: '전남', regionCode: '12', latitude: 34.9914, longitude: 126.3828 },
+]
+
+export const REGION_DEFAULT_AIRPORT = {
+  서울: 'GIMPO',
+  경기: 'GIMPO',
+  인천: 'INCHEON',
+  부산: 'GIMHAE',
+  제주: 'JEJU',
+  광주: 'GWANGJU',
+  대구: 'DAEGU',
+  충북: 'CHEONGJU',
+  대전: 'CHEONGJU',
+  세종: 'CHEONGJU',
+  충남: 'CHEONGJU',
+  울산: 'ULSAN',
+  전남: 'YEOSU',
+  경남: 'SACHEON',
+  경북: 'POHANG',
+  전북: 'GUNSAN',
+  강원: 'YANGYANG',
+}
+
+export function airportByCode(code) {
+  return DOMESTIC_AIRPORTS.find(a => a.code === code) || null
+}
+
+export function airportLabel(code) {
+  return airportByCode(code)?.label || code || ''
+}
+
+export function airportRegion(code) {
+  return airportByCode(code)?.region || ''
+}
+
+export function defaultAirportCode(region, excludeCode = '') {
+  const preferred = region ? REGION_DEFAULT_AIRPORT[region] : ''
+  if (preferred && preferred !== excludeCode) return preferred
+  const fallback = DOMESTIC_AIRPORTS.find(a => a.code !== excludeCode)
+  return fallback?.code || 'GIMPO'
+}
+
 export function regionLabelFromCode(code) {
   return REGION_CODE_TO_LABEL[String(code || '')] || ''
 }

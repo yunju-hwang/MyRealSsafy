@@ -400,8 +400,16 @@ async function generate(regenerate = false) {
       || (current.transport === 'AI 추천'
         ? (current.transitMode === 'LOCAL' ? 'CAR' : 'PUBLIC_TRANSPORT')
         : null)
-    const busPayload = current.busSelection && !current.ktx?.enabled ? current.busSelection : null
-    const ktxEnabled = Boolean(current.ktx?.enabled && !busPayload)
+    const busPayload = current.busSelection && !current.ktx?.enabled && !current.flightSelection ? current.busSelection : null
+    const flightPayload = current.flightSelection && !current.ktx?.enabled && !busPayload
+      ? {
+          origin: current.flightSelection.origin,
+          destination: current.flightSelection.destination,
+          flightNumber: String(current.flightSelection.flightNumber),
+          departureAt: current.flightSelection.departureAt,
+        }
+      : null
+    const ktxEnabled = Boolean(current.ktx?.enabled && !busPayload && !flightPayload)
     const ktxPayload = ktxEnabled
       ? {
           origin: current.ktx.origin || 'SEOUL',
@@ -420,9 +428,9 @@ async function generate(regenerate = false) {
       ? current.end
       : plusDays(effectiveStartDate, Math.max(0, (current.days || 1) - 1))
 
-    // 대중교통 선택 + ktx/bus 직접 미선택 시 서버 자동 KTX 추천용 origin / originStation / departureTime 전달
+    // 대중교통 선택 + ktx/bus/flight 직접 미선택 시 서버 자동 교통 추천용 origin / originStation / departureTime 전달
     const autoOriginPayload = {}
-    if (transportType === 'PUBLIC_TRANSPORT' && !ktxPayload && !busPayload && current.departureRegion) {
+    if (transportType === 'PUBLIC_TRANSPORT' && !ktxPayload && !busPayload && !flightPayload && current.departureRegion) {
       const originCoord = REGION_COORDS[current.departureRegion]
       const originStation = REGION_DEFAULT_STATION[current.departureRegion]
       if (originCoord) autoOriginPayload.origin = originCoord
@@ -456,6 +464,7 @@ async function generate(regenerate = false) {
       ...autoOriginPayload,
       ...(ktxPayload ? { ktx: ktxPayload } : {}),
       ...(busPayload ? { bus: busPayload } : {}),
+      ...(flightPayload ? { flight: flightPayload } : {}),
     }
     const result = await auth.request('/ai/plan-suggestions', { method: 'POST', body })
     if (attempt !== generation) return
