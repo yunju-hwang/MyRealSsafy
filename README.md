@@ -241,17 +241,9 @@ GitHub로 소스를 관리하고 Docker Compose로 MySQL·Redis를 실행합니�
 
 ### 6.1 전체 시스템 구조
 
-```mermaid
-flowchart LR
-    Browser[브라우저] -->|HTTPS 443| Nginx[Nginx]
-    Nginx --> Static[Vue 빌드 정적 파일]
-    Nginx -->|/api/ → 127.0.0.1:8081| Backend[Spring Boot]
-    Backend --> MySQL[(MySQL 8.4)]
-    Backend --> Redis[(Redis 7.4)]
-    Backend --> External[공공데이터·교통·OAuth·메일·날씨 API]
-    Backend --> GMS[GMS AI 모델]
-    Browser --> Maps[Kakao Maps]
-```
+![TRIPBIT 시스템 아키텍처](docs/images/tripbit-system-architecture.png)
+
+구성 상세와 편집 가능한 Mermaid 다이어그램은 [아키텍처 문서](docs/ARCHITECTURE.md)를 참고하세요.
 
 백엔드는 기능별 패키지의 Controller → Service → Mapper 계층으로 구성한다. 외부 API 연동과 인증·오류 응답 등 공통 처리를 분리한다. AI 제안과 실제 저장 계획은 분리해 사용자 승인 후 반영한다. 경로 최적화의 직선거리 기반 추정은 실제 도로 교통시간과 구분한다.
 

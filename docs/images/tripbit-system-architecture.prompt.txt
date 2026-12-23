@@ -1,0 +1,31 @@
+Built-in image_gen prompt
+
+Create one polished, technically precise system architecture infographic for a Korean software graduation project, TRIPBIT. Landscape 16:9 high resolution, crisp text, white/off-white background, navy typography, restrained blue/teal accents and orange AWS boundary. Flat vector-like technical diagram aesthetic, suitable for a final presentation and GitLab README, generous spacing, readable Korean sans-serif typography. No decorative scenery, no 3D perspective, no stock watermark. Title exactly "TRIPBIT" with subtitle "시스템 아키텍처". Small subtitle "AWS EC2 단일 서버 · HTTPS · Vue + Spring Boot".
+
+Architecture must faithfully show the actual system, not a hypothetical scalable architecture. Use three main columns: client left, large EC2 boundary center taking 55% width, external services right. All server resources listed below are INSIDE ONE clearly labeled "AWS EC2" boundary. Route arrows must be clean orthogonal lines with arrowheads and short labels, no lines through boxes.
+
+LEFT: Card "사용자 브라우저" with simple laptop/mobile line icons. Inside list "Vue 3 · Pinia · Vue Router", "Fetch API · Geolocation", "로그인 · 관광지 · 여행 일정 · 기록". This is where Vue executes. Browser connects to Nginx in EC2 with a two-way arrow labeled "HTTPS :443". Above it a tiny address label "tripbit.duckdns.org".
+
+CENTER EC2: Top narrow card "Nginx" subtitle "TLS 종료 · 정적 파일 · Reverse Proxy". Immediately beneath it two distinct paths:
+(1) "정적 파일" to small card "Vue / Vite 빌드" subtitle "/var/www/tripbit". Show Nginx serves these assets to browser; do not imply a running Node server. 
+(2) label "/api/v1/* → 127.0.0.1:8081" to large blue card "Spring Boot · Java 17", subtitle "systemd: tripbit-backend". Within the backend card put a simple horizontal layer chain "Controller → Service → MyBatis" and six compact module tiles "인증·소셜 연결", "관광지·추천", "AI 플래너·챗봇", "일정·공유·경비", "GPS·수집품", "일기·커뮤니티·관리". Small technical caption "Spring Security · JWT · Spring AI". DO NOT draw each module as an independent server or microservice.
+Bottom of EC2 has a dashed container boundary labeled "Docker Compose" containing two cylinder cards:
+"MySQL 8.4" subtitle "회원 · 관광지 · 일정 · 순위 · 기록" plus small line "영구 볼륨"
+"Redis 7.4" subtitle "로그인 세션 · OAuth state · 임시 인증"
+Backend connects to MySQL with arrow labeled "MyBatis / SQL", to Redis with arrow labeled "세션 / TTL". Label below "DB 포트는 서버 내부에서만 접근".
+Next to the Docker boundary, still inside EC2, small folder card "이미지 저장소" subtitle "로컬 파일 · .data/media" with backend connection labeled "파일 업로드". Do not show S3.
+Do not wrap Nginx or Spring Boot in Docker; ONLY MySQL and Redis are containerized.
+
+RIGHT: a clean grouped panel "외부 API" with 5 vertically separated categories:
+"한국관광공사" / "TourAPI · 중심 관광지 순위"
+"TAGO" / "KTX · 버스 · 항공 정보"
+"Kakao · NAVER" / "OAuth 로그인 · 계정 연결"
+"GMS AI" / "대화 모델 · 임베딩"
+"부가 연동" / "카카오 장소 · 메일 · 날씨"
+Connect backend to this external API panel with arrow labeled "REST API". GMS model traffic is through GMS OpenAI-compatible endpoint, not direct OpenAI cloud. Weather, mail and embeddings need configuration, so add small clear footnote within external panel "기능별 API 키·승인·설정 필요".
+Separate small right-top card "Kakao Maps JavaScript API" connected directly to USER BROWSER by a thin blue routed arrow traveling along the top margin, labeled "지도 SDK"; must not imply maps SDK only accessed by backend. OAuth browser redirects may be omitted to keep clarity.
+
+BOTTOM FOOTNOTE, concise exact Korean: "실제 배포 구조 기준 · DB/Redis는 외부 미공개 · 외부 연동은 설정에 따라 활성화". No Kubernetes, no load balancer, no RDS, no S3, no CI/CD automatic deployment, no invented services, no private IP, no credentials, no region assumptions. All exact English technology names must be spelled correctly; Korean text legible, not tiny. Make the main request flow left to right immediately clear and make the single EC2 boundary unmistakable.
+
+Final edit: Keep the composition unchanged. Correct only the HTTPS :443 connector to touch the browser right edge and Nginx left edge with a bidirectional orthogonal route in the clear left margin of EC2. Preserve every other component and connection.
+
