@@ -1,10 +1,13 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../stores/auth'
 import OsIcon from '../os/OsIcon.vue'
 import OsPixelSprites from '../os/OsPixelSprites.vue'
 
-const props = defineProps({ plan: { type: Object, required: true } })
+const props = defineProps({
+  plan: { type: Object, required: true },
+  autoLoad: { type: Boolean, default: false },
+})
 const auth = useAuth()
 const overview = ref(null)
 const draft = ref(null)
@@ -12,8 +15,20 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const path = computed(() => `/plans/${props.plan.planId}/expenses`)
-const items = computed(() => props.plan.days.flatMap(day => day.items.map(item => ({ ...item, date: day.travelDate }))))
+const items = computed(() =>
+  (props.plan.days || []).flatMap(day => (day.items || []).map(item => ({ ...item, date: day.travelDate }))),
+)
+const expensesList = computed(() => (Array.isArray(overview.value?.expenses) ? overview.value.expenses : []))
 const won = value => value == null ? '미설정' : new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 }).format(value) + '원'
+
+function formatExpenseError(failure) {
+  const baseMessage = failure?.message || '경비 정보를 불러오지 못했어요.'
+  const status = failure?.status
+  if (status === 401) return `[401] 로그인 세션이 만료되었거나 인증되지 않았어요. 다시 로그인해 주세요. (${baseMessage})`
+  if (status === 403) return `[403] 본인이 저장한 서버 일정의 경비만 조회할 수 있어요. (${baseMessage})`
+  if (status === 404) return `[404] 현재 연결된 서버에서 이 일정(#${props.plan.planId})을 찾을 수 없어요. (${baseMessage})`
+  return status ? `[${status}] ${baseMessage}` : baseMessage
+}
 
 const budgetPercent = computed(() => {
   const budget = overview.value?.budget
@@ -36,6 +51,11 @@ watch(path, () => {
   draft.value = null
   notice.value = ''
   error.value = ''
+  if (props.autoLoad) load()
+})
+
+onMounted(() => {
+  if (props.autoLoad) load()
 })
 
 async function run(action) {
@@ -46,7 +66,7 @@ async function run(action) {
   error.value = ''
   notice.value = ''
   try { await action(active) }
-  catch (failure) { if (active()) error.value = failure.message }
+  catch (failure) { if (active()) error.value = formatExpenseError(failure) }
   finally { busy.value = false }
 }
 
@@ -103,7 +123,7 @@ function remove(expenseId) {
         <OsIcon name="records" :size="18" />
         <h2 class="exp-title">여행 경비</h2>
         <span v-if="overview" class="os-badge os-badge--blue os-mono">
-          {{ overview.expenses.length }}건
+          {{ expensesList.length }}건
         </span>
       </div>
       <div class="exp-actions">
@@ -204,9 +224,12 @@ function remove(expenseId) {
       </form>
 
       <!-- Expense Ledger Table -->
-      <div v-if="!overview.expenses.length" class="os-well os-empty exp-empty">
+      <div v-if="!expensesList.length" class="os-well os-empty exp-empty">
         <OsPixelSprites kind="ghost" :size="36" />
-        <p>등록한 경비가 없어요.</p>
+        <p>등록된 경비가 없어요.</p>
+        <p class="os-meta">
+          AI 일정의 항목별 예상 경비는 최신 백엔드에서 “내 여행에 담기”로 새로 저장한 일정부터 자동 등록돼요. 직접 경비를 기록하려면 위의 “경비 추가”를 눌러 주세요.
+        </p>
       </div>
 
       <div v-else class="os-well exp-table-wrap">
@@ -222,7 +245,7 @@ function remove(expenseId) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in overview.expenses" :key="item.expenseId">
+            <tr v-for="item in expensesList" :key="item.expenseId">
               <td>
                 <div class="exp-cell-title">
                   <strong>{{ item.title }}</strong>

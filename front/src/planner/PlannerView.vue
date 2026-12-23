@@ -402,7 +402,10 @@ async function generate(regenerate = false) {
     if (!preferences.length) {
       preferences.push(...(plannerReply.value?.savedPreferences || []).map(item => item.value).filter(Boolean))
     }
-    const transportType = transportCodes[current.transport] || null
+    const transportType = transportCodes[current.transport]
+      || (current.transport === 'AI 추천'
+        ? (current.transitMode === 'LOCAL' ? 'CAR' : 'PUBLIC_TRANSPORT')
+        : null)
     const busPayload = current.busSelection && !current.ktx?.enabled ? current.busSelection : null
     const ktxEnabled = Boolean(current.ktx?.enabled && !busPayload)
     const ktxPayload = ktxEnabled

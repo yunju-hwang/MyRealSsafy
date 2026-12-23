@@ -109,6 +109,74 @@ export function ktxStationRegion(code) {
   return STATION_BY_CODE.get(code)?.region || ''
 }
 
+export const EXPRESS_BUS_TERMINALS = [
+  { id: 'NAEK010', label: '서울경부', region: '서울' },
+  { id: 'NAEK021', label: '센트럴시티(서울)', region: '서울' },
+  { id: 'NAEK032', label: '동서울', region: '서울' },
+  { id: 'NAEK110', label: '수원', region: '경기' },
+  { id: 'NAEK100', label: '인천', region: '인천' },
+  { id: 'NAEK200', label: '강릉', region: '강원' },
+  { id: 'NAEK230', label: '속초', region: '강원' },
+  { id: 'NAEK210', label: '동해', region: '강원' },
+  { id: 'NAEK240', label: '원주', region: '강원' },
+  { id: 'NAEK250', label: '춘천', region: '강원' },
+  { id: 'NAEK300', label: '대전복합', region: '대전' },
+  { id: 'NAEK360', label: '유성복합', region: '대전' },
+  { id: 'NAEK310', label: '천안', region: '충남' },
+  { id: 'NAEK352', label: '세종터미널', region: '세종' },
+  { id: 'NAEK400', label: '청주(고속)', region: '충북' },
+  { id: 'NAEK500', label: '광주(유·스퀘어)', region: '광주' },
+  { id: 'NAEK505', label: '목포', region: '전남' },
+  { id: 'NAEK510', label: '여수', region: '전남' },
+  { id: 'NAEK515', label: '순천', region: '전남' },
+  { id: 'NAEK602', label: '전주', region: '전북' },
+  { id: 'NAEK610', label: '군산', region: '전북' },
+  { id: 'NAEK615', label: '익산', region: '전북' },
+  { id: 'NAEK700', label: '부산(노포)', region: '부산' },
+  { id: 'NAEK703', label: '부산사상', region: '부산' },
+  { id: 'NAEK705', label: '마산', region: '경남' },
+  { id: 'NAEK710', label: '창원', region: '경남' },
+  { id: 'NAEK730', label: '통영', region: '경남' },
+  { id: 'NAEK715', label: '울산', region: '울산' },
+  { id: 'NAEK801', label: '동대구', region: '대구' },
+  { id: 'NAEK815', label: '경주', region: '경북' },
+  { id: 'NAEK830', label: '포항', region: '경북' },
+  { id: 'NAEK840', label: '안동', region: '경북' },
+  { id: 'NAEK810', label: '구미', region: '경북' },
+]
+
+export const INTERCITY_BUS_TERMINALS = [
+  { id: 'NAI0511601', label: '동서울', region: '서울' },
+  { id: 'NAI0671801', label: '서울남부', region: '서울' },
+  { id: 'NAI2443501', label: '춘천', region: '강원' },
+  { id: 'NAI2638201', label: '원주', region: '강원' },
+  { id: 'NAI2592901', label: '삼척', region: '강원' },
+  { id: 'NAI2600701', label: '태백', region: '강원' },
+  { id: 'NAI2613201', label: '정선', region: '강원' },
+  { id: 'NAI3417501', label: '유성복합', region: '대전' },
+  { id: 'NAI3015401', label: '세종시', region: '세종' },
+  { id: 'NAI3776001', label: '포항', region: '경북' },
+  { id: 'NAI4696901', label: '부산서부(사상)', region: '부산' },
+  { id: 'NAI5325101', label: '거제(고현)', region: '경남' },
+  { id: 'NAI5255901', label: '삼천포', region: '경남' },
+  { id: 'NAI6193701', label: '광주(유·스퀘어)', region: '광주' },
+  { id: 'NAI5864201', label: '목포', region: '전남' },
+  { id: 'NAI5796001', label: '순천', region: '전남' },
+  { id: 'NAI5971501', label: '여수', region: '전남' },
+]
+
+export function busTerminalsForType(type) {
+  return type === 'INTERCITY' ? INTERCITY_BUS_TERMINALS : EXPRESS_BUS_TERMINALS
+}
+
+export function defaultBusTerminalId(type, region, excludeId = '') {
+  const list = busTerminalsForType(type)
+  const matched = region && list.find(t => t.region === region && t.id !== excludeId)
+  if (matched) return matched.id
+  const fallback = list.find(t => t.id !== excludeId)
+  return fallback?.id || ''
+}
+
 export function regionLabelFromCode(code) {
   return REGION_CODE_TO_LABEL[String(code || '')] || ''
 }
