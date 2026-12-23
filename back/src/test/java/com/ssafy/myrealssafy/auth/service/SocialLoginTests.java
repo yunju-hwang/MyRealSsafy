@@ -8,6 +8,8 @@ import com.ssafy.myrealssafy.member.service.MemberWithdrawalService;
 import java.net.URI;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -114,8 +116,9 @@ class SocialLoginTests {
         verifyNoMoreInteractions(withdrawals);
     }
 
-    @Test
-    void naverLinkProofIsBoundToInitiatingSessionAndConsumedOnce() {
+    @ParameterizedTest
+    @EnumSource(SocialOAuthClient.Provider.class)
+    void linkProofIsBoundToInitiatingSessionAndProviderAndConsumedOnce(SocialOAuthClient.Provider provider) {
         var client = mock(SocialOAuthClient.class);
         var accounts = mock(SocialLoginAccounts.class);
         var redis = mock(StringRedisTemplate.class);
@@ -125,28 +128,64 @@ class SocialLoginTests {
         when(redis.opsForValue()).thenReturn(values);
         var service = new SocialLoginService(client, accounts, redis, social, mock(MemberWithdrawalService.class), "test");
         var session = new AccessSession(7, "session-a", "USER");
-        var provider = SocialOAuthClient.Provider.NAVER;
         when(client.authorize(eq(provider), anyString())).thenAnswer(call ->
                 URI.create("https://example.com/authorize?state=" + call.getArgument(1)));
-        var start = service.authorizeNaverLink(session);
+        var start = service.authorizeLink(provider.name(), session);
         String state = UriComponentsBuilder.fromUri(start.authorizationUrl()).build().getQueryParams().getFirst("state");
-        String stateKey = "test:social:state:NAVER:" + state + ":" + start.browserKey();
+        String stateKey = "test:social:state:" + provider.name() + ":" + state + ":" + start.browserKey();
         when(values.getAndDelete(stateKey)).thenReturn("link:7:session-a", (String) null);
         when(client.exchange(provider, "code", state)).thenReturn(new SocialOAuthClient.Identity("naver-subject", null, false));
 
-        var callback = service.callback("NAVER", state, start.browserKey(), "code", null);
+        String otherProvider = provider == SocialOAuthClient.Provider.KAKAO ? "NAVER" : "KAKAO";
+        assertThrows(ApiException.class, () -> service.callback(otherProvider, state, start.browserKey(), "code", null));
+        var callback = service.callback(provider.name(), state, start.browserKey(), "code", null);
         assertNull(callback.refreshToken());
         verifyNoInteractions(accounts);
         String proofKey = "test:social:link:7:session-a:" + callback.linkProof();
-        verify(values).set(proofKey, "naver-subject", SocialLoginService.STATE_TTL);
-        when(values.getAndDelete(proofKey)).thenReturn("naver-subject", (String) null);
+        verify(values).set(proofKey, provider.name() + ":naver-subject", SocialLoginService.STATE_TTL);
+        when(values.getAndDelete(proofKey)).thenReturn(provider.name() + ":naver-subject", (String) null);
         when(social.findProviders(7)).thenReturn(java.util.List.of("KAKAO", "NAVER"));
 
         assertThrows(ApiException.class, () -> service.confirmLink(new AccessSession(7, "session-b", "USER"), callback.linkProof()));
+        assertThrows(ApiException.class, () -> service.confirmLink(new AccessSession(8, "session-a", "USER"), callback.linkProof()));
         assertEquals(java.util.List.of("KAKAO", "NAVER"), service.confirmLink(session, callback.linkProof()).providers());
         assertThrows(ApiException.class, () -> service.confirmLink(session, callback.linkProof()));
-        verify(accounts).link(7, "NAVER", "naver-subject");
+        verify(accounts).link(7, provider.name(), "naver-subject");
         verifyNoMoreInteractions(accounts);
+    }
+
+    @Test
+    void confirmsLegacyNaverProofDuringDeployment() {
+        var redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        var accounts = mock(SocialLoginAccounts.class);
+        var service = new SocialLoginService(mock(SocialOAuthClient.class), accounts, redis,
+                mock(SocialLoginMapper.class), mock(MemberWithdrawalService.class), "test");
+        String proof = "a".repeat(32);
+        when(values.getAndDelete("test:social:link:7:session-a:" + proof)).thenReturn("legacy-subject");
+        service.confirmLink(new AccessSession(7, "session-a", "USER"), proof);
+        verify(accounts).link(7, "NAVER", "legacy-subject");
+    }
+
+    @ParameterizedTest
+    @EnumSource(SocialOAuthClient.Provider.class)
+    void linkingRejectsTakenAccountsAndDoesNotReplaceExistingConnection(SocialOAuthClient.Provider provider) {
+        var social = mock(SocialLoginMapper.class);
+        var signup = mock(SignupMapper.class);
+        var tokens = mock(LoginTokenService.class);
+        var accounts = new SocialLoginAccounts(social, signup, tokens);
+        when(social.lockActiveMemberForLink(7)).thenReturn(7L);
+        when(social.findMemberId(provider.name(), "taken")).thenReturn(8L);
+        assertEquals("SOCIAL_LINK_CONFLICT", assertThrows(ApiException.class,
+                () -> accounts.link(7, provider.name(), "taken")).code());
+        when(social.findSubject(7, provider.name())).thenReturn("existing");
+        assertEquals("SOCIAL_LINK_CONFLICT", assertThrows(ApiException.class,
+                () -> accounts.link(7, provider.name(), "replacement")).code());
+        accounts.link(7, provider.name(), "existing");
+        verify(social, never()).insertAccount(anyLong(), anyString(), anyString());
+        verifyNoInteractions(signup, tokens);
     }
 
     @Test

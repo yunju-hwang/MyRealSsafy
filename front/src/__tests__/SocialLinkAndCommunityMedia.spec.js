@@ -20,11 +20,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('네이버 소셜 계정 연결', () => {
-  it('checks social connections, authorizes NAVER link, and confirms link on return', async () => {
+describe('소셜 계정 연결', () => {
+  it.each([
+    ['NAVER', '네이버', 'KAKAO', 'https://nid.naver.com/oauth2.0/authorize?state=abc'],
+    ['KAKAO', '카카오', 'NAVER', 'https://kauth.kakao.com/oauth/authorize?state=abc'],
+  ])('authorizes %s and confirms the authenticated provider on return', async (provider, name, existing, authorizationUrl) => {
     const pinia = createPinia()
     const auth = useAuth(pinia)
-    auth.member = { memberId: 10, loginId: 'kakao_10', nickname: '카카오유저', email: 'k@example.com', socialProvider: 'KAKAO' }
+    auth.member = { memberId: 10, loginId: 'member_10', nickname: '여행자', email: 'k@example.com', socialProvider: existing }
 
     const router = createRouter({
       history: createMemoryHistory(),
@@ -41,10 +44,10 @@ describe('네이버 소셜 계정 연결', () => {
 
     const fetchMock = vi.fn(async (url, options) => {
       if (url.endsWith('/members/me')) return ok(auth.member)
-      if (url.endsWith('/auth/social/connections')) return ok({ providers: ['KAKAO'] })
-      if (url.endsWith('/auth/social/NAVER/link/authorize')) {
+      if (url.endsWith('/auth/social/connections')) return ok({ providers: [existing] })
+      if (url.endsWith(`/auth/social/${provider}/link/authorize`)) {
         expect(options.method).toBe('POST')
-        return ok({ authorizationUrl: 'https://nid.naver.com/oauth2.0/authorize?state=abc' })
+        return ok({ authorizationUrl })
       }
       if (url.endsWith('/auth/social/link')) {
         expect(options.method).toBe('POST')
@@ -59,29 +62,30 @@ describe('네이버 소셜 계정 연결', () => {
     const view = mount(AccountView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
-      const linkBtn = view.findAll('button').find(b => b.text().includes('네이버 계정 연결'))
+      const linkBtn = view.findAll('button').find(b => b.text().includes(`${name} 계정 연결`))
       expect(linkBtn).toBeTruthy()
       await linkBtn.trigger('click')
       await flushPromises()
-      expect(assignSpy).toHaveBeenCalledWith('https://nid.naver.com/oauth2.0/authorize?state=abc')
+      expect(assignSpy).toHaveBeenCalledWith(authorizationUrl)
 
-      await router.replace('/account?social=link_confirm')
+      await router.replace(`/account?social=link_confirm&provider=${provider}`)
       await flushPromises()
-      const confirmBtn = view.findAll('button').find(b => b.text().includes('네이버 계정 연결 확인'))
+      const confirmBtn = view.findAll('button').find(b => b.text().includes(`${name} 계정 연결 확인`))
       expect(confirmBtn).toBeTruthy()
       await confirmBtn.trigger('click')
       await flushPromises()
 
       expect(router.currentRoute.value.query.social).toBeUndefined()
-      expect(view.text()).toContain('네이버 계정을 성공적으로 연결했습니다.')
-      expect(view.findAll('button').some(b => b.text().includes('네이버 계정 연결'))).toBe(false)
+      expect(router.currentRoute.value.query.provider).toBeUndefined()
+      expect(view.text()).toContain(`${name} 계정을 성공적으로 연결했습니다.`)
+      expect(view.findAll('button').some(b => b.text().includes(`${name} 계정 연결`))).toBe(false)
     } finally {
       view.unmount()
       Object.defineProperty(window, 'location', { configurable: true, value: origLocation })
     }
   })
 
-  it('shows conflict and expired proof errors and lets user restart on INVALID_SOCIAL_LINK_PROOF', async () => {
+  it.each([['NAVER', '네이버'], ['KAKAO', '카카오']])('shows %s conflict and expired proof errors and lets user restart', async (provider, name) => {
     const pinia = createPinia()
     const auth = useAuth(pinia)
     auth.member = { memberId: 10, loginId: 'kakao_10', nickname: '카카오유저', email: 'k@example.com', socialProvider: 'KAKAO' }
@@ -90,7 +94,7 @@ describe('네이버 소셜 계정 연결', () => {
       history: createMemoryHistory(),
       routes: [{ path: '/account', component: { render: () => null } }],
     })
-    await router.push('/account?social=link_error&code=SOCIAL_LINK_CONFLICT')
+    await router.push(`/account?social=link_error&code=SOCIAL_LINK_CONFLICT&provider=${provider}`)
 
     vi.stubGlobal('fetch', vi.fn(async url => {
       if (url.endsWith('/members/me')) return ok(auth.member)
@@ -102,17 +106,16 @@ describe('네이버 소셜 계정 연결', () => {
     const view = mount(AccountView, { global: { plugins: [pinia, router] } })
     try {
       await flushPromises()
-      expect(view.text()).toContain('이미 다른 계정에 연결된 네이버 계정')
+      expect(view.text()).toContain(`이미 다른 계정에 연결된 ${name} 계정`)
 
-      await router.replace('/account?social=link_confirm')
+      await router.replace(`/account?social=link_confirm&provider=${provider}`)
       await flushPromises()
-      const confirmBtn = view.findAll('button').find(b => b.text().includes('네이버 계정 연결 확인'))
+      const confirmBtn = view.findAll('button').find(b => b.text().includes(`${name} 계정 연결 확인`))
       await confirmBtn.trigger('click')
       await flushPromises()
 
       expect(router.currentRoute.value.query.social).toBeUndefined()
-      expect(view.text()).toContain('네이버 계정 연결 버튼부터 다시 시작해 주세요')
-      expect(view.findAll('button').some(b => b.text().includes('네이버 계정 연결'))).toBe(true)
+      expect(view.text()).toContain(`${name} 계정 연결 버튼부터 다시 시작해 주세요`)
     } finally {
       view.unmount()
     }

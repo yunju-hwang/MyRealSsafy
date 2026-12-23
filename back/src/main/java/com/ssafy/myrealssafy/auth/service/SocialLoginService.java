@@ -50,8 +50,8 @@ public class SocialLoginService {
         return begin(provider, "withdraw:" + session.memberId() + ":" + session.sessionId(), true);
     }
 
-    public Authorization authorizeNaverLink(AccessSession session) {
-        return begin(Provider.NAVER, "link:" + session.memberId() + ":" + session.sessionId(), false);
+    public Authorization authorizeLink(String providerName, AccessSession session) {
+        return begin(provider(providerName), "link:" + session.memberId() + ":" + session.sessionId(), false);
     }
 
     public Connections connections(AccessSession session) {
@@ -60,9 +60,13 @@ public class SocialLoginService {
 
     public Connections confirmLink(AccessSession session, String proof) {
         if (!validNonce(proof)) throw invalidLinkProof();
-        String subject = consume(linkKey(session.memberId(), session.sessionId(), proof));
-        if (subject == null) throw invalidLinkProof();
-        accounts.link(session.memberId(), Provider.NAVER.name(), subject);
+        String identity = consume(linkKey(session.memberId(), session.sessionId(), proof));
+        if (identity == null) throw invalidLinkProof();
+        // 배포 전에 발급된 네이버 증표도 기존 5분 유효기간 동안 처리한다.
+        String[] binding = identity.split(":", 2);
+        String providerName = binding.length == 1 ? Provider.NAVER.name() : provider(binding[0]).name();
+        String subject = binding.length == 1 ? binding[0] : binding[1];
+        accounts.link(session.memberId(), providerName, subject);
         return connections(session);
     }
 
@@ -100,7 +104,6 @@ public class SocialLoginService {
     }
 
     private Callback callbackLink(Provider provider, String state, String payload, String code, String error) {
-        if (provider != Provider.NAVER) throw invalidState();
         if (error != null || code == null || code.isBlank() || code.length() > 2048) {
             return new Callback(null, null, null, "SOCIAL_AUTH_CANCELLED");
         }
@@ -108,7 +111,7 @@ public class SocialLoginService {
             var identity = client.exchange(provider, code, state);
             String[] binding = payload.split(":", 3);
             String proof = nonce();
-            store(linkKey(Long.parseLong(binding[1]), binding[2], proof), identity.subject());
+            store(linkKey(Long.parseLong(binding[1]), binding[2], proof), provider.name() + ":" + identity.subject());
             return new Callback(null, null, proof, null);
         } catch (ApiException ex) {
             return new Callback(null, null, null, ex.code());
@@ -148,7 +151,7 @@ public class SocialLoginService {
     }
 
     private static ApiException invalidLinkProof() {
-        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SOCIAL_LINK_PROOF", "같은 로그인 세션에서 네이버 계정 연결을 다시 시작해 주세요.");
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SOCIAL_LINK_PROOF", "같은 로그인 세션에서 소셜 계정 연결을 다시 시작해 주세요.");
     }
 
     private static ApiException invalidProof() {
